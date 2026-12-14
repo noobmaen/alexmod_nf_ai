@@ -155,7 +155,10 @@ final class RangerPlan {
             takingCover = false;
             side = -side;
             nextPlan = now + 5;
-            return run;
+            // A ranger that cannot find a route must not sprint in place: while
+            // sprinting it refuses to draw, which turns a blocked edge into a
+            // zero-shot standoff. Stop and shoot instead.
+            return false;
         }
         nextPlan = now + (run ? 12 : mode == Mode.REPOSITION ? 8 : 16);
         takingCover = !mobile && mode == Mode.CIRCLE
@@ -297,7 +300,7 @@ final class RangerPlan {
             double angle = (i % 8) * Math.PI / 4;
             Vec3 step = forward.scale(Math.cos(angle)).add(lateral.scale(Math.sin(angle))).scale(i < 8 ? 9 : 4);
             BlockPos base = BlockPos.containing(mob.position().add(step));
-            for (int y : HEIGHTS) {
+            for (int y : DESCEND) {
                 BlockPos pos = base.above(y);
                 if (!mob.isWithinHome(pos) || failed.contains(pos) || !PositionQuery.canStand(level, mob, pos)) continue;
                 Vec3 eye = Vec3.atBottomCenterOf(pos).add(0, mob.getEyeHeight(), 0);
@@ -435,7 +438,10 @@ final class RangerPlan {
         return true;
     }
 
+    /** Heights tried when selecting a local step. Descending entries let a
+     *  ranger follow a short staircase instead of freezing at its lip. */
     private static final int[] HEIGHTS = {0, 1, -1, 2, -2};
+    private static final int[] DESCEND = {0, 1, -1, 2, -2, -3, -4};
 
     private boolean safeRoute(Path path, Ranger mob, Vec3 seen) {
         double initial = mob.position().subtract(seen).horizontalDistance();

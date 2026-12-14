@@ -728,10 +728,21 @@ final class ArenaBuilder {
         }
         int[][] ring = {{-2, 0}, {-2, 1}, {-2, 2}, {-1, 2}, {0, 2}, {1, 2}, {2, 2}, {2, 1},
                 {2, 0}, {2, -1}, {2, -2}, {1, -2}, {0, -2}, {-1, -2}, {-2, -2}, {-2, -1}};
-        for (int i = 0; i <= 10; i++) {
+        // Descend exactly to floor level; hard-coding eleven steps buried the
+        // short platforms' stairs below the arena.
+        int steps = Math.max(1, deck - ground);
+        int spiral = Math.min(steps, ring.length - 1);
+        for (int i = 0; i <= spiral; i++) {
             int rx = ring[i][0] * dir;
             int rz = ring[i][1];
             level.setBlock(new BlockPos(cx + rx, deck - 1 - i, cz + rz), STONE, 2);
+        }
+        // Floor the rest of the shaft so a short spiral cannot leave open holes
+        // next to the last step.
+        for (int i = spiral + 1; i < ring.length; i++) {
+            int rx = ring[i][0] * dir;
+            int rz = ring[i][1];
+            level.setBlock(new BlockPos(cx + rx, ground - 1, cz + rz), STONE, 2);
         }
         int outer = -2 * dir;
         int inner = outer + (outer > 0 ? -1 : 1);
@@ -745,7 +756,7 @@ final class ArenaBuilder {
                 if (!gap) level.setBlock(new BlockPos(cx + dx, deck + 1, cz + dz), WALL, 2);
             }
         }
-        for (int i = 0; i <= 10; i++) {
+        for (int i = 0; i <= steps; i++) {
             int x = cx + dir * (5 + i);
             int y = deck - 1 - i;
             for (int dz = 0; dz <= 1; dz++) {
@@ -753,6 +764,16 @@ final class ArenaBuilder {
                     level.setBlock(new BlockPos(x, sy, cz + dz), STONE, 2);
                 }
                 for (int sy = y + 1; sy <= y + 3; sy++) air(level, x, sy, cz + dz);
+            }
+        }
+        // Clear a short landing so the bottom step never dead-ends into a maze
+        // wall or ruin; previously the last step opened straight into terrain.
+        int endX = cx + dir * (5 + steps);
+        for (int d = 1; d <= 2; d++) {
+            for (int dz = 0; dz <= 1; dz++) {
+                for (int sy = ground; sy <= ground + 2; sy++) {
+                    air(level, endX + dir * d, sy, cz + dz);
+                }
             }
         }
     }

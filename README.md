@@ -488,7 +488,7 @@ two water blocks deep, with sand banks and dry spawn pockets. `-Parenas=16`
 controls the total and the default concurrency is the arena count.
 
 There is no cleared row between the spawns. Instead each spawn is a 9×9 stone
-platform ten blocks above the arena floor, with a one-block parapet. A 5×5
+platform five blocks above the arena floor, with a one-block parapet. A 5×5
 spiral stair descends inside the platform (solid 3×3 core, one-wide steps and
 an opening in the deck), and a two-wide straight staircase leaves the
 centre-facing side down to the floor. Both routes are one-block steps that

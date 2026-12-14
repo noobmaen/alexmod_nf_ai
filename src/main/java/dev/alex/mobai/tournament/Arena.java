@@ -10,14 +10,17 @@ record Arena(String name, BlockPos min, int size) {
         return new BlockPos(min.getX() + size / 2, min.getY(), min.getZ() + size / 2);
     }
 
+    /** Spawn platforms stay low enough for pathfinding and viewers to leave. */
+    static final int SPAWN_RISE = 5;
+
     Vec3 spawnA() {
         double inset = size * 0.15;
-        return new Vec3(min.getX() + inset, min.getY() + 11, min.getZ() + size / 2.0 + 0.5);
+        return new Vec3(min.getX() + inset, min.getY() + SPAWN_RISE, min.getZ() + size / 2.0 + 0.5);
     }
 
     Vec3 spawnB() {
         double inset = size * 0.15;
-        return new Vec3(min.getX() + size - inset, min.getY() + 11, min.getZ() + size / 2.0 + 0.5);
+        return new Vec3(min.getX() + size - inset, min.getY() + SPAWN_RISE, min.getZ() + size / 2.0 + 0.5);
     }
 
     AABB bounds() {
