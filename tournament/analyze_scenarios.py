@@ -12,6 +12,7 @@ on the tested maps. This does not measure generalisation to other opponents.
 import argparse
 import json
 import math
+import re
 import statistics
 from collections import defaultdict
 from pathlib import Path
@@ -199,6 +200,35 @@ def main():
                 cell = platform_table[candidate].get(label)
                 line += f"{100 * cell['score']:13.1f}%" if cell and cell["n"] else f"{'-':>14}"
             print(line)
+        traits = ("shape", "size", "rise", "rail", "overhang", "stair", "quadrant")
+        by_trait = {}
+        for candidate in candidates:
+            by_trait[candidate] = defaultdict(lambda: defaultdict(list))
+            for row in rows:
+                if row["candidate"] != candidate:
+                    continue
+                field = "platformLeft" if row["left"] == candidate else "platformRight"
+                label = row.get(field)
+                if not label:
+                    continue
+                for trait, value in platform_traits(label).items():
+                    if trait in traits:
+                        by_trait[candidate][trait][value].append(row)
+        for trait in traits:
+            values = sorted({v for candidate in candidates for v in by_trait[candidate][trait]})
+            if not values:
+                continue
+            tw = max([len(trait)] + [len(v) for v in values])
+            print()
+            print(f"### Platform trait: {trait}")
+            print(f"{'value':{tw}}" + "".join(f"{c.replace('edge_rotate_', ''):>14}" for c in candidates))
+            for value in values:
+                line = f"{value:{tw}}"
+                for candidate in candidates:
+                    group = by_trait[candidate][trait].get(value, [])
+                    line += (f"{100 * sum(score(r) for r in group) / len(group):13.1f}%"
+                             if group else f"{'-':>14}")
+                print(line)
     print()
     print(f"## Differences vs {reference} by scenario")
     for scenario in scenarios:
@@ -212,6 +242,26 @@ def main():
                          f"{100 * (cell['score'] - ref['score']):+.1f}pp"
                          + uncertainty_text(cell, ref, args.paired))
         print(f"{scenario:22} " + "; ".join(parts))
+
+
+def platform_traits(label):
+    """Split a label such as sq9x9-r5-crenel-oh1@13,13E into comparable traits."""
+    head, _, placement = label.partition("@")
+    match = re.fullmatch(r"([a-z]+)(\d+x\d+)-r(\d+)-([a-z]+)-oh(\d+)", head)
+    if not match:
+        return {"kind": head, "facing": placement[-1:] if placement else ""}
+    shape, size, rise, rail, overhang = match.groups()
+    x, _, rest = placement.partition(",")
+    z = rest[:-1] if rest and rest[-1:].isalpha() else rest
+    try:
+        corner = ("N" if int(z) < 33 else "S") + ("W" if int(x) < 33 else "E")
+    except ValueError:
+        corner = "?"
+    return {
+        "shape": shape, "size": size, "rise": "r" + rise, "rail": rail,
+        "overhang": "oh" + overhang, "stair": placement[-1:] if placement else "?",
+        "quadrant": corner,
+    }
 
 
 def uncertainty_text(cell, ref, paired):
