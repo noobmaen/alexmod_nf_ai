@@ -19,6 +19,8 @@ import net.minecraft.world.phys.Vec3;
 /** One owner for movement, sight memory and item use, updated before vanilla navigation. */
 final class RangerGoal extends Goal {
     private static final TargetingConditions SIGHT = TargetingConditions.forCombat().range(Ranger.SIGHT);
+    private static final TargetingConditions SIGHT_RANGE = TargetingConditions.forCombat().range(Ranger.SIGHT)
+            .ignoreLineOfSight();
     private final Ranger mob;
     private final RangerPlan plan = new RangerPlan();
     private final BlindDescent descent = new BlindDescent();
@@ -169,7 +171,8 @@ final class RangerGoal extends Goal {
         double score = current == null || sight.unseen > 0 ? Double.MAX_VALUE : mob.distanceToSqr(current) * 0.6;
         if (mob.bout() == 0) {
             for (Player candidate : level.players()) {
-                if (candidate == current || candidate.isCreative() || !SIGHT.test(level, mob, candidate)
+                if (candidate == current || candidate.isCreative() || !SIGHT_RANGE.test(level, mob, candidate)
+                        || RangerBow.aimPoint(level, mob, mob.getEyePosition(), candidate) == null
                         || !engagement.accepts(mob, candidate.getEyePosition())) continue;
                 double distance = mob.distanceToSqr(candidate);
                 if (distance < score) {
@@ -182,7 +185,9 @@ final class RangerGoal extends Goal {
             for (Mob candidate : level.getEntitiesOfClass(Mob.class, mob.getBoundingBox().inflate(Ranger.SIGHT))) {
                 if (candidate == current || candidate == mob || !(candidate instanceof Duelist other)
                         || other.bout() != mob.bout() || !candidate.isAlive()) continue;
-                if (!SIGHT.test(level, mob, candidate) || !engagement.accepts(mob, candidate.getEyePosition())) continue;
+                if (!SIGHT_RANGE.test(level, mob, candidate)
+                        || RangerBow.aimPoint(level, mob, mob.getEyePosition(), candidate) == null
+                        || !engagement.accepts(mob, candidate.getEyePosition())) continue;
                 double distance = mob.distanceToSqr(candidate);
                 if (distance < score) {
                     best = candidate;
@@ -243,10 +248,12 @@ final class RangerGoal extends Goal {
             mob.positions.recordHitDealt(mob.tickCount);
             opponent.onHit();
         }
-        boolean visible = SIGHT.test(level, mob, target);
+        Vec3 visiblePoint = mob.distanceToSqr(target) <= (double) Ranger.SIGHT * Ranger.SIGHT
+                ? RangerBow.aimPoint(level, mob, mob.getEyePosition(), target) : null;
+        boolean visible = visiblePoint != null;
         if (visible) {
             descent.cancel(mob);
-            sight.observe(level, mob, target, target.getBoundingBox().getCenter());
+            sight.observe(level, mob, target, visiblePoint);
         } else {
             sight.loseSight(level, mob);
         }
@@ -295,7 +302,8 @@ final class RangerGoal extends Goal {
         mob.getLookControl().setLookAt(look.x, look.y, look.z, 65, 50);
         long start = mob.bout() == 0 ? 0 : System.nanoTime();
         chooseAction(level, target, visible);
-        boolean poised = mob.profile().shootsRushers() && !visible && sight.unseen <= 12
+        boolean poised = mob.profile().shootsRushers() && !visible
+                && sight.unseen <= mob.profile().rusherPoiseTicks()
                 && mob.exchanges.rushesMelee() && mob.getNavigation().isDone();
         if (!visible && !poised && !(maneuver != null && maneuver.escaping())
                 && descent.redirect(level, mob, sight.lastSeen)) {

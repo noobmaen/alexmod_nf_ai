@@ -55,9 +55,10 @@ both after losing sight and from a blind opening on the opposite side.
 gets through. `break_contact`, `rush_switch`, `rush_fire` and `deck_exit`
 check escape movement, equipment changes, shooting a visible sword rusher
 and keeping a viable draw. `lane_change` and `lead_window` require follow-up
-shots after moving. `aperture` and `layered_view` check a closing opening
-and a narrow one formed by two walls. The tests run in separate batches
-so each ranger can only see its own test player. There are 40 required
+shots after moving. `low_feet` checks acquiring and shooting a target whose
+feet are visible under a low canopy, and `aperture` and `layered_view` check a
+closing opening and a narrow one formed by two walls. The tests run in separate batches
+so each ranger can only see its own test player. There are 41 required
 GameTests in total.
 
 Try the wider positioning experiment with
@@ -99,7 +100,8 @@ The ranger's profiles are selectable the same way with
 `edge_rotate_guarded`, `edge_rotate_escape`, `edge_rotate_lane`,
 `edge_rotate_initiative`, `edge_rotate_aperture`, `edge_rotate_lookahead`,
 `edge_rotate_master`, `edge_rotate_selective`, `edge_rotate_breakout`,
-`edge_rotate_strike`, `edge_rotate_volley`, `edge_rotate_breakaway`). The promoted default is `edge_rotate_bound`;
+`edge_rotate_strike`, `edge_rotate_volley`, `edge_rotate_breakaway`,
+`edge_rotate_warden`, `edge_rotate_watch`). The promoted default is `edge_rotate_bound`;
 `/summon alexai:ranger ~ ~ ~` uses it.
 
 ### Combat inventory
@@ -779,6 +781,19 @@ initiative and aperture behaviors together form `edge_rotate_master`.
 * `edge_rotate_breakaway` adds a bonus for escape destinations that break the
   opponent's sightline. It tied strike overall (76.5% vs 77.4%, paired −0.9pp,
   interval −2.8 to +1.1) with mixed scenario effects and remains experimental.
+* `edge_rotate_warden` adds bounded behind-cover recovery to strike when
+  wounded. In a 5,632-bout comparison it scored 78.3% vs strike 79.4%
+  (paired −1.1pp, interval −3.1 to +1.0), with no-contact eliminated after
+  the town spawn fix; it remains experimental.
+* `edge_rotate_watch` keeps a prepared bow draw through 24 ticks of occlusion
+  instead of 12, so a target emerging from cover or stairs can be met
+  immediately. It is currently under A/B test.
+* Shooting uses asymmetric visibility: an eye ray may hit any visible part of
+  the target (torso, head, legs or feet), while the target can only see and
+  attack the ranger if a ray from the target's eye hits some part of the
+  ranger. `RangerBow` tries visible body points from torso to feet until a
+  projectile trajectory actually clears intervening cover, so legs under a
+  low canopy can be targeted. `alexai:low_feet` covers this case.
 * `edge_rotate_breakout` is an earlier evacuation experiment that leaves a
   high deck when a closing opponent goes underneath. It lost ground in the
   rush screens and remains experimental only.
@@ -907,7 +922,10 @@ On the `peaks` arena specifically, strike scored 85.0% vs bound 71.9%
 (80 bouts each profile; all reached contact). The follow-up
 `pilot-20261214-breakaway-shards8` (5,632 bouts, 64 per profile/scenario)
 compared the sight-breaking escape variant: strike 77.4%, breakaway 76.5%,
-master 74.9%, bound 68.3%.
+master 74.9%, bound 68.3%. `pilot-20261214-warden-shards8` repeated the
+64-round comparison after the town contact fix: strike 79.4% (+11.72pp vs
+bound, interval +9.4 to +14.0), warden 78.3%, master 74.8%, bound 67.7%,
+with zero no-contact bouts.
 
 ### Spawn platforms
 

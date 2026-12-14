@@ -54,6 +54,7 @@ public final class RangerTests {
         tests.register("break_contact", () -> RangerTests::breakContact);
         tests.register("rush_switch", () -> RangerTests::rushSwitch);
         tests.register("rush_fire", () -> RangerTests::rushFire);
+        tests.register("low_feet", () -> RangerTests::lowFeet);
         tests.register("aperture", () -> RangerTests::aperture);
         tests.register("layered_view", () -> RangerTests::layeredView);
         tests.register("deck_exit", () -> RangerTests::deckExit);
@@ -203,6 +204,39 @@ public final class RangerTests {
         simulate(test, ranger, player, 45, tick -> {
             if (tick == 45) test.assertTrue(ranger.arrowsFired > 0,
                     "Stayed in cover against a visible sword rusher instead of shooting");
+        });
+    }
+
+    private static void lowFeet(GameTestHelper test) {
+        for (int y = 1; y <= 3; y++) test.setBlock(14, y, 12, Blocks.STONE_BRICKS);
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 14, 4, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_STRIKE);
+        FakePlayer player = opponent(test, new Vec3(30.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIAMOND_SWORD));
+        for (int x = 22; x <= 25; x++) {
+            for (int z = 8; z <= 16; z++) test.setBlock(x, 4, z, Blocks.STONE_BRICKS);
+        }
+        simulate(test, ranger, player, 80, tick -> {
+            if (tick == 12) {
+                test.assertTrue(!ranger.hasLineOfSight(player), "Low canopy did not block upper-body sight");
+                Vec3 point = RangerBow.aimPoint(test.getLevel(), ranger,
+                        ranger.getEyePosition(), player);
+                test.assertTrue(point != null, "No visible aim point under the canopy");
+                test.assertTrue(ranger.getTarget() == player,
+                        "Did not acquire feet-visible target: point=" + point);
+            }
+            if (tick == 80) {
+                Vec3 fromArrow = ranger.getEyePosition().subtract(0, 0.1, 0);
+                test.assertTrue(ranger.arrowsFired > 0,
+                        "Did not fire at the visible feet under a low canopy: blocked="
+                                + ranger.metrics().blockedShots + " using=" + ranger.isUsingItem()
+                                + " charge=" + ranger.getTicksUsingItem()
+                                + " aim=" + RangerBow.aimPoint(test.getLevel(), ranger, fromArrow, player)
+                                + " target=" + (ranger.getTarget() == player));
+                test.assertTrue(player.getHealth() < player.getMaxHealth(),
+                        "Shot missed the visible feet: hp=" + player.getHealth()
+                                + " arrows=" + ranger.arrowsFired);
+            }
         });
     }
 
@@ -551,6 +585,13 @@ public final class RangerTests {
         for (int i = 13; i <= 19; i++) {
             for (int z = 9; z <= 16; z++) {
                 test.setBlock(x + dir * i, 2, z, Blocks.GRASS_BLOCK);
+            }
+        }
+        // The canopy reaches two blocks closer to the deck so the camper's
+        // feet are hidden from above, while the lower eye line still sees the
+        // ranger's stair treads. The relation is deliberately asymmetric.
+        for (int i = 11; i <= 19; i++) {
+            for (int z = 9; z <= 16; z++) {
                 test.setBlock(x + dir * i, 5, z, Blocks.OAK_LEAVES.defaultBlockState()
                         .setValue(LeavesBlock.PERSISTENT, true));
             }

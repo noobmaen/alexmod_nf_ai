@@ -86,7 +86,8 @@ final class RangerPlan {
         if (mob.profile().erratic()) return erratic(level, mob, sight);
         if (mob.profile().orbits()) return orbit(mob, sight);
         LivingEntity lurking = mob.getTarget();
-        boolean poised = sight.unseen <= 12 && mob.exchanges.rushesMelee();
+        boolean poised = sight.unseen <= mob.profile().rusherPoiseTicks()
+                && mob.exchanges.rushesMelee();
         if (mob.profile().shootsRushers() && !blocked && lurking != null && mob.onGround()
                 && (sight.unseen == 0 ? !lurking.isHolding(Items.BOW) || mob.exchanges.rushesMelee() : poised)) {
             double gap = mob.getEyePosition().distanceTo(sight.lastSeen);

@@ -16,24 +16,60 @@ final class RangerBow {
     private static final float SPEED = 3.0F;
     private static final double DRAG = 0.99F;
 
+    /**
+     * Pick the first visible point on the target, trying the torso and head
+     * first and then lower body/feet samples. This lets the ranger shoot
+     * under a low canopy when the upper body is occluded.
+     */
+    static Vec3[] aimPoints(LivingEntity target) {
+        var box = target.getBoundingBox();
+        double cx = (box.minX + box.maxX) * 0.5;
+        double cz = (box.minZ + box.maxZ) * 0.5;
+        double height = box.maxY - box.minY;
+        Vec3[] points = new Vec3[6];
+        points[0] = box.getCenter();
+        points[1] = target.getEyePosition();
+        double[] fractions = {0.30, 0.18, 0.10, 0.04};
+        for (int i = 0; i < fractions.length; i++) {
+            points[i + 2] = new Vec3(cx, box.minY + height * fractions[i], cz);
+        }
+        return points;
+    }
+
+    static Vec3 aimPoint(ServerLevel level, net.minecraft.world.entity.PathfinderMob mob,
+                         Vec3 start, LivingEntity target) {
+        if (target.level() != level) return null;
+        for (Vec3 point : aimPoints(target)) {
+            if (PositionQuery.clearSight(level, mob, start, point)) return point;
+        }
+        return null;
+    }
+
     static boolean release(ServerLevel level, Ranger mob, LivingEntity target, Vec3 motion, Vec3 lockedAim) {
         ItemStack bow = mob.getMainHandItem();
         ItemStack ammo = mob.getProjectile(bow);
         if (ammo.isEmpty()) return false;
         var arrow = ProjectileUtil.getMobArrow(mob, ammo, 1, bow);
         Vec3 start = arrow.position();
-        Vec3 point = target.getBoundingBox().getCenter();
-        if (!PositionQuery.clearSight(level, mob, start, point)) point = target.getEyePosition();
-        if (lockedAim != null) {
-            point = start.add(lockedAim.scale(point.distanceTo(start)));
-            motion = Vec3.ZERO;
+        // A clear eye-to-body ray is not enough: the projectile's finite
+        // gravity arc can still clip a low canopy. Try visible body points
+        // from torso down to feet until an actual trajectory clears.
+        for (Vec3 visible : aimPoints(target)) {
+            if (!PositionQuery.clearSight(level, mob, start, visible)) continue;
+            Vec3 point = visible;
+            Vec3 aim = motion;
+            if (lockedAim != null) {
+                point = start.add(lockedAim.scale(point.distanceTo(start)));
+                aim = Vec3.ZERO;
+            }
+            Vec3 direction = solve(level, mob, start, point, aim, arrow.getGravity());
+            if (direction == null) continue;
+            Projectile.spawnProjectileUsingShoot(arrow, level, ammo, direction.x, direction.y, direction.z, SPEED, 0.18F);
+            mob.arrowsFired++;
+            mob.playSound(SoundEvents.SKELETON_SHOOT, 1, 1);
+            return true;
         }
-        Vec3 direction = solve(level, mob, start, point, motion, arrow.getGravity());
-        if (direction == null) return false;
-        Projectile.spawnProjectileUsingShoot(arrow, level, ammo, direction.x, direction.y, direction.z, SPEED, 0.18F);
-        mob.arrowsFired++;
-        mob.playSound(SoundEvents.SKELETON_SHOOT, 1, 1);
-        return true;
+        return false;
     }
 
     /** Preview from a hypothetical standing point. Release always checks again

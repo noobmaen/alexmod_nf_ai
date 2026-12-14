@@ -106,6 +106,10 @@ public enum RangerProfile {
             true, true, true, true, 23),
     /** Strike, preferring escapes that break the opponent's line of sight. */
     EDGE_ROTATE_BREAKAWAY("edge_rotate_breakaway"),
+    /** Strike with bounded behind-cover recovery when wounded. */
+    EDGE_ROTATE_WARDEN("edge_rotate_warden"),
+    /** Strike that keeps the bow drawn longer through an occlusion. */
+    EDGE_ROTATE_WATCH("edge_rotate_watch"),
     EDGE_ROTATE_LOOKAHEAD("edge_rotate_lookahead"),
     BENCH_LOCKED("bench_locked"),
     /** Benchmark: holds one post forever and aims at the habitual opening. */
@@ -181,13 +185,20 @@ public enum RangerProfile {
     boolean selective() {
         return this == EDGE_ROTATE_SELECTIVE || this == EDGE_ROTATE_BREAKOUT
                 || this == EDGE_ROTATE_STRIKE || this == EDGE_ROTATE_VOLLEY
-                || this == EDGE_ROTATE_BREAKAWAY;
+                || this == EDGE_ROTATE_BREAKAWAY || this == EDGE_ROTATE_WARDEN
+                || this == EDGE_ROTATE_WATCH;
     }
 
     /** Leave the peek cycle to fire when a visible opponent is charging without a bow. */
     boolean shootsRushers() {
         return this == EDGE_ROTATE_STRIKE || this == EDGE_ROTATE_VOLLEY
-                || this == EDGE_ROTATE_BREAKAWAY;
+                || this == EDGE_ROTATE_BREAKAWAY || this == EDGE_ROTATE_WARDEN
+                || this == EDGE_ROTATE_WATCH;
+    }
+
+    /** How long a prepared shot is held through a short occlusion. */
+    int rusherPoiseTicks() {
+        return this == EDGE_ROTATE_WATCH ? 24 : 12;
     }
 
     /** Prefer escape destinations that break the opponent's own sightline. */
@@ -423,7 +434,8 @@ public enum RangerProfile {
     }
 
     boolean rests() {
-        return this == EDGE_ROTATE_REST || this == EDGE_ROTATE_REFUGE;
+        return this == EDGE_ROTATE_REST || this == EDGE_ROTATE_REFUGE
+                || this == EDGE_ROTATE_WARDEN;
     }
 
     /** Preferred horizontal fighting distance. */
