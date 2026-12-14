@@ -833,11 +833,13 @@ initiative and aperture behaviors together form `edge_rotate_master`.
   23-scenario `pilot-20261214-predator32-shards8` screen it scored 76.6% vs
   strike 79.3% (paired −2.65pp, interval −5.3 to −0.03), with a large loss in
   `feigned_weakness`; it remains an experimental negative control.
-* `edge_rotate_tenacious` re-plans an escape immediately while a close melee
-  threat persists instead of pausing to redraw. It scored 76.3% vs strike
-  79.3% (paired −2.99pp, interval −5.9 to −0.04): it improved `known_peek`
-  (57.8% vs 45.3%) and `player_proxy` (79.7% vs 78.1%) but repeatedly
-  restarted escapes in rush scenarios, so it remains an experimental control.
+* `edge_rotate_tenacious` re-plans an escape immediately while a melee threat
+  is still within 6 blocks instead of pausing to redraw. An earlier version
+  also restarted escapes after opening the gap and lost ground; the refined
+  version scored 73.9% vs strike 68.3% across nine rush/mobile/player-proxy
+  scenarios (`pilot-20261214-tenacious128-shards8`, paired +5.6pp, interval
+  +2.9 to +8.2), gaining 10–15pp on every rush scenario. Full-suite
+  validation is in progress.
 * Shooting uses asymmetric visibility: an eye ray may hit any visible part of
   the target (torso, head, legs or feet), while the target can only see and
   attack the ranger if a ray from the target's eye hits some part of the

@@ -151,7 +151,9 @@ final class ManeuverPlan {
     private void stop(Ranger mob) {
         if (mob.getNavigation().getPath() == path) mob.getNavigation().stop();
         if (escaping()) {
-            if (mob.profile().tenaciousEscape()) {
+            boolean stillClose = mob.profile().tenaciousEscape() && mob.getTarget() != null
+                    && mob.distanceToSqr(mob.getTarget()) <= 6 * 6;
+            if (stillClose) {
                 // A pursuer that is still close must not get a free pause while
                 // the ranger stops to redraw. Re-plan the escape immediately.
                 nextEscape = mob.tickCount - 1;
