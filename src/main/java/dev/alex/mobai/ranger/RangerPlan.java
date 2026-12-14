@@ -29,6 +29,7 @@ final class RangerPlan {
     private final Set<BlockPos> failed = new HashSet<>();
     private TacticalPlan tactics;
     private RegionPlan regions;
+    private boolean hunting;
 
     void reset() {
         mode = null;
@@ -37,7 +38,17 @@ final class RangerPlan {
         dodgeUntil = 0;
         tactics = null;
         regions = null;
+        hunting = false;
         failed.clear();
+    }
+
+    /** Set by the hunter profile while it deliberately presses instead of peeking. */
+    void hunting(boolean value) {
+        hunting = value;
+    }
+
+    boolean hunting() {
+        return hunting;
     }
 
     void released() {

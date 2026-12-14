@@ -497,7 +497,7 @@ final class ArenaBuilder {
             }
             for (int dx = 0; dx < w; dx++) {
                 for (int dz = 0; dz < d; dz++) {
-                    if (dx >= 1 && dx <= 2 && dz >= 2 && dz <= 4) continue;
+                    if (dx >= 1 && dx <= 2 && dz >= 1 && dz <= Math.min(5, d - 2)) continue;
                     level.setBlock(new BlockPos(x + dx, feet + 3, z + dz), PLANKS, 2);
                 }
             }
@@ -513,7 +513,7 @@ final class ArenaBuilder {
             }
         }
         for (int dx = 1; dx <= 2 && dx < w - 1; dx++) {
-            for (int dz = 2; dz <= 4 && dz < d - 1; dz++) {
+            for (int dz = 1; dz <= Math.min(5, d - 2); dz++) {
                 level.setBlock(new BlockPos(x + dx, roof, z + dz), AIR, 2);
             }
         }
@@ -748,6 +748,11 @@ final class ArenaBuilder {
         int inner = outer + (outer > 0 ? -1 : 1);
         for (int x : new int[]{outer, inner}) {
             for (int dz = 0; dz <= 1; dz++) air(level, cx + x, deck, cz + dz);
+        }
+        // The spiral turns as it drops; the deck corner over that turn clipped
+        // the head of anything entering, so open the next ring cell too.
+        for (int i = 0; i <= Math.min(2, spiral); i++) {
+            air(level, cx + ring[i][0] * dir, deck, cz + ring[i][1]);
         }
         for (int dx = -4; dx <= 4; dx++) {
             for (int dz = -4; dz <= 4; dz++) {

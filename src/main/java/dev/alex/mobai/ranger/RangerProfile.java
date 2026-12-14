@@ -60,6 +60,16 @@ public enum RangerProfile {
     EDGE_ROTATE_DEEP_STEADY("edge_rotate_deep_steady"),
     EDGE_ROTATE_DEEP_FLIP("edge_rotate_deep_flip"),
     EDGE_ROTATE_DEEP_HOLD("edge_rotate_deep_hold"),
+    EDGE_ROTATE_DEEP_LIGHT("edge_rotate_deep_light"),
+    EDGE_ROTATE_DEEP_HEAVY("edge_rotate_deep_heavy"),
+    EDGE_ROTATE_DEEP_MAX("edge_rotate_deep_max"),
+    EDGE_ROTATE_DEEP_48("edge_rotate_deep_48"),
+    EDGE_ROTATE_DEEP_56("edge_rotate_deep_56"),
+    EDGE_ROTATE_WALL_LIGHT("edge_rotate_wall_light"),
+    EDGE_ROTATE_WALL_HEAVY("edge_rotate_wall_heavy"),
+    EDGE_COUNTER("edge_rotate_counter"),
+    EDGE_COUNTER_LIGHT("edge_rotate_counter_light"),
+    EDGE_HUNTER("edge_rotate_hunter"),
     EDGE_ROTATE_ADAPTIVE("edge_rotate_adaptive"),
     HYBRID("hybrid");
 
@@ -71,6 +81,15 @@ public enum RangerProfile {
     private static final EdgeTuning BOLD = new EdgeTuning(2, 10, 0.08, 0.08, true, true);
     private static final EdgeTuning CAREFUL = new EdgeTuning(2, -8, 0.08, 0.08, true, true);
     private static final EdgeTuning DEEP = new EdgeTuning(2, 0, 0.24, 0.24, true, true);
+    private static final EdgeTuning DEEP_LIGHT = new EdgeTuning(2, 0, 0.16, 0.16, true, true);
+    private static final EdgeTuning DEEP_HEAVY = new EdgeTuning(2, 0, 0.32, 0.32, true, true);
+    private static final EdgeTuning DEEP_MAX = new EdgeTuning(2, 0, 0.40, 0.40, true, true);
+    private static final EdgeTuning DEEP_48 = new EdgeTuning(2, 0, 0.48, 0.48, true, true);
+    private static final EdgeTuning DEEP_56 = new EdgeTuning(2, 0, 0.56, 0.56, true, true);
+    private static final EdgeTuning COUNTER = new EdgeTuning(2, 0, 0.40, 0.40, true, true, true);
+    private static final EdgeTuning COUNTER_LIGHT = new EdgeTuning(2, 0, 0.24, 0.24, true, true, true);
+    private static final EdgeTuning WALL_LIGHT = new EdgeTuning(2, 0, 0.24, 0.16, true, true);
+    private static final EdgeTuning WALL_HEAVY = new EdgeTuning(2, 0, 0.24, 0.32, true, true);
     private static final EdgeTuning SHALLOW = new EdgeTuning(2, 0, 0.0, 0.0, true, true);
     private static final EdgeTuning STEADY = new EdgeTuning(2, 0, 0.08, 0.08, false, true);
     private static final EdgeTuning FLIP = new EdgeTuning(2, 0, 0.08, 0.08, true, false);
@@ -129,6 +148,15 @@ public enum RangerProfile {
             case EDGE_ROTATE_DEEP_STEADY -> DEEP_STEADY;
             case EDGE_ROTATE_DEEP_FLIP -> DEEP_FLIP;
             case EDGE_ROTATE_DEEP_HOLD -> DEEP_HOLD;
+            case EDGE_ROTATE_DEEP_LIGHT -> DEEP_LIGHT;
+            case EDGE_ROTATE_DEEP_HEAVY -> DEEP_HEAVY;
+            case EDGE_ROTATE_DEEP_MAX -> DEEP_MAX;
+            case EDGE_ROTATE_DEEP_48 -> DEEP_48;
+            case EDGE_ROTATE_DEEP_56 -> DEEP_56;
+            case EDGE_COUNTER, EDGE_HUNTER -> COUNTER;
+            case EDGE_COUNTER_LIGHT -> COUNTER_LIGHT;
+            case EDGE_ROTATE_WALL_LIGHT -> WALL_LIGHT;
+            case EDGE_ROTATE_WALL_HEAVY -> WALL_HEAVY;
             case EDGE_ROTATE_ADAPTIVE -> ADAPTIVE;
             case EDGE_PEEK -> PEEK;
             default -> EdgeTuning.DEFAULT;
@@ -229,6 +257,11 @@ public enum RangerProfile {
     /** Close the distance once the opponent is clearly wounded, instead of kiting forever. */
     public boolean finishes() {
         return this == KITER_FINISH || this == KITER_DUEL || tactical();
+    }
+
+    /** Abandon cover to press after a long stretch without landing a hit. */
+    public boolean hunts() {
+        return this == EDGE_HUNTER;
     }
 
     /** Preferred horizontal fighting distance. */

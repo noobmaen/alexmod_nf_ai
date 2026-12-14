@@ -28,6 +28,10 @@ final class RangerGoal extends Goal {
     private int nextChase;
     private int chaseUntil;
     private int retryMelee;
+    private int lastLandedHit;
+    private int nextHunt;
+    private int huntUntil;
+    private boolean hunting;
 
     RangerGoal(Ranger mob) {
         this.mob = mob;
@@ -101,6 +105,10 @@ final class RangerGoal extends Goal {
             repositionUntil = 0;
             chaseUntil = 0;
             retryMelee = 0;
+            lastLandedHit = 0;
+            nextHunt = 0;
+            huntUntil = 0;
+            hunting = false;
         }
     }
 
@@ -113,6 +121,11 @@ final class RangerGoal extends Goal {
         if (!validTarget(target)) {
             if (engagement.intent() != Engagement.Intent.FIGHT) withdraw(level);
             return;
+        }
+        if (mob.getLastHurtMob() == target && mob.getLastHurtMobTimestamp() != lastLandedHit) {
+            // A landed arrow ends the hunt; the next dry spell may start a new one.
+            lastLandedHit = mob.getLastHurtMobTimestamp();
+            nextHunt = 0;
         }
         boolean visible = SIGHT.test(level, mob, target);
         if (visible) sight.observe(level, mob, target, target.getBoundingBox().getCenter());
@@ -187,8 +200,29 @@ final class RangerGoal extends Goal {
         }
         if (sword) plan.reset();
         if (mob.profile().peeks()) {
-            if (edge == null) edge = new EdgePlan();
-            if (edge.tick(level, mob, sight, plan)) return;
+            // Hunter profiles leave cover for a bounded press when the fight has
+            // gone too long without landing a hit, then return to peeking.
+            boolean hunt = hunting;
+            if (mob.profile().hunts() && !hunt && mob.tickCount >= nextHunt
+                    && mob.tickCount - lastLandedHit > 110) {
+                hunt = true;
+                huntUntil = mob.tickCount + 70;
+            }
+            if (hunt && mob.tickCount >= huntUntil) {
+                hunt = false;
+                nextHunt = mob.tickCount + 120;
+            }
+            hunting = hunt;
+            plan.hunting(hunt);
+            if (!hunt) {
+                if (edge == null) edge = new EdgePlan();
+                if (edge.tick(level, mob, sight, plan)) return;
+            } else {
+                edge = null;
+            }
+        } else if (hunting) {
+            hunting = false;
+            plan.hunting(false);
         }
         boolean run = plan.tick(level, mob, sight, mob.tickCount < repositionUntil, Math.max(0, nextDraw - mob.tickCount));
         if (visible && canSwitch && plan.wantsMelee() && mob.inventory().equip(Items.IRON_SWORD)) {
@@ -237,6 +271,10 @@ final class RangerGoal extends Goal {
     @Override
     public void stop() {
         edge = null;
+        hunting = false;
+        lastLandedHit = 0;
+        nextHunt = 0;
+        huntUntil = 0;
         mob.stopUsingItem();
         mob.inventory().equip(Items.BOW);
         mob.setTarget(null);

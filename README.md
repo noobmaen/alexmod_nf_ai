@@ -218,6 +218,15 @@ Ranger and melee tactics can be compared headlessly:
     `shallow` steps only until the eye clears.
   * `steady` moves to a new post but never switches sides at the same one.
   These are tournament variants, not additional defaults.
+* `edge_rotate_deep_light`/`_deep_heavy`/`_deep_max`/`_deep_48`/`_deep_56`
+  sweep the peek clearance from 0.16 to 0.56 blocks, and
+  `edge_rotate_wall_light`/`_wall_heavy` split trunk and wall clearance.
+  `edge_rotate_deep_hold` keeps the deep peek but never rotates.
+* `edge_rotate_counter` waits a few ticks inside cover while the opponent
+  holds a fully drawn bow, then peeks. `edge_rotate_counter_light` repeats
+  that at the 0.24 clearance. `edge_rotate_hunter` also leaves cover for a
+  bounded 13-block press after 110 ticks without a landed arrow. Both were
+  tested and lost (see the tuning sweep below); they remain as controls.
 * `hybrid` switches from utility to lookahead after interruptions, repeated
   unsuccessful attempts or a conflict near the end of a draw.
 * melee `rush` sprint-jumps straight in; melee `cover` approaches via unseen spots;
@@ -394,6 +403,51 @@ against `kiter_finish` and rare crossings make player testing important.
   -Pprofiles=edge_peek,edge_rotate,planner_tempo,planner_global,kiter_finish
 python3 tournament/compare.py tournament/results/pilot-YYYYMMDD-HHMMSS --by opponent
 ```
+
+### Edge tuning sweep (2026-12-14)
+
+After the spawn platforms were lowered to five blocks, four sharded ranger
+runs measured the edge cycle:
+
+| Run | Bouts | Result |
+|---|---:|---|
+| `pilot-20261214-0648` | 39,936 | 2x2x2 factorial: deep peek +2.6 to +4.0pp; `movePost` and `swapSide` neutral (z=0.2 and -1.5) |
+| `pilot-20261214-0705` | 23,040 | clearance sweep: 0.40-0.56 best at +3.1 to +4.0pp over 0.08; peeks 2.4-2.6/bout vs 1.6 |
+| `pilot-20261214-0745` | 36,864 | counter-fire -3.8pp and hunter -12.1pp against the 0.40 cell; both rejected |
+| `pilot-20261214-0815` | 33,792 | 30-profile round robin: edge family takes the top nine places |
+
+The factorial also confirmed that `edge_peek` (no rotation) and `edge_rotate`
+score the same; rotation is kept for player variety, not for win rate. Deeper
+peeks pay most on forest, maze and ruin maps (+10 to +20pp in those groups)
+and are neutral on open ground. `deep_hold`, `deep_48` and `deep_56` are
+within noise of `deep_max`, so 0.40 is a safe middle.
+
+In the 30-profile run the best cell, `edge_rotate_deep`, scored 67.8% over
+1,856 games (Elo +156 over `planner_tempo`). For comparison: `planner` 62.0%,
+`utility` 57.0%, `kiter_finish` 55.3%, `planner_tempo` 54.7%, `legacy` 34.9%.
+Every edge variant placed above every legacy profile, so the edge advantage
+is not an artifact of edge-vs-edge pairings. `kiter_finish` remains the
+toughest opponent (about 53% score with many draws) and is the target for
+the next change.
+
+```sh
+ROUNDS=64 MODE=both \
+PROFILES=legacy,legacy_aim,guard,guard_mutual,guard_shelter,kiter,kiter_search,\
+kiter_shelter,evasive,orbit,utility,planner,planner_tempo,planner_global,hybrid,\
+kiter_evade,kiter_press,kiter_jink,kiter_weave,kiter_duel,kiter_finish,edge_peek,\
+edge_rotate,edge_rotate_deep_hold,edge_rotate_deep,edge_rotate_deep_max,\
+edge_rotate_deep_48,edge_rotate_deep_56,edge_rotate_counter,edge_rotate_hunter \
+./tournament/parallel.sh
+```
+
+### Spawn platforms
+
+Spawn platforms are now five blocks tall, with a stair and spiral whose
+length is derived from the deck height. A ranger whose local route fails
+stops instead of sprinting in place, so it can shoot from high ground rather
+than entering a zero-shot standoff. Before this change
+`edge_rotate vs planner_tempo` drew all 64 bouts at 0 shots; after it,
+46-16-2 with 10.3 shots per bout.
 
 ### Melee edge comparison (2026-12-14)
 

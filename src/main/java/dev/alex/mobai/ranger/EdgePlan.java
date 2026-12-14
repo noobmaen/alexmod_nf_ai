@@ -6,6 +6,7 @@ import dev.alex.mobai.ai.EdgeTuning;
 import dev.alex.mobai.ai.SpatialIndex;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
@@ -22,6 +23,7 @@ final class EdgePlan {
     private int shots;
     private BlockPos avoid;
     private int avoidUntil;
+    private int counterWait;
 
     boolean canDraw() {
         return edge == null || phase == Phase.HIDE || phase == Phase.PEEK;
@@ -105,10 +107,20 @@ final class EdgePlan {
         }
         if (mob.isUsingItem() && mob.getTicksUsingItem() >= 20) {
             if (!CoverEdge.clearWalk(level, mob, mob.position(), edge.peek())) return abandon(mob);
+            if (tuning.counterFire() && readyToLoose(mob) && counterWait++ < 12) {
+                // Stepping out into a fully drawn bow trades shots at best. Wait
+                // a few ticks for the opponent to release or lose the draw; the
+                // cap keeps a standoff from becoming a stall.
+                deadline = now + 36;
+                mob.edgeStep(edge.hide());
+                return true;
+            }
+            counterWait = 0;
             phase = Phase.PEEK;
             deadline = now + 36;
             mob.edgeStep(edge.peek());
         } else {
+            counterWait = 0;
             mob.edgeStep(edge.hide());
         }
         return true;
@@ -116,6 +128,7 @@ final class EdgePlan {
 
     void released(ServerLevel level, Ranger mob, SightHistory sight) {
         mob.peekShots++;
+        counterWait = 0;
         phase = Phase.RETURN;
         deadline = mob.tickCount + 16;
         if (++shots >= tuning.shotsBeforeTurn() && tuning.movePost()
@@ -143,12 +156,20 @@ final class EdgePlan {
         mob.edgeStep(point);
     }
 
+    /** Whether the opponent currently holds a fully drawn bow. */
+    private static boolean readyToLoose(Ranger mob) {
+        LivingEntity target = mob.getTarget();
+        return target != null && target.isHolding(Items.BOW) && target.isUsingItem()
+                && target.getUseItem().is(Items.BOW) && target.getTicksUsingItem() >= 18;
+    }
+
     private boolean near(ServerLevel level, Ranger mob) {
         return mob.onGround() && mob.position().distanceToSqr(edge.hide()) <= 1.6 * 1.6
                 && CoverEdge.clearWalk(level, mob, mob.position(), edge.hide());
     }
 
     private boolean abandon(Ranger mob) {
+        counterWait = 0;
         if (edge != null) {
             avoid = edge.post();
             avoidUntil = mob.tickCount + 65;
