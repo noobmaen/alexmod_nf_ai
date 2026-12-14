@@ -8,7 +8,8 @@ final class TacticalChoice {
     enum Action { DRAW, PRESS, EVADE, RESET, MELEE }
 
     record State(double gap, int ready, int incoming, int cadence, int interruptions, int misses,
-                 boolean threatened, boolean fragile, int coverTicks, int contactTicks, Action previous) {}
+                 boolean threatened, boolean fragile, int coverTicks, int contactTicks, Action previous,
+                 CombatStance.Mode mode) {}
 
     private static final Action[] ACTIONS = Action.values();
 
@@ -27,7 +28,7 @@ final class TacticalChoice {
         for (Action action : ACTIONS) {
             boolean available = switch (action) {
                 case DRAW -> true;
-                case PRESS -> s.gap >= 10;
+                case PRESS -> s.gap >= 10 || s.mode == CombatStance.Mode.FINISH && s.gap >= 5;
                 case EVADE -> s.threatened;
                 case RESET -> s.coverTicks > 0;
                 case MELEE -> s.contactTicks > 0;
@@ -35,6 +36,23 @@ final class TacticalChoice {
             if (!available) continue;
             double value = search ? plan(s, action) : utility(s, action);
             if (action == s.previous) value += 0.06;
+            // A health advantage is expressed as a preference for action, not
+            // as a new movement mode: the terrain and incoming fire still win.
+            switch (s.mode) {
+                case FINISH -> value += switch (action) {
+                    case PRESS -> 0.50;
+                    case DRAW -> 0.12;
+                    case RESET -> -0.15;
+                    default -> 0;
+                };
+                case PRESSURE -> value += action == Action.PRESS ? 0.30 : 0;
+                case RECOVER -> value += switch (action) {
+                    case RESET -> 0.30;
+                    case DRAW -> -0.10;
+                    default -> 0;
+                };
+                default -> { }
+            }
             if (value > high) {
                 best = action;
                 high = value;

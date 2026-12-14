@@ -48,3 +48,4 @@ tournament/results/
 
 ### Tournament analysis environment ###
 tournament/.venv/
+tournament/__pycache__/

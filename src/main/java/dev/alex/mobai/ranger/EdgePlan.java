@@ -48,8 +48,11 @@ final class EdgePlan {
         int now = mob.tickCount;
         tuning = mob.profile().edgeTuning();
         Vec3 eye = sight.lastSeen;
-        double gap = mob.getEyePosition().distanceTo(eye);
-        if (gap < 8 || gap > 56 || sight.unseen > 60
+        double gap = mob.getEyePosition().distanceTo(eye);        // A benchmark camper keeps its post long after a player would assume
+        // the ranger has given up; everyone else keeps the original limits.
+        int farLimit = mob.profile().camping() ? 76 : 56;
+        int unseenLimit = mob.profile().camping() ? 240 : 60;
+        if (gap < 8 || gap > farLimit || sight.unseen > unseenLimit
                 || sight.unseen == 0 && !(mob.getTarget() instanceof Player) && !mob.getTarget().isHolding(Items.BOW)) {
             return abandon(mob);
         }
@@ -73,6 +76,21 @@ final class EdgePlan {
             return true;
         }
         mob.setSprinting(false);
+        // The opponent has already answered this exact opening. Try another
+        // post or the other side; if neither is reachable, stop feeding them
+        // the same shot and hand the fight to the mobile planner.
+        if (phase == Phase.HIDE && mob.profile().spotAware() && edge != null
+                && (mob.positions.shouldRelocate(edge.peek())
+                    || mob.positions.punishedSpot(edge.peek(), now))) {
+            mob.positions.relocationWanted();
+            if (rotate(level, mob, eye, false) || switchSide(level, mob, eye)) {
+                mob.positions.relocated();
+                return true;
+            }
+            mob.positions.relocationFailed();
+            mob.positions.beginDynamic(now, 50);
+            return abandon(mob);
+        }
         if (phase == Phase.PEEK) {
             // Don't wait exposed at a stale angle if the target has moved.
             if (mob.position().distanceToSqr(edge.peek()) < 0.08 * 0.08) deadline = Math.min(deadline, now + 3);
@@ -102,19 +120,17 @@ final class EdgePlan {
             if (shots >= tuning.shotsBeforeTurn()) {
                 if (tuning.movePost() && rotate(level, mob, eye, false)) return true;
                 // No safe crossing: vary the side instead of repeating the same peek.
-                CoverEdge other = tuning.swapSide()
-                        ? CoverEdge.around(level, mob, eye, edge.post(), edge.peek(), tuning) : null;
                 shots = 0;
-                if (other != null && CoverEdge.clearWalk(level, mob, mob.position(), other.hide())) {
-                    edge = other;
-                    mob.sideSwaps++;
-                    deadline = now + 12;
-                    towardCover(mob);
-                    return true;
-                }
+                if (tuning.swapSide() && switchSide(level, mob, eye)) return true;
             }
             phase = Phase.HIDE;
-            deadline = now + 36;
+            // Reappearance timing is itself a tell. After a punished peek,
+            // return at a less regular interval instead of the same cadence.
+            int wait = 36;
+            if (mob.profile().spotAware() && mob.positions.punishedRecently(now)) {
+                wait = 26 + mob.getRandom().nextInt(16);
+            }
+            deadline = now + wait;
         }
         if (mob.isUsingItem() && mob.getTicksUsingItem() >= 20) {
             if (!CoverEdge.clearWalk(level, mob, mob.position(), edge.peek())) return abandon(mob);
@@ -129,6 +145,9 @@ final class EdgePlan {
             counterWait = 0;
             phase = Phase.PEEK;
             deadline = now + 36;
+            // Count the exposure itself, not only successful releases: a
+            // human can punish the appearance before the ranger fires.
+            mob.positions.recordAppearance(edge.peek(), now);
             mob.edgeStep(edge.peek());
         } else {
             counterWait = 0;
@@ -139,6 +158,7 @@ final class EdgePlan {
 
     void released(ServerLevel level, Ranger mob, SightHistory sight) {
         mob.peekShots++;
+        mob.positions.recordRelease(mob.position(), mob.tickCount);
         counterWait = 0;
         phase = Phase.RETURN;
         deadline = mob.tickCount + 16;
@@ -157,6 +177,19 @@ final class EdgePlan {
         phase = Phase.CROSS;
         deadline = mob.tickCount + 40;
         shots = 0;
+        towardCover(mob);
+        return true;
+    }
+
+    /** Use the other side of the current post even when the tuning forbids it. */
+    private boolean switchSide(ServerLevel level, Ranger mob, Vec3 eye) {
+        CoverEdge other = CoverEdge.around(level, mob, eye, edge.post(), edge.peek(), tuning);
+        if (other == null || !CoverEdge.clearWalk(level, mob, mob.position(), other.hide())) return false;
+        edge = other;
+        mob.sideSwaps++;
+        shots = 0;
+        phase = Phase.RETURN;
+        deadline = mob.tickCount + 12;
         towardCover(mob);
         return true;
     }

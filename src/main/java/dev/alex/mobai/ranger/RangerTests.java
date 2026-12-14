@@ -49,6 +49,8 @@ public final class RangerTests {
         tests.register("blind_steps", () -> test -> canopySteps(test, true, false));
         tests.register("forced_steps", () -> test -> canopySteps(test, false, true));
         tests.register("sweep", () -> RangerTests::sweep);
+        tests.register("stance", () -> RangerTests::stance);
+        tests.register("spot_memory", () -> RangerTests::spotMemory);
         tests.register("edge_peek", () -> test -> tree(test, RangerProfile.EDGE_PEEK));
         tests.register("edge_rotate", () -> test -> tree(test, RangerProfile.EDGE_ROTATE));
         tests.register(bus);
@@ -83,6 +85,62 @@ public final class RangerTests {
                 ranger.discard();
             }
         });
+    }
+
+    private static void stance(GameTestHelper test) {
+        CombatStance stance = new CombatStance();
+        test.assertTrue(stance.update(28, 28, 20, 20) == CombatStance.Mode.BALANCED, "Equal HP was not balanced");
+        test.assertTrue(stance.update(28, 28, 13, 20) == CombatStance.Mode.PRESSURE, "Lead was not pressure");
+        // A lead this size would not open PRESSURE, but hysteresis keeps it.
+        test.assertTrue(stance.update(28, 28, 16, 20) == CombatStance.Mode.PRESSURE, "Pressure flapped at the margin");
+        test.assertTrue(stance.update(28, 28, 6, 20) == CombatStance.Mode.FINISH, "Wounded opponent was not a finish");
+        test.assertTrue(stance.range(23) <= 13, "Finish did not shorten the range");
+        stance.reset();
+        test.assertTrue(stance.update(8, 28, 20, 20) == CombatStance.Mode.RECOVER, "Wounded ranger did not recover");
+        test.assertTrue(stance.update(13, 28, 20, 20) == CombatStance.Mode.RECOVER, "Recovery flapped at the margin");
+        test.assertTrue(stance.update(14, 28, 20, 20) == CombatStance.Mode.BALANCED, "Recovery did not end");
+        test.succeed();
+    }
+
+    private static void spotMemory(GameTestHelper test) {
+        PositionMemory memory = new PositionMemory();
+        Vec3 spot = new Vec3(10.5, 30, 10.5);
+        memory.recordRelease(spot, 10);
+        memory.recordRelease(spot, 50);
+        memory.recordRelease(spot, 90);
+        test.assertTrue(memory.maxStreak >= 3, "Repeated spacing was not counted");
+        test.assertTrue(!memory.shouldRelocate(spot), "Unpunished repetition was treated as compromised");
+        memory.recordHitTaken(95);
+        test.assertTrue(memory.punishedRecently(95), "Recent punishment was not recorded");
+        memory.recordRelease(spot, 130);
+        memory.recordRelease(spot, 170);
+        test.assertTrue(memory.shouldRelocate(spot), "Punished repeat did not compromise the spot");
+        memory.beginDynamic(200, 50);
+        test.assertTrue(memory.dynamic(220) && !memory.dynamic(260), "Dynamic fallback window was wrong");
+        memory.relocated();
+        test.assertTrue(memory.relocations == 1 && !memory.dynamic(220), "Relocation did not clear fallback");
+        // A player can hit the ranger as it appears, before it fires.
+        PositionMemory exposure = new PositionMemory();
+        Vec3 bare = new Vec3(20.5, 30, 20.5);
+        exposure.recordAppearance(bare, 10);
+        exposure.recordHitTaken(15);
+        exposure.recordAppearance(bare, 50);
+        exposure.recordAppearance(bare, 90);
+        test.assertTrue(exposure.shouldRelocate(bare), "Punished appearance without a release was ignored");
+        // One punished peek is enough to vary the next appearance, unless the
+        // spot is also producing hits of its own.
+        PositionMemory first = new PositionMemory();
+        Vec3 hot = new Vec3(30.5, 30, 30.5);
+        first.recordAppearance(hot, 10);
+        first.recordHitTaken(15);
+        test.assertTrue(first.punishedSpot(hot, 20), "First punished peek did not request a change");
+        first.recordHitDealt(20);
+        test.assertTrue(!first.punishedSpot(hot, 21), "Productive spot was abandoned after one hit");
+        RangerProfile guarded = RangerProfile.byId("edge_rotate_guarded");
+        test.assertTrue(guarded.guarded() && guarded.pressures() && guarded.spotAware()
+                && guarded.modelsOpponent(), "Guarded profile flags are inconsistent");
+        test.assertTrue(!RangerProfile.EDGE_ROTATE_VETERAN.guarded(), "Veteran was unexpectedly guarded");
+        test.succeed();
     }
 
     private static void ranger(GameTestHelper test) {

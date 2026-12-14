@@ -10,8 +10,12 @@ rounds="${ROUNDS:-256}"
 mode="${MODE:-ranger}"
 profiles="${PROFILES:-edge_peek,edge_rotate,edge_rotate_steady,edge_rotate_flip,edge_rotate_deep,edge_rotate_deep_steady,edge_rotate_deep_flip,edge_rotate_deep_hold}"
 melee="${MELEE:-rush,cover,edge}"
+scenarios="${SCENARIOS:-}"
+traces="${TRACES:-true}"
 ticks="${TICKS:-1600}"
 concurrent="${CONCURRENT:-16}"
+sprint="${SPRINT:-true}"
+tickrate="${TICKRATE:-0}"
 stamp="${STAMP:-$(date +%Y%m%d-%H%M%S)}"
 parent="$(pwd)/tournament/results/pilot-${stamp}-shards${shards}"
 
@@ -30,7 +34,11 @@ for ((i = 0; i < shards; i++)); do
     ./gradlew "runTournamentShard$i" --no-configuration-cache -x compileJava -x processResources \
         -PrunDir="$parent/shard-$i" \
         -Prounds="$rounds" -Pmode="$mode" -Pprofiles="$profiles" \
+        -Pscenarios="$scenarios" \
+        -Ptraces="$traces" \
         -PrangerBread="${RANGER_BREAD:-true}" \
+        -Psprint="$sprint" -Ptickrate="$tickrate" \
+        -Pheap="${HEAP:-2G}" \
         -Pmelee="$melee" -Pticks="$ticks" -Pconcurrent="$concurrent" \
         >"$parent/shard-$i.log" 2>&1 &
     pids[$i]=$!

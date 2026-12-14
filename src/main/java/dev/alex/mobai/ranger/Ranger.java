@@ -34,6 +34,10 @@ public final class Ranger extends Monster implements Duelist {
     private final CombatInventory inventory = new CombatInventory(this);
     private final RangerFood food = new RangerFood();
     final CoverMemory terrain = new CoverMemory();
+    /** Coordination spots and the exchanges they produced. */
+    final PositionMemory positions = new PositionMemory();
+    private final CombatStance stance = new CombatStance();
+    boolean pressureBlocked;
     private int bout;
     private BoutSurvey survey;
     /** Counted for tournament telemetry; never read by the AI. */
@@ -50,6 +54,10 @@ public final class Ranger extends Monster implements Duelist {
     public int coverChanges;
     public int sideSwaps;
     public int rotateTries;
+    public int pressureTicks;
+    public int finishTicks;
+    public int recoverTicks;
+    public boolean targetRecovered;
     public long planNanos;
 
     public Ranger(EntityType<? extends Ranger> type, Level level) {
@@ -73,6 +81,23 @@ public final class Ranger extends Monster implements Duelist {
     @Override public CombatInventory inventory() { return inventory; }
 
     public RangerFood getFoodData() { return food; }
+
+    CombatStance stance() { return stance; }
+
+    /** Aggressive HP play, withheld for guarded profiles facing camper/bait habits. */
+    boolean pressureActive() { return profile.pressures() && !pressureBlocked; }
+
+    PositionMemory positions() { return positions; }
+
+    /** Play-server telemetry accessors. */
+    public int repeatPeeks() { return positions.repeatAppearances; }
+    public int maxPeekStreak() { return positions.maxStreak; }
+    public int uniqueSpots() { return positions.uniqueSpots(); }
+    public int punishedPeeks() { return positions.punishedRepeeks; }
+    public int punishedTotal() { return positions.punishedTotal; }
+    public int relocations() { return positions.relocations; }
+    public int relocationFailures() { return positions.relocationFailures; }
+    public int relocationWanted() { return positions.relocationWanted; }
 
     @Override
     public void tick() {
@@ -118,7 +143,13 @@ public final class Ranger extends Monster implements Duelist {
     protected void actuallyHurt(ServerLevel level, DamageSource source, float damage) {
         float before = getHealth();
         super.actuallyHurt(level, source, damage);
-        if (getHealth() < before) food.exhaust(source.getFoodExhaustion());
+        if (getHealth() < before) {
+            food.exhaust(source.getFoodExhaustion());
+            // Damage arriving just after a peek identifies the exposure, even
+            // if the opponent was never visible from the ranger's side. Falls
+            // and starvation have no attacker and must not punish a spot.
+            if (source.getEntity() != null) positions.recordHitTaken(tickCount);
+        }
     }
 
     @Override

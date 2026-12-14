@@ -82,6 +82,24 @@ public enum RangerProfile {
     EDGE_COUNTER_LIGHT("edge_rotate_counter_light"),
     EDGE_HUNTER("edge_rotate_hunter"),
     EDGE_ROTATE_ADAPTIVE("edge_rotate_adaptive"),
+    /** Conditional cover adaptation: leave a spot the opponent has answered. */
+    EDGE_ROTATE_SPOT("edge_rotate_spot"),
+    /** HP-aware pressure, finishing and recovery on top of the bound cycle. */
+    EDGE_ROTATE_PRESSURE("edge_rotate_pressure"),
+    /** Position memory, HP strategy and a persistent opponent model. */
+    EDGE_ROTATE_VETERAN("edge_rotate_veteran"),
+    /** Veteran with pressure withheld against camping or retreating opponents. */
+    EDGE_ROTATE_GUARDED("edge_rotate_guarded"),
+    /** Benchmark: holds one post forever and aims at the habitual opening. */
+    BENCH_CAMPER("bench_camper", true, true, false, false, false, false, false, true, false, 26),
+    /** Benchmark: short, irregular player-like action sequences. */
+    BENCH_ERRATIC("bench_erratic", false, true, false, false, false, true, true, true, true, 23),
+    /** Benchmark: breaks contact on approach, waits, then returns. */
+    BENCH_BAIT("bench_bait", true, true, false, false, false, false, true, true, true, 23),
+    /** Benchmark: hides and regenerates when wounded. */
+    BENCH_SUSTAIN("bench_sustain", true, true, false, false, false, false, false, true, false, 26),
+    /** Benchmark: pretends to be beaten, then turns when followed. */
+    BENCH_FEIGN("bench_feign", true, true, false, false, false, true, true, true, true, 23),
     HYBRID("hybrid");
 
     public static final RangerProfile DEFAULT = EDGE_ROTATE_BOUND;
@@ -109,6 +127,8 @@ public enum RangerProfile {
     private static final EdgeTuning DEEP_HOLD = new EdgeTuning(2, 0, 0.24, 0.24, false, false);
     private static final EdgeTuning PEEK = new EdgeTuning(2, 0, 0.08, 0.08, false, false);
     private static final EdgeTuning ADAPTIVE = new EdgeTuning(2, 0, 0.08, 0.24, true, true);
+    /** A benchmark camper never rotates and never swaps sides. */
+    private static final EdgeTuning CAMP = new EdgeTuning(999, 0, 0.08, 0.08, false, false);
 
     private final String id;
     private final boolean holdsCover;
@@ -137,7 +157,49 @@ public enum RangerProfile {
     }
 
     public boolean peeks() {
-        return this == EDGE_PEEK || rotates();
+        return this == EDGE_PEEK || this == BENCH_CAMPER || rotates();
+    }
+
+    /** The benchmark this profile implements, or {@code null} for a real candidate. */
+    public BenchmarkStyle benchmark() {
+        return switch (this) {
+            case BENCH_CAMPER -> BenchmarkStyle.CAMPER;
+            case BENCH_ERRATIC -> BenchmarkStyle.ERRATIC;
+            case BENCH_BAIT -> BenchmarkStyle.BAIT;
+            case BENCH_SUSTAIN -> BenchmarkStyle.SUSTAIN;
+            case BENCH_FEIGN -> BenchmarkStyle.FEIGN;
+            default -> null;
+        };
+    }
+
+    /** Whether the profile may react to a repeatedly punished cover spot. */
+    public boolean spotAware() {
+        return this == EDGE_ROTATE_SPOT || this == EDGE_ROTATE_VETERAN || this == EDGE_ROTATE_GUARDED;
+    }
+
+    /** Whether the profile lets health advantage change its aggression. */
+    public boolean pressures() {
+        return this == EDGE_ROTATE_PRESSURE || this == EDGE_ROTATE_VETERAN || this == EDGE_ROTATE_GUARDED;
+    }
+
+    /** Pressure is withheld while the opponent looks stationary or baiting. */
+    public boolean guarded() {
+        return this == EDGE_ROTATE_GUARDED;
+    }
+
+    /** Whether observations of the opponent survive a plan reset. */
+    public boolean modelsOpponent() {
+        return this == EDGE_ROTATE_VETERAN || this == EDGE_ROTATE_GUARDED || this == BENCH_CAMPER;
+    }
+
+    /** A benchmark that never leaves its chosen post. */
+    public boolean camping() {
+        return this == BENCH_CAMPER;
+    }
+
+    /** A benchmark that commits to irregular action sequences. */
+    public boolean erratic() {
+        return this == BENCH_ERRATIC;
     }
 
     /** Whether a finished peek cycle may move to another post. */
@@ -163,7 +225,9 @@ public enum RangerProfile {
             case EDGE_ROTATE_DEEP_HEAVY -> DEEP_HEAVY;
             case EDGE_ROTATE_DEEP_MAX, EDGE_ROTATE_SHELTERED, EDGE_ROTATE_SWEEP, EDGE_ROTATE_SURVIVAL,
                  EDGE_ROTATE_TUCK, EDGE_ROTATE_REST, EDGE_ROTATE_REFUGE,
-                 EDGE_ROTATE_GLIDE, EDGE_ROTATE_BOUND, EDGE_ROTATE_BOUND_DIRECT, EDGE_ROTATE_SKIP -> DEEP_MAX;
+                 EDGE_ROTATE_GLIDE, EDGE_ROTATE_BOUND, EDGE_ROTATE_BOUND_DIRECT, EDGE_ROTATE_SKIP,
+                 EDGE_ROTATE_SPOT, EDGE_ROTATE_PRESSURE, EDGE_ROTATE_VETERAN, EDGE_ROTATE_GUARDED -> DEEP_MAX;
+            case BENCH_CAMPER -> CAMP;
             case EDGE_ROTATE_DEEP_48 -> DEEP_48;
             case EDGE_ROTATE_DEEP_56 -> DEEP_56;
             case EDGE_COUNTER, EDGE_HUNTER -> COUNTER;
@@ -269,7 +333,8 @@ public enum RangerProfile {
 
     /** Close the distance once the opponent is clearly wounded, instead of kiting forever. */
     public boolean finishes() {
-        return this == KITER_FINISH || this == KITER_DUEL || tactical();
+        return this == KITER_FINISH || this == KITER_DUEL || this == EDGE_ROTATE_PRESSURE
+                || this == EDGE_ROTATE_VETERAN || this == EDGE_ROTATE_GUARDED || tactical();
     }
 
     /** Abandon cover to press after a long stretch without landing a hit. */
@@ -287,7 +352,8 @@ public enum RangerProfile {
 
     boolean directStep() {
         return this == EDGE_ROTATE_GLIDE || this == EDGE_ROTATE_BOUND || this == EDGE_ROTATE_BOUND_DIRECT
-                || this == EDGE_ROTATE_SKIP;
+                || this == EDGE_ROTATE_SKIP || this == EDGE_ROTATE_SPOT || this == EDGE_ROTATE_PRESSURE
+                || this == EDGE_ROTATE_VETERAN || this == EDGE_ROTATE_GUARDED;
     }
 
     boolean tucks() {

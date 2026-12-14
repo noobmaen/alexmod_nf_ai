@@ -70,7 +70,7 @@ final class PlaySetup {
         player.sendSystemMessage(Component.literal("/alexai kit " + String.join("|", KITS))
                 .withStyle(ChatFormatting.GRAY));
         if (series != null) series.stop();
-        series = new PlaySeries(level, player, arenas, Tournament.root(), () -> refreshKit(player));
+        series = new PlaySeries(level, player, arenas, Tournament.root(), this::refreshKit);
     }
 
     void tick() {

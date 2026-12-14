@@ -1,0 +1,58 @@
+package dev.alex.mobai.tournament;
+
+import java.util.List;
+
+/**
+ * A controlled starting condition for a tournament bout. Scenarios remove the
+ * need to wait for a health lead, a retreat or a recovery to happen naturally:
+ * each pairing starts already in the situation being measured.
+ *
+ * <p>Health values are fractions of each mob's own maximum. Food is an absolute
+ * level (0..20); a recovering opponent needs food and saturation, not just time.
+ */
+record Scenario(String id, float rangerHealth, float opponentHealth, int rangerFood, int opponentFood,
+                String opponent, List<String> arenas, double shrink) {
+    static List<Scenario> all() {
+        return List.of(
+                new Scenario("equal_open", 1.0F, 1.0F, 20, 20,
+                        "bench_erratic", List.of("plains", "pit", "hills"), 0.0),
+                new Scenario("equal_forest", 1.0F, 1.0F, 20, 20,
+                        "edge_rotate_sweep", List.of("canopy", "ruins", "maze"), 0.10),
+                new Scenario("hp_advantage", 1.0F, 0.50F, 20, 20,
+                        "bench_sustain", List.of("plains", "ruins", "town"), 0.0),
+                new Scenario("hp_disadvantage", 0.45F, 1.0F, 20, 20,
+                        "bench_bait", List.of("canopy", "ruins", "maze"), 0.0),
+                new Scenario("recovering_enemy", 1.0F, 0.25F, 20, 20,
+                        "bench_sustain", List.of("plains", "ruins", "town"), 0.0),
+                new Scenario("both_critical", 0.30F, 0.25F, 20, 20,
+                        "bench_erratic", List.of("plains", "pit"), 0.15),
+                new Scenario("retreat_bait", 0.80F, 0.90F, 20, 20,
+                        "bench_bait", List.of("canopy", "ruins", "maze"), 0.0),
+                new Scenario("blind_corner", 1.0F, 1.0F, 20, 20,
+                        "edge_rotate_sweep", List.of("maze", "ruins"), 0.20),
+                new Scenario("known_peek", 1.0F, 1.0F, 20, 20,
+                        "bench_camper", List.of("canopy", "ruins"), 0.30),
+                new Scenario("feigned_weakness", 0.80F, 0.50F, 20, 20,
+                        "bench_feign", List.of("plains", "ruins"), 0.0),
+                new Scenario("erratic_mobile", 1.0F, 1.0F, 20, 20,
+                        "bench_erratic", List.of("canopy", "hills", "town"), 0.0),
+                new Scenario("pressure_mirror", 0.70F, 0.70F, 20, 20,
+                        "planner_global", List.of("plains", "ruins", "maze"), 0.0));
+    }
+
+    static Scenario byId(String id) {
+        for (Scenario scenario : all()) {
+            if (scenario.id().equalsIgnoreCase(id)) return scenario;
+        }
+        throw new IllegalArgumentException("Unknown scenario: " + id);
+    }
+
+    /** Prefix matching lets a scenario select every copy of an arena layout. */
+    boolean accepts(Arena arena) {
+        if (arenas.isEmpty()) return true;
+        for (String name : arenas) {
+            if (arena.name().equals(name) || arena.name().startsWith(name + "-")) return true;
+        }
+        return false;
+    }
+}

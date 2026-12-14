@@ -67,6 +67,8 @@ def configureTournamentRun = { run, int shardIndex, int shardCount, String dirNa
     run.systemProperty 'alexai.tournament.profiles', (project.findProperty('profiles') ?: 'kiter_finish,kiter_duel,utility,planner,planner_tempo,planner_global,hybrid,edge_peek,edge_rotate,edge_rotate_sweep,edge_rotate_bound').toString()
     run.systemProperty 'alexai.tournament.mode', (project.findProperty('mode') ?: 'ranger').toString()
     run.systemProperty 'alexai.tournament.melee', (project.findProperty('melee') ?: 'rush,cover,edge').toString()
+    run.systemProperty 'alexai.tournament.scenarios', (project.findProperty('scenarios') ?: '').toString()
+    run.systemProperty 'alexai.tournament.traces', (project.findProperty('traces') ?: 'true').toString()
     run.systemProperty 'alexai.tournament.rangerMelee', (project.findProperty('rangerMelee') ?: 'true').toString()
     run.systemProperty 'alexai.tournament.rangerBread', (project.findProperty('rangerBread') ?: 'true').toString()
     run.systemProperty 'alexai.tournament.sprint', (project.findProperty('sprint') ?: 'true').toString()

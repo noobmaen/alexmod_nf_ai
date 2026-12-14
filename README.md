@@ -89,7 +89,9 @@ The ranger's profiles are selectable the same way with
 `planner`, `planner_tempo`, `planner_global`, `hybrid`, `edge_peek`, `edge_rotate`,
 `edge_rotate_quick`, `edge_rotate_patient`, `edge_rotate_bold`,
 `edge_rotate_careful`, `edge_rotate_deep`, `edge_rotate_shallow`,
-`edge_rotate_steady`, `edge_rotate_sweep`, `edge_rotate_bound`). The promoted default is `edge_rotate_bound`;
+`edge_rotate_steady`, `edge_rotate_sweep`, `edge_rotate_bound`,
+`edge_rotate_spot`, `edge_rotate_pressure`, `edge_rotate_veteran`,
+`edge_rotate_guarded`). The promoted default is `edge_rotate_bound`;
 `/summon alexai:ranger ~ ~ ~` uses it.
 
 ### Combat inventory
@@ -272,6 +274,24 @@ Ranger and melee tactics can be compared headlessly:
   that at the 0.24 clearance. `edge_rotate_hunter` also leaves cover for a
   bounded 13-block press after 110 ticks without a landed arrow. Both were
   tested and lost (see the tuning sweep below); they remain as controls.
+* `edge_rotate_spot` remembers the exposure spots that already cost it health.
+  If the opponent answers the same opening repeatedly, it tries another post,
+  then the other side, then hands the fight to mobile movement for a bounded
+  window instead of feeding the same shot. Unpunished repetition is not
+  penalised: a working post is still worth keeping.
+* `edge_rotate_pressure` adds a health-aware stance above the existing plans.
+  A normalised lead prefers pressing and shortens the fight; a wounded
+  opponent triggers a close-out; a wounded ranger prefers recovery. The ranger
+  reads the opponent's health at all times, but geometry still requires sight.
+* `edge_rotate_veteran` combines both and keeps an opponent model across plan
+  resets: draw cadence, evasions, mobility, retreats and habitual eye positions.
+* `edge_rotate_guarded` is the same as veteran, except pressure is withheld for
+  100 ticks whenever the opponent looks stationary or keeps opening the
+  distance. That is the camper/bait pattern the AI benchmarks punish; a mobile
+  bow opponent still gets the close-out.
+* `bench_camper`, `bench_erratic`, `bench_bait`, `bench_sustain` and
+  `bench_feign` are benchmark opponents, not candidates. They reproduce the
+  habits that exploit a static AI and are excluded from the default lists.
 * `hybrid` switches from utility to lookahead after interruptions, repeated
   unsuccessful attempts or a conflict near the end of a draw.
 * melee `rush` sprint-jumps straight in; melee `cover` approaches via unseen spots;
@@ -571,6 +591,122 @@ edge_rotate,edge_rotate_deep_hold,edge_rotate_deep,edge_rotate_deep_max,\
 edge_rotate_deep_48,edge_rotate_deep_56,edge_rotate_counter,edge_rotate_hunter \
 ./tournament/parallel.sh
 ```
+
+### Adaptive cover, health pressure and benchmarks (2026-12-14)
+
+Three candidate profiles build on `edge_rotate_bound` without changing it:
+
+| Profile | Added behaviour |
+|---|---|
+| `edge_rotate_spot` | Compromised-post memory and a mobile fallback |
+| `edge_rotate_pressure` | HP-aware pressure, finish and recovery |
+| `edge_rotate_veteran` | Both, plus a persistent opponent model |
+| `edge_rotate_guarded` | Veteran, but pressure is withheld against camper/bait habits |
+
+`PositionMemory` records each exposure, whether or not an arrow followed, then
+attributes incoming damage in the following 40 ticks to that spot. A spot
+becomes compromised after two punished visits, or a punished visit followed by
+repeated returns. The edge cycle first tries another post, then the other side
+of the current post, and finally switches to ordinary mobile movement for 50
+ticks. This is deliberately conditional. An unpunished series keeps the same
+post.
+
+`CombatStance` uses the fraction of each side's own maximum health, so the
+ranger's 28 HP and a player's 20 HP start level. Entering `PRESSURE` needs a
+0.22 lead; leaving it needs the lead to fall below 0.14. `FINISH` starts at 0.32
+opponent health with a 0.10 lead, or at 0.55 with a 0.35 lead, and shortens the
+preferred range to 13. `RECOVER` starts at 0.34 ranger health and lengthens the
+range. The opponent's health is read even while it is out of sight; its
+position never is.
+
+The stance changes existing decisions instead of replacing them:
+
+* `PRESS` is cheaper and `RESET` less attractive once ahead.
+* The preferred range shortens while finishing and lengthens while recovering.
+* The ranger stops taking non-urgent meals during a lead.
+* A wounded ranger may use the recovery pause even without the refuge profile.
+
+The opponent model keeps draw cadence, evasions, interruptions, mobility,
+retreats and recent eye positions. For the adaptive profiles those observations
+survive `RangerPlan.reset()`, so changing from cover to movement does not erase
+what the ranger just learned. The control profiles keep the old reset semantics
+so they remain comparable with earlier runs.
+
+The benchmark opponents are separate profiles:
+
+| Benchmark | Habit |
+|---|---|
+| `bench_camper` | Holds one post forever, never rotates, aims at your habitual opening |
+| `bench_erratic` | Commits to irregular player-like action sequences |
+| `bench_bait` | Breaks contact on approach, waits, then returns |
+| `bench_sustain` | Hides and regenerates when wounded |
+| `bench_feign` | Looks beaten, then turns when followed |
+
+They share the normal ranger body, bow and inventory. A benchmark is not
+promoted and only enters a run when named explicitly.
+
+### Scenario tournaments
+
+Scenario runs start both sides in the situation being measured. The candidate
+is always the profile from `PROFILES`; the scenario supplies the opponent,
+health, food, arena filter and optional closer starting positions.
+
+```sh
+./gradlew runTournament -Pmode=ranger -Prounds=64 -Pticks=1600 \
+  -Pscenarios=hp_advantage,recovering_enemy,known_peek,retreat_bait \
+  -Pprofiles=edge_rotate_bound,edge_rotate_spot,edge_rotate_veteran
+```
+
+Available scenarios:
+
+* `equal_open`, `equal_forest`, `pressure_mirror`, `erratic_mobile`
+* `hp_advantage`, `hp_disadvantage`, `recovering_enemy`
+* `both_critical`, `feigned_weakness`, `retreat_bait`
+* `blind_corner`, `known_peek`
+
+All shards, both spawn sides and the arena rotation still apply. The scenario
+name and candidate are written to `bouts.jsonl`, and `summary.md` gains a
+per-scenario table. With `tournament/parallel.sh`, pass `SCENARIOS=...`.
+
+### New telemetry
+
+Ranger bouts now record position-memory and stance counters per side:
+`spotRepeat*`, `spotStreak*`, `spots*`, `punished*`, `relocations*`,
+`relocationFails*`, `pressureTicks*`, `finishTicks*`, `recoverTicks*` and
+`recovered*`. The summary reports mean repeated peeks, mean longest streak,
+mean punished repeats and how often an opponent recovered after dropping low.
+
+The play server writes `trace.jsonl` beside `rounds.jsonl`: a two-tick sample of
+both positions, the player's yaw and pitch, health, food, item use and sprint
+state, and the ranger's shot count. `rounds.jsonl` also gains
+`playerIdleVisible`, `playerRecovered` and the same spot/pressure counters.
+This is the raw material for player-behaviour benchmarks; `known_peek` covers
+the predictable-camper case first. Summarise a session with:
+
+```sh
+python3 tournament/analyze_play.py tournament/results/play-<timestamp>
+```
+
+It reports movement fraction, settled-aim fraction, direction reversals, mean
+draw time, stationary spots and the ranger's repeat/relocation counters.
+
+The three adaptive profiles are experiments, not a promoted default. A
+16-bout smoke run is enough to verify the harness, not to rank them: the
+predictive camper is still a hard control, and it can win the opening before
+the ranger ever reaches a peek. Run the full scenario set with both spawn sides
+before promoting anything:
+
+```sh
+ROUNDS=64 TICKS=1600 MODE=ranger \
+PROFILES=edge_rotate_bound,edge_rotate_spot,edge_rotate_pressure,edge_rotate_veteran,edge_rotate_guarded \
+SCENARIOS=equal_open,equal_forest,hp_advantage,hp_disadvantage,recovering_enemy,retreat_bait,known_peek \
+./tournament/parallel.sh
+```
+
+The next geometry step is an aperture search: score standable positions by the
+fraction of the body visible in return while still allowing a shot, rather than
+starting from one solid column. The current single-column cover test remains
+the correctness guarantee for full concealment.
 
 ### Spawn platforms
 

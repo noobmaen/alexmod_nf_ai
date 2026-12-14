@@ -12,6 +12,7 @@ import net.minecraft.world.entity.ai.targeting.TargetingConditions;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.phys.Vec3;
 
 /** One owner for movement, sight memory and item use, updated before vanilla navigation. */
 final class RangerGoal extends Goal {
@@ -21,6 +22,7 @@ final class RangerGoal extends Goal {
     private final BlindDescent descent = new BlindDescent();
     private EdgePlan edge;
     private final Engagement engagement = new Engagement();
+    private final OpponentModel opponent = new OpponentModel();
     private SightHistory sight = new SightHistory();
     private int nextScan;
     private int nextDraw;
@@ -38,6 +40,7 @@ final class RangerGoal extends Goal {
     private int restUntil;
     private int nextRest;
     private float restGoal;
+    private int pressureBlockedUntil;
 
     RangerGoal(Ranger mob) {
         this.mob = mob;
@@ -81,6 +84,10 @@ final class RangerGoal extends Goal {
             return false;
         }
         if (!needsMeal()) return false;
+        // A meaningful lead is worth more than a non-urgent loaf. Keep eating
+        // when food is low enough to stop sprinting or regeneration.
+        if (mob.pressureActive() && mob.stance().pressuring()
+                && mob.getFoodData().getFoodLevel() > 10) return false;
         // A momentary break in sight isn't a meal window. Keep the current
         // action until the opening lasts, unless hunger already prevents sprinting.
         if (mob.profile().shelteredMeals() && mob.getTarget() != null
@@ -102,6 +109,7 @@ final class RangerGoal extends Goal {
      * still costs time and a loaf, and the same deadline spans multiple meals. */
     private boolean recover(ServerLevel level) {
         int now = mob.tickCount;
+        if (!mob.profile().rests() && !(mob.profile().pressures() && mob.stance().recovering())) return false;
         if (sight.unseen < 2 || sight.lastSeen == null || mob.hurtTime > 0
                 || mob.getEyePosition().distanceToSqr(sight.lastSeen) < 10 * 10
                 || !level.getGameRules().get(GameRules.NATURAL_HEALTH_REGENERATION)) {
@@ -109,8 +117,9 @@ final class RangerGoal extends Goal {
             return false;
         }
         if (mob.getFoodData().getFoodLevel() < 20 || mob.getFoodData().getSaturationLevel() <= 0) return false;
+        float ceiling = mob.profile().rests() ? 0.65F : 0.50F;
         if (now >= restUntil) {
-            if (now < nextRest || mob.getHealth() > mob.getMaxHealth() * 0.65F || sight.unseen > 42) return false;
+            if (now < nextRest || mob.getHealth() > mob.getMaxHealth() * ceiling || sight.unseen > 42) return false;
             restUntil = now + 120;
             nextRest = restUntil + 160;
             restGoal = Math.min(mob.getMaxHealth(), mob.getHealth() + 6);
@@ -183,6 +192,17 @@ final class RangerGoal extends Goal {
             nextHunt = 0;
             huntUntil = 0;
             hunting = false;
+            // A new opponent starts with a clean exchange history, not the
+            // previous fight's cadence or compromised posts.
+            opponent.reset();
+            mob.positions.reset();
+            mob.stance().reset();
+            mob.pressureTicks = 0;
+            mob.finishTicks = 0;
+            mob.recoverTicks = 0;
+            mob.targetRecovered = false;
+            mob.pressureBlocked = false;
+            pressureBlockedUntil = 0;
         }
     }
 
@@ -201,6 +221,8 @@ final class RangerGoal extends Goal {
             // A landed arrow ends the hunt; the next dry spell may start a new one.
             lastLandedHit = mob.getLastHurtMobTimestamp();
             nextHunt = 0;
+            mob.positions.recordHitDealt(mob.tickCount);
+            opponent.onHit();
         }
         boolean visible = SIGHT.test(level, mob, target);
         if (visible) {
@@ -209,9 +231,27 @@ final class RangerGoal extends Goal {
         } else {
             sight.loseSight(level, mob);
         }
+        // Health is readable even through terrain. Geometry never is.
+        opponent.observe(mob, target, visible);
+        mob.stance().update(mob.getHealth(), mob.getMaxHealth(), target.getHealth(), target.getMaxHealth());
+        // A player who stands still or repeatedly opens the distance is not a
+        // target for a close-out: that is exactly the camper/bait pattern the
+        // AI benchmarks punish. Guarded profiles keep the pressure stance for
+        // mobile opponents and fight normally against these habits.
+        if (mob.profile().guarded() && (opponent.stationary() || opponent.retreats())) {
+            pressureBlockedUntil = mob.tickCount + 100;
+        }
+        mob.pressureBlocked = mob.tickCount < pressureBlockedUntil;
+        switch (mob.stance().mode()) {
+            case PRESSURE -> mob.pressureTicks++;
+            case FINISH -> mob.finishTicks++;
+            case RECOVER -> mob.recoverTicks++;
+            default -> { }
+        }
+        mob.targetRecovered = opponent.recoveredAfterLow();
         boolean crossing = descent.continuing(mob);
         if (!crossing && eat(level, visible)) return;
-        if (!crossing && mob.profile().rests() && recover(level)) return;
+        if (!crossing && (mob.profile().rests() || mob.profile().pressures()) && recover(level)) return;
         if (!mob.profile().advances()) {
             engagement.assess(level, mob, sight);
             if (engagement.intent() != Engagement.Intent.FIGHT) {
@@ -224,7 +264,14 @@ final class RangerGoal extends Goal {
         }
         if (crossing || sight.lastSeen == null) return;
 
-        mob.getLookControl().setLookAt(sight.lastSeen.x, sight.lastSeen.y, sight.lastSeen.z, 65, 50);
+        Vec3 look = sight.lastSeen;
+        // A camper keeps watching the opening where the opponent habitually
+        // appears, rather than the empty point where it vanished.
+        if (!visible && mob.profile().camping()) {
+            Vec3 habitual = opponent.habitual(mob.tickCount);
+            if (habitual != null) look = habitual;
+        }
+        mob.getLookControl().setLookAt(look.x, look.y, look.z, 65, 50);
         long start = mob.bout() == 0 ? 0 : System.nanoTime();
         chooseAction(level, target, visible);
         if (!visible && descent.redirect(level, mob, sight.lastSeen)) {
@@ -288,7 +335,27 @@ final class RangerGoal extends Goal {
             return;
         }
         if (sword) plan.reset();
-        if (mob.profile().peeks()) {
+        plan.model(opponent, mob.profile().modelsOpponent() || mob.profile().spotAware()
+                || mob.profile().pressures());
+        // A compromised post hands this fight back to mobile manoeuvre for a
+        // bounded window. The point is not to find a better tree immediately:
+        // it is to stop feeding the opponent the same opening.
+        boolean dynamicCover = mob.profile().spotAware() && mob.positions.dynamic(mob.tickCount);
+        if (dynamicCover) {
+            edge = null;
+            if (hunting) {
+                hunting = false;
+                plan.hunting(false);
+            }
+        }
+        // A health advantage makes waiting behind cover less valuable. This is
+        // conditional on the stance, so it cannot recreate the old
+        // unconditional hunter, which lost ground against every control.
+        if (mob.pressureActive() && mob.stance().finishing()) {
+            hunting = true;
+            huntUntil = mob.tickCount + 60;
+        }
+        if (mob.profile().peeks() && !dynamicCover) {
             // Hunter profiles leave cover for a bounded press when the fight has
             // gone too long without landing a hit, then return to peeking.
             boolean hunt = hunting;

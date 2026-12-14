@@ -20,6 +20,12 @@ public final class RangerFood {
     public float getSaturationLevel() { return saturation; }
     public boolean hasEnoughFood() { return food > FoodConstants.SPRINT_LEVEL; }
 
+    /** Scenario setup: start a bout on a chosen food budget. */
+    public void setFoodLevel(int level) {
+        food = Math.clamp(level, 0, FoodConstants.MAX_FOOD);
+        if (saturation > food) saturation = food;
+    }
+
     void eat(FoodProperties meal) {
         food = Math.min(FoodConstants.MAX_FOOD, food + meal.nutrition());
         saturation = Math.min(food, saturation + meal.saturation());

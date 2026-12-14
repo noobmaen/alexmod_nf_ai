@@ -26,6 +26,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.storage.LevelData;
 import net.minecraft.world.phys.Vec3;
@@ -47,12 +49,17 @@ final class PlaySeries {
     private final List<String> order = new ArrayList<>();
     private final Map<String, int[]> stats = new LinkedHashMap<>();
     private final BufferedWriter out;
+    private final BufferedWriter trace;
     private final int maxTicks;
-    private final Runnable refresh;
+    private final java.util.function.Consumer<ServerPlayer> refresh;
     private int index;
     private Mob current;
     private Arena arena;
     private Vec3 playerSpawn;
+    private Vec3 lastPlayerPos;
+    private int playerIdleVisible;
+    private float minPlayerHealth = 1;
+    private boolean playerRecovered;
     private long start;
     private long graceUntil;
     private long nextRound;
@@ -62,7 +69,8 @@ final class PlaySeries {
     private boolean awaitingRespawn;
     private boolean finished;
 
-    PlaySeries(ServerLevel level, ServerPlayer player, List<Arena> arenas, Path root, Runnable refresh) {
+    PlaySeries(ServerLevel level, ServerPlayer player, List<Arena> arenas, Path root,
+               java.util.function.Consumer<ServerPlayer> refresh) {
         this.level = level;
         this.owner = player.getUUID();
         this.player = player;
@@ -75,7 +83,8 @@ final class PlaySeries {
                 "legacy,legacy_aim,guard,guard_mutual,guard_shelter,kiter,kiter_search,kiter_shelter,"
                         + "evasive,orbit,kiter_evade,kiter_press,kiter_jink,kiter_weave,kiter_duel,"
                         + "kiter_finish,utility,planner,planner_tempo,planner_global,hybrid,edge_peek,edge_rotate,edge_rotate_sweep,"
-                        + "edge_rotate_bound,melee:rush,melee:cover,melee:edge").split(",")) {
+                        + "edge_rotate_bound,edge_rotate_spot,edge_rotate_pressure,edge_rotate_veteran,"
+                        + "edge_rotate_guarded,melee:rush,melee:cover,melee:edge").split(",")) {
             if (!id.isBlank()) specs.add(id.trim());
         }
         // The strongest variants get a longer sample; every other bot is a short check.
@@ -92,6 +101,7 @@ final class PlaySeries {
         try {
             Files.createDirectories(dir);
             this.out = Files.newBufferedWriter(dir.resolve("rounds.jsonl"), StandardCharsets.UTF_8);
+            this.trace = Files.newBufferedWriter(dir.resolve("trace.jsonl"), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -145,6 +155,8 @@ final class PlaySeries {
             finishRound("ranger", now, "left");
         } else if (now - start >= maxTicks) {
             finishRound("draw", now, "timeout");
+        } else {
+            sample(now);
         }
     }
 
@@ -190,7 +202,9 @@ final class PlaySeries {
         player.setRespawnPosition(new ServerPlayer.RespawnConfig(
                 LevelData.RespawnData.of(level.dimension(), BlockPos.containing(spawn), yaw(spawn, opponent), 0.0F),
                 true), false);
-        refresh.run();
+        // Use the current ServerPlayer instance, not the one captured when the
+        // series started: respawn replaces the instance while the UUID stays.
+        refresh.accept(player);
         String spec = order.get(index);
         Mob mob = PlaySetup.spawn(level, BlockPos.containing(opponent), spec);
         if (mob == null) {
@@ -209,6 +223,10 @@ final class PlaySeries {
         current = mob;
         start = now;
         graceUntil = now + GRACE;
+        lastPlayerPos = null;
+        playerIdleVisible = 0;
+        minPlayerHealth = 1;
+        playerRecovered = false;
         nextRound = 0;
         index++;
         player.sendSystemMessage(Component.literal("Round " + index + "/" + order.size() + " in "
@@ -216,11 +234,45 @@ final class PlaySeries {
         updateBoard();
     }
 
+    /**
+     * Two-tick samples for both combatants. This is the raw material for
+     * player-behaviour models: positions, aim, health, food, item use, and the
+     * ranger's shot count. It is also the smallest useful record of whether the
+     * player was standing still in plain sight.
+     */
+    private void sample(long now) {
+        Vec3 pos = player.position();
+        boolean visible = player.hasLineOfSight(current);
+        if (lastPlayerPos != null && visible && pos.distanceToSqr(lastPlayerPos) < 0.0004) playerIdleVisible++;
+        lastPlayerPos = pos;
+        float fraction = player.getHealth() / Math.max(1, player.getMaxHealth());
+        minPlayerHealth = Math.min(minPlayerHealth, fraction);
+        if (minPlayerHealth <= 0.30F && fraction > 0.38F) playerRecovered = true;
+        if ((now & 1) != 0) return;
+        try {
+            trace.write(String.format(Locale.ROOT,
+                    "{\"round\":%d,\"t\":%d,\"p\":[%.2f,%.2f,%.2f,%.1f,%.1f,%.1f,%d,%b,%b],"
+                            + "\"r\":[%.2f,%.2f,%.2f,%.1f,%b,%d]}\n",
+                    index, now - start, pos.x, pos.y, pos.z, player.getYRot(), player.getXRot(),
+                    player.getHealth(), player.getFoodData().getFoodLevel(),
+                    player.isUsingItem(), player.isSprinting(),
+                    current.getX(), current.getY(), current.getZ(), current.getHealth(),
+                    current.isUsingItem(), current instanceof Ranger ranger ? ranger.arrowsFired : 0));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private void finishRound(String result, long now, String reason) {
         String spec = order.get(index - 1);
         int ticks = (int) (now - start);
         float health = current == null ? 0 : Math.max(0, current.getHealth());
         int shots = current instanceof Ranger ranger ? ranger.arrowsFired : 0;
+        int playerArrows = 0;
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            ItemStack stack = player.getInventory().getItem(slot);
+            if (stack.is(Items.ARROW)) playerArrows += stack.getCount();
+        }
         int[] score = stats.get(spec);
         if (result.equals("player")) {
             playerWins++;
@@ -237,7 +289,12 @@ final class PlaySeries {
                     "{\"round\":%d,\"arena\":\"%s\",\"profile\":\"%s\",\"result\":\"%s\",\"reason\":\"%s\","
                             + "\"ticks\":%d,\"playerHealth\":%.1f,\"opponentHealth\":%.1f,\"shots\":%d,"
                             + "\"opponentFood\":%d,\"bread\":%d,\"healed\":%.2f,\"bypasses\":%d,"
-                            + "\"peeks\":%d,\"changes\":%d,\"swaps\":%d,\"tries\":%d,\"edges\":%d}\n",
+                            + "\"peeks\":%d,\"changes\":%d,\"swaps\":%d,\"tries\":%d,\"edges\":%d,"
+                            + "\"playerArrows\":%d,\"playerIdleVisible\":%d,\"playerRecovered\":%b,"
+                            + "\"spotRepeat\":%d,\"spotStreak\":%d,\"spots\":%d,\"punished\":%d,"
+                            + "\"relocations\":%d,\"relocationFails\":%d,"
+                            + "\"pressureTicks\":%d,\"finishTicks\":%d,\"recoverTicks\":%d,"
+                            + "\"targetRecovered\":%b}\n",
                     index, arena == null ? "" : arena.name(), spec, result, reason, ticks,
                     Math.max(0, player.getHealth()), health, shots,
                     current instanceof Ranger ranger ? ranger.getFoodData().getFoodLevel() : -1,
@@ -248,8 +305,20 @@ final class PlaySeries {
                     current instanceof Ranger ranger ? ranger.coverChanges : 0,
                     current instanceof Ranger ranger ? ranger.sideSwaps : 0,
                     current instanceof Ranger ranger ? ranger.rotateTries : 0,
-                    current instanceof Melee melee ? melee.edgesPassed : 0));
+                    current instanceof Melee melee ? melee.edgesPassed : 0,
+                    playerArrows, playerIdleVisible, playerRecovered,
+                    current instanceof Ranger ranger ? ranger.repeatPeeks() : 0,
+                    current instanceof Ranger ranger ? ranger.maxPeekStreak() : 0,
+                    current instanceof Ranger ranger ? ranger.uniqueSpots() : 0,
+                    current instanceof Ranger ranger ? ranger.punishedPeeks() : 0,
+                    current instanceof Ranger ranger ? ranger.relocations() : 0,
+                    current instanceof Ranger ranger ? ranger.relocationFailures() : 0,
+                    current instanceof Ranger ranger ? ranger.pressureTicks : 0,
+                    current instanceof Ranger ranger ? ranger.finishTicks : 0,
+                    current instanceof Ranger ranger ? ranger.recoverTicks : 0,
+                    current instanceof Ranger ranger && ranger.targetRecovered));
             out.flush();
+            trace.flush();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -278,6 +347,7 @@ final class PlaySeries {
         finished = true;
         try {
             out.close();
+            trace.close();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

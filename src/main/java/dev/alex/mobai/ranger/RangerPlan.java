@@ -30,6 +30,13 @@ final class RangerPlan {
     private TacticalPlan tactics;
     private RegionPlan regions;
     private boolean hunting;
+    private OpponentModel model;
+    private boolean persistentModel;
+    private final BenchmarkPlan benchmark = new BenchmarkPlan();
+    private int erraticAction;
+    private int erraticUntil;
+    private int erraticSide = 1;
+    private int erraticNextJump;
 
     void reset() {
         mode = null;
@@ -40,6 +47,15 @@ final class RangerPlan {
         regions = null;
         hunting = false;
         failed.clear();
+        // The default profiles keep the pre-model reset semantics: a plan
+        // change forgets the observed cadence. The adaptive profiles opt in.
+        if (model != null && !persistentModel) model.resetTactics();
+    }
+
+    /** Persistent observations, owned by the goal rather than this plan. */
+    void model(OpponentModel model, boolean persistent) {
+        this.model = model;
+        this.persistentModel = persistent;
     }
 
     /** Set by the hunter profile while it deliberately presses instead of peeking. */
@@ -52,7 +68,7 @@ final class RangerPlan {
     }
 
     void released() {
-        if (tactics != null) tactics.released();
+        if (model != null) model.onRelease();
     }
 
     boolean wantsMelee() {
@@ -61,11 +77,19 @@ final class RangerPlan {
 
     /** Returns true when the ranger commits to running instead of drawing. */
     boolean tick(ServerLevel level, Ranger mob, SightHistory sight, boolean blocked, int cooldown) {
+        BenchmarkStyle bench = mob.profile().benchmark();
+        if (bench == BenchmarkStyle.BAIT || bench == BenchmarkStyle.SUSTAIN || bench == BenchmarkStyle.FEIGN) {
+            return benchmark.tick(level, mob, sight, this);
+        }
         if (mob.profile().advances()) return advance(level, mob, sight);
+        if (mob.profile().erratic()) return erratic(level, mob, sight);
         if (mob.profile().orbits()) return orbit(mob, sight);
         if (mob.profile().tactical()) {
             if (tactics == null) tactics = new TacticalPlan();
-            if (tactics.rangedOpponent(mob, sight)) return tactics.tick(level, mob, sight, cooldown, this);
+            if (model == null) model = new OpponentModel();
+            if (model.rangedOpponent(mob, sight, mob.getTarget(), sight.unseen == 0)) {
+                return tactics.tick(level, mob, sight, cooldown, this, model);
+            }
         }
         // A sidestep interrupts both drawing and the current plan: the arrow is
         // already in the air, so it outranks returning fire for a few ticks.
@@ -73,7 +97,9 @@ final class RangerPlan {
 
         double range = mob.profile().optimalRange();
         LivingEntity target = mob.getTarget();
-        if (mob.profile().finishes() && target != null && sight.unseen == 0
+        if (mob.pressureActive()) {
+            range = mob.stance().range(range);
+        } else if (mob.profile().finishes() && target != null && sight.unseen == 0
                 && target.getHealth() < target.getMaxHealth() * 0.55F) {
             // A wounded opponent is worth the extra risk: shorten the flight time
             // so the next arrows are much harder to sidestep.
@@ -302,6 +328,56 @@ final class RangerPlan {
             nextJump = now + 24 + mob.getRandom().nextInt(22);
         }
         return distance < 4 || distance > 14;
+    }
+
+    /**
+     * Benchmark: irregular, player-like action sequences. Each action lasts
+     * long enough to look deliberate, but the sequence is not optimised for
+     * the current geometry. This is what breaks an opponent that has learned a
+     * single cadence.
+     */
+    private boolean erratic(ServerLevel level, Ranger mob, SightHistory sight) {
+        int now = mob.tickCount;
+        if (now >= erraticUntil) {
+            int roll = mob.getRandom().nextInt(100);
+            erraticAction = roll < 36 ? 0 : roll < 62 ? 1 : roll < 80 ? 2 : 3;
+            erraticUntil = now + 8 + mob.getRandom().nextInt(20);
+            if (mob.getRandom().nextInt(3) == 0) erraticSide = -erraticSide;
+            nextPlan = now;
+        }
+        Vec3 forward = sight.lastSeen.subtract(mob.position()).horizontal();
+        if (forward.lengthSqr() < 0.01) return false;
+        forward = forward.normalize();
+        Vec3 lateral = new Vec3(-forward.z, 0, forward.x);
+        boolean run = erraticAction == 1 || erraticAction == 2;
+        if (now >= nextPlan && SpatialIndex.of(level).requestWalk()) {
+            nextPlan = now + 6;
+            if (erraticAction == 3) {
+                mob.getNavigation().stop();
+            } else {
+                Vec3 step = switch (erraticAction) {
+                    case 0 -> lateral.scale(erraticSide * (3 + mob.getRandom().nextDouble() * 3))
+                            .add(forward.scale(1));
+                    case 1 -> forward.scale(5 + mob.getRandom().nextDouble() * 3)
+                            .add(lateral.scale(erraticSide * 2));
+                    default -> forward.scale(-6 - mob.getRandom().nextDouble() * 3)
+                            .add(lateral.scale(erraticSide * 2));
+                };
+                BlockPos base = BlockPos.containing(mob.position().add(step));
+                for (int dy : HEIGHTS) {
+                    BlockPos pos = base.above(dy);
+                    if (mob.isWithinHome(pos) && PositionQuery.canStand(level, mob, pos)) {
+                        mob.getNavigation().moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 1.0);
+                        break;
+                    }
+                }
+            }
+        }
+        if (mob.onGround() && now >= erraticNextJump && mob.getRandom().nextInt(70) == 0) {
+            mob.getJumpControl().jump();
+            erraticNextJump = now + 30;
+        }
+        return run;
     }
 
     private BlockPos choose(ServerLevel level, Ranger mob, SightHistory sight, Vec3 forward, double range, boolean holdCover) {

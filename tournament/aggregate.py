@@ -46,7 +46,7 @@ def main():
         problems.append(f"duplicate round ids: {duplicates[:10]}")
     rows.sort(key=lambda r: r["round"])
 
-    pair_counts = Counter(tuple(sorted((r["left"], r["right"]))) for r in rows)
+    pair_counts = Counter(tuple(sorted((r["left"], r["right"]))) + ((r.get("scenario") or ""),) for r in rows)
     observed = max(pair_counts.values(), default=0)
     expected = int(sys.argv[3]) if len(sys.argv) == 4 else observed
     for pair, count in sorted(pair_counts.items()):
@@ -60,11 +60,15 @@ def main():
             stream.write(json.dumps({k: v for k, v in row.items() if k != "_shard"}) + "\n")
 
     linked = 0
+    have_traces = any(
+        (parent / row["_shard"] / f"round-{row['round']:02d}.jsonl").is_file() for row in rows)
     for row in rows:
         source = parent / row["_shard"] / f"round-{row['round']:02d}.jsonl"
         target = merged / f"round-{row['round']:02d}.jsonl"
         if not source.is_file():
-            problems.append(f"missing trace {source}")
+            # Large statistical runs can disable per-round traces.
+            if have_traces:
+                problems.append(f"missing trace {source}")
             continue
         if target.exists() or target.is_symlink():
             target.unlink()
@@ -81,6 +85,7 @@ def main():
     wins, games, arena_wins = Counter(), Counter(), Counter()
     head = defaultdict(lambda: [0, 0, 0])
     score = Counter()
+    scenario_score, scenario_games = Counter(), Counter()
     draws = 0
     left_wins = right_wins = 0
     ticks = distance = 0.0
@@ -97,13 +102,19 @@ def main():
             else:
                 right_wins += 1
         first, second = sorted((row["left"], row["right"]))
-        cell = head[f"{first} vs {second}"]
+        scenario = row.get("scenario") or ""
+        label = f"{first} vs {second}" + (f" [{scenario}]" if scenario else "")
+        cell = head[label]
         if row["winner"] == first:
             cell[0] += 1
         elif row["winner"] == second:
             cell[1] += 1
         else:
             cell[2] += 1
+        if scenario:
+            scenario_games[f"{scenario}/{row.get('candidate') or row['left']}"] += 1
+            if row["winner"] == (row.get("candidate") or row["left"]):
+                scenario_score[f"{scenario}/{row.get('candidate') or row['left']}"] += 1
         for side, other in (("left", "right"), ("right", "left")):
             name = row[side]
             score[name] += 1.0 if row["winner"] == name else 0.5 if row["winner"] == "draw" else 0.0
@@ -121,6 +132,7 @@ def main():
     out.append(f"- Mean distance: {distance / len(rows):.1f} blocks")
     out.append(f"- Decisive sides: left {left_wins}, right {right_wins}")
     out.append(f"- Per-shard bouts: " + ", ".join(f"{k}={v}" for k, v in sorted(shard_counts.items())))
+    out.append(f"- Position traces: {'yes' if have_traces else 'disabled'}")
     if problems:
         out.append(f"- **Problems ({len(problems)}):** " + "; ".join(problems[:8]))
     out.append("")
@@ -146,6 +158,15 @@ def main():
     for name, count in sorted(arena_wins.items()):
         out.append(f"| {name} | {count} |")
     out.append("")
+    if scenario_games:
+        out.append("## Scenarios\n")
+        out.append("| scenario/candidate | wins | games | win% |")
+        out.append("|---|---:|---:|---:|")
+        for name in sorted(scenario_games):
+            games_played = scenario_games[name]
+            out.append(f"| {name} | {scenario_score[name]} | {games_played} | "
+                       f"{100.0 * scenario_score[name] / games_played:.1f}% |")
+        out.append("")
     (merged / "summary.md").write_text("\n".join(out))
     (merged / "shards.json").write_text(json.dumps(
         {"shards": shard_counts, "bouts": len(rows), "problems": problems,

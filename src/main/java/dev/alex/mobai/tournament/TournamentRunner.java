@@ -54,6 +54,8 @@ final class TournamentRunner {
     private final MinecraftServer server;
     private final boolean rangerMelee = Boolean.parseBoolean(System.getProperty("alexai.tournament.rangerMelee", "true"));
     private final boolean rangerBread = Boolean.parseBoolean(System.getProperty("alexai.tournament.rangerBread", "true"));
+    /** Per-round position traces are large; large statistical runs can keep summaries only. */
+    private final boolean traces = Boolean.parseBoolean(System.getProperty("alexai.tournament.traces", "true"));
     private final ServerLevel level;
     private final Path root;
     private final List<Arena> arenas = new ArrayList<>();
@@ -126,29 +128,58 @@ final class TournamentRunner {
                 .map(id -> contender(id, true))
                 .distinct()
                 .toList();
-
-        List<Contender[]> pairings = new ArrayList<>();
-        boolean cross = "melee".equalsIgnoreCase(mode) || "both".equalsIgnoreCase(mode);
-        boolean rangerPairs = "ranger".equalsIgnoreCase(mode) || "both".equalsIgnoreCase(mode);
-        if (!cross && !rangerPairs) rangerPairs = true;
-        if (cross) {
-            // Main focus: every ranger variant against every melee variant.
-            for (Contender ranger : rangers) {
-                for (Contender melee : melees) pairings.add(new Contender[]{ranger, melee});
-            }
-            // Approaches are also comparable directly, without a ranger's
-            // ranged pressure deciding the whole bout.
-            for (int i = 0; i < melees.size(); i++) {
-                for (int j = i + 1; j < melees.size(); j++) {
-                    pairings.add(new Contender[]{melees.get(i), melees.get(j)});
-                }
+        List<Scenario> scenarioSpecs = new ArrayList<>();
+        String scenarioList = System.getProperty("alexai.tournament.scenarios", "").trim();
+        if (!scenarioList.isEmpty()) {
+            for (String id : scenarioList.split(",")) {
+                if (!id.isBlank()) scenarioSpecs.add(Scenario.byId(id.trim()));
             }
         }
-        if (rangerPairs) {
-            // Distinct variants only: i < j, so never the same profile against itself.
-            for (int i = 0; i < rangers.size(); i++) {
-                for (int j = i + 1; j < rangers.size(); j++) {
-                    pairings.add(new Contender[]{rangers.get(i), rangers.get(j)});
+
+        List<Pairing> pairings = new ArrayList<>();
+        if (!scenarioSpecs.isEmpty()) {
+            // Scenario runs test the named candidates against the scenario's
+            // opponent only. Benchmark-vs-benchmark bouts would not answer a
+            // question about the candidate.
+            int selfPlay = 0;
+            for (Scenario scenario : scenarioSpecs) {
+                Contender opponent = scenarioContender(scenario);
+                for (Contender ranger : rangers) {
+                    // Self-play cannot attribute a win to the candidate.
+                    if (ranger.id().equals(opponent.id())) {
+                        selfPlay++;
+                        continue;
+                    }
+                    pairings.add(new Pairing(ranger, opponent, scenario));
+                }
+            }
+            if (selfPlay > 0) {
+                System.out.println("[alexai-tournament] skipped " + selfPlay + " self-play scenario pairings");
+            }
+            if (pairings.isEmpty()) throw new IllegalArgumentException("Every scenario pairing was self-play");
+        } else {
+            boolean cross = "melee".equalsIgnoreCase(mode) || "both".equalsIgnoreCase(mode);
+            boolean rangerPairs = "ranger".equalsIgnoreCase(mode) || "both".equalsIgnoreCase(mode);
+            if (!cross && !rangerPairs) rangerPairs = true;
+            if (cross) {
+                // Main focus: every ranger variant against every melee variant.
+                for (Contender ranger : rangers) {
+                    for (Contender melee : melees) pairings.add(new Pairing(ranger, melee, null));
+                }
+                // Approaches are also comparable directly, without a ranger's
+                // ranged pressure deciding the whole bout.
+                for (int i = 0; i < melees.size(); i++) {
+                    for (int j = i + 1; j < melees.size(); j++) {
+                        pairings.add(new Pairing(melees.get(i), melees.get(j), null));
+                    }
+                }
+            }
+            if (rangerPairs) {
+                // Distinct variants only: i < j, so never the same profile against itself.
+                for (int i = 0; i < rangers.size(); i++) {
+                    for (int j = i + 1; j < rangers.size(); j++) {
+                        pairings.add(new Pairing(rangers.get(i), rangers.get(j), null));
+                    }
                 }
             }
         }
@@ -160,19 +191,23 @@ final class TournamentRunner {
         // arena rotates each rematch, so a block of at least 16 covers the set.
         int rematches = (roundsPerPairing + 1) / 2;
         int rematchesPerShard = Math.max(1, (rematches + shards - 1) / shards);
-        for (Contender[] pairing : pairings) {
+        for (Pairing pairing : pairings) {
+            List<Arena> pool = pairing.scenario() == null ? arenas
+                    : arenas.stream().filter(pairing.scenario()::accepts).toList();
+            if (pool.isEmpty()) throw new IllegalArgumentException("No arenas for scenario " + pairing.scenario().id());
             for (int r = 0; r < roundsPerPairing; r++) {
                 // Two consecutive rematches share an arena with opposite corners, so every
                 // arena visit is side-balanced. The starting arena rotates per pairing.
-                Arena arena = arenas.get(((r / 2) + pairingIndex) % arenas.size());
+                Arena arena = pool.get(((r / 2) + pairingIndex) % pool.size());
                 boolean swapped = (r & 1) == 1;
-                Contender left = swapped ? pairing[1] : pairing[0];
-                Contender right = swapped ? pairing[0] : pairing[1];
+                Contender left = swapped ? pairing.right() : pairing.left();
+                Contender right = swapped ? pairing.left() : pairing.right();
                 // Shard whole rematches, so each server sees both spawn sides on
                 // the same arena. Round ids stay global for merging afterwards.
                 int block = Math.min(shards - 1, (r / 2) / rematchesPerShard);
                 if (block == shard) {
-                    queues.get(arena.name()).add(new RoundSpec(totalBouts + 1, arena, left, right, 2000 + totalBouts));
+                    queues.get(arena.name()).add(new RoundSpec(totalBouts + 1, arena, left, right, 2000 + totalBouts,
+                            pairing.scenario(), pairing.scenario() == null ? null : pairing.left()));
                     bouts++;
                 }
                 totalBouts++;
@@ -187,10 +222,12 @@ final class TournamentRunner {
         System.out.println("[alexai-tournament] mode=" + mode + " arenas=" + arenas.size()
                 + " rangers=" + rangers.stream().map(Contender::id).toList()
                 + " melee=" + melees.stream().map(Contender::id).toList()
+                + " scenarios=" + scenarioSpecs.stream().map(Scenario::id).toList()
                 + " roundsPerPairing=" + roundsPerPairing + " bouts=" + bouts + "/" + totalBouts
                 + (shards > 1 ? " shard=" + shard + "/" + shards : "")
                 + " concurrent=" + concurrency
-                + " maxTicks=" + maxTicks + " stale=" + stale + " speed=" + speed + " out=" + dir);
+                + " maxTicks=" + maxTicks + " stale=" + stale + " speed=" + speed
+                + " traces=" + traces + " out=" + dir);
     }
 
     // NBT loading can fall back to a default; a mislabeled A/B control cannot.
@@ -202,13 +239,20 @@ final class TournamentRunner {
         return new Contender(actual, melee, bowOnly && rangerMelee);
     }
 
+    /** Scenario opponents use the same {@code melee:profile} spelling as the play server. */
+    private Contender scenarioContender(Scenario scenario) {
+        String spec = scenario.opponent();
+        boolean melee = spec.startsWith("melee:");
+        return contender(melee ? spec.substring(6) : spec, melee);
+    }
+
     /**
      * Headless bouts do not need real-time pacing. Vanilla's tick sprint drains
      * a tick budget with no wall-clock wait, so the same simulation runs several
      * times faster. An explicit tickrate is available for gentler runs.
      */
     private String accelerate() {
-        if (Boolean.parseBoolean(System.getProperty("alexai.tournament.sprint", "false"))) {
+        if (Boolean.parseBoolean(System.getProperty("alexai.tournament.sprint", "true"))) {
             int ticks = Integer.getInteger("alexai.tournament.sprintTicks", 20_000_000);
             server.tickRateManager().requestGameToSprint(ticks);
             return "sprint(" + ticks + ")";
@@ -341,6 +385,7 @@ final class TournamentRunner {
             if (evicted > 0) {
                 System.out.println("[alexai-tournament] evicted " + evicted + " foreign duelists from " + spec.arena().name());
             }
+            if (spec.scenario() != null) applyScenario(spec.scenario(), spec.candidate());
             face(a, b);
             face(b, a);
             blockedStart = !PositionQuery.clearSight(level, (PathfinderMob) a, a.getEyePosition(), b.getEyePosition());
@@ -349,6 +394,10 @@ final class TournamentRunner {
             this.start = now;
             this.lastA = a.position();
             this.lastB = b.position();
+            if (!traces) {
+                out = null;
+                return;
+            }
             try {
                 out = Files.newBufferedWriter(dir.resolve(String.format(Locale.ROOT, "round-%02d.jsonl", spec.round())),
                         StandardCharsets.UTF_8);
@@ -360,6 +409,48 @@ final class TournamentRunner {
         /** Move toward the arena centre. */
         private static Vec3 inward(Vec3 spawn, int blocks, int direction) {
             return spawn.add(direction * blocks, 0, 0);
+        }
+
+        /**
+         * Apply the scenario's starting health and food. The candidate is the
+         * pairing's first contender regardless of which physical side it drew.
+         */
+        private void applyScenario(Scenario scenario, Contender candidate) {
+            boolean leftCandidate = candidate != null && candidate.equals(spec.left());
+            float healthA = leftCandidate ? scenario.rangerHealth() : scenario.opponentHealth();
+            float healthB = leftCandidate ? scenario.opponentHealth() : scenario.rangerHealth();
+            int foodA = leftCandidate ? scenario.rangerFood() : scenario.opponentFood();
+            int foodB = leftCandidate ? scenario.opponentFood() : scenario.rangerFood();
+            startHealth(a, healthA, foodA);
+            startHealth(b, healthB, foodB);
+            if (scenario.shrink() > 0) {
+                Vec3 pa = closer(a, a.position(), scenario.shrink());
+                Vec3 pb = closer(b, b.position(), scenario.shrink());
+                a.snapTo(pa.x, pa.y, pa.z);
+                b.snapTo(pb.x, pb.y, pb.z);
+                a.setDeltaMovement(Vec3.ZERO);
+                b.setDeltaMovement(Vec3.ZERO);
+            }
+        }
+
+        private void startHealth(Mob mob, float fraction, int food) {
+            mob.setHealth(Math.max(1, mob.getMaxHealth() * Math.clamp(fraction, 0.05F, 1.0F)));
+            if (mob instanceof Ranger ranger) ranger.getFoodData().setFoodLevel(food);
+        }
+
+        /** Find standable ground closer to the centre, keeping the original spot if none exists. */
+        private Vec3 closer(Mob mob, Vec3 spawn, double amount) {
+            Vec3 center = Vec3.atBottomCenterOf(arena.center());
+            for (double fraction = amount; fraction > 0.02; fraction -= 0.04) {
+                Vec3 mid = spawn.lerp(center, fraction);
+                BlockPos base = BlockPos.containing(mid);
+                for (int dy = 8; dy >= -10; dy--) {
+                    BlockPos pos = base.above(dy);
+                    if (!arena.contains(Vec3.atBottomCenterOf(pos))) continue;
+                    if (PositionQuery.canStand(level, (PathfinderMob) mob, pos)) return Vec3.atBottomCenterOf(pos);
+                }
+            }
+            return spawn;
         }
 
         private boolean tick(long now) {
@@ -399,6 +490,7 @@ final class TournamentRunner {
                 if (!movedB) blindIdleB++;
             }
             distanceSum += a.distanceTo(b);
+            if (out == null) return;
             try {
                 out.write(String.format(Locale.ROOT,
                         "{\"t\":%d,\"a\":[%.2f,%.2f,%.2f,%.1f,%b,%d],\"b\":[%.2f,%.2f,%.2f,%.1f,%b,%d]}\n",
@@ -444,7 +536,19 @@ final class TournamentRunner {
                     a instanceof Ranger ra ? ra.directSteps : 0, b instanceof Ranger rb ? rb.directSteps : 0,
                     a instanceof Ranger ra ? ra.jumpSteps : 0, b instanceof Ranger rb ? rb.jumpSteps : 0,
                     a instanceof Ranger ra ? ra.stairBypasses : 0, b instanceof Ranger rb ? rb.stairBypasses : 0,
-                    blockedStart, firstContact);
+                    blockedStart, firstContact,
+                    spec.scenario() == null ? "" : spec.scenario().id(),
+                    spec.candidate() == null ? "" : spec.candidate().id(),
+                    a instanceof Ranger ra ? ra.repeatPeeks() : 0, b instanceof Ranger rb ? rb.repeatPeeks() : 0,
+                    a instanceof Ranger ra ? ra.maxPeekStreak() : 0, b instanceof Ranger rb ? rb.maxPeekStreak() : 0,
+                    a instanceof Ranger ra ? ra.uniqueSpots() : 0, b instanceof Ranger rb ? rb.uniqueSpots() : 0,
+                    a instanceof Ranger ra ? ra.punishedPeeks() : 0, b instanceof Ranger rb ? rb.punishedPeeks() : 0,
+                    a instanceof Ranger ra ? ra.relocations() : 0, b instanceof Ranger rb ? rb.relocations() : 0,
+                    a instanceof Ranger ra ? ra.relocationFailures() : 0, b instanceof Ranger rb ? rb.relocationFailures() : 0,
+                    a instanceof Ranger ra ? ra.pressureTicks : 0, b instanceof Ranger rb ? rb.pressureTicks : 0,
+                    a instanceof Ranger ra ? ra.finishTicks : 0, b instanceof Ranger rb ? rb.finishTicks : 0,
+                    a instanceof Ranger ra ? ra.recoverTicks : 0, b instanceof Ranger rb ? rb.recoverTicks : 0,
+                    a instanceof Ranger ra && ra.targetRecovered, b instanceof Ranger rb && rb.targetRecovered);
             results.add(result);
             writeBout(result);
             if (a != null) a.discard();
@@ -457,6 +561,7 @@ final class TournamentRunner {
         private void close() {
             if (closed) return;
             closed = true;
+            if (out == null) return;
             try {
                 out.close();
             } catch (IOException e) {
@@ -577,7 +682,18 @@ final class TournamentRunner {
                             + "\"tucksLeft\":%d,\"tucksRight\":%d,\"restTicksLeft\":%d,\"restTicksRight\":%d,"
                             + "\"stepsLeft\":%d,\"stepsRight\":%d,\"jumpStepsLeft\":%d,\"jumpStepsRight\":%d,"
                             + "\"bypassesLeft\":%d,\"bypassesRight\":%d,"
-                            + "\"blockedStart\":%b,\"firstContact\":%d,\"reason\":\"%s\"}\n",
+                            + "\"blockedStart\":%b,\"firstContact\":%d,\"scenario\":\"%s\",\"candidate\":\"%s\","
+                            + "\"spotRepeatLeft\":%d,\"spotRepeatRight\":%d,"
+                            + "\"spotStreakLeft\":%d,\"spotStreakRight\":%d,"
+                            + "\"spotsLeft\":%d,\"spotsRight\":%d,"
+                            + "\"punishedLeft\":%d,\"punishedRight\":%d,"
+                            + "\"relocationsLeft\":%d,\"relocationsRight\":%d,"
+                            + "\"relocationFailsLeft\":%d,\"relocationFailsRight\":%d,"
+                            + "\"pressureTicksLeft\":%d,\"pressureTicksRight\":%d,"
+                            + "\"finishTicksLeft\":%d,\"finishTicksRight\":%d,"
+                            + "\"recoverTicksLeft\":%d,\"recoverTicksRight\":%d,"
+                            + "\"recoveredLeft\":%b,\"recoveredRight\":%b,"
+                            + "\"reason\":\"%s\"}\n",
                     r.round(), r.arena(), r.left(), r.right(), r.winner(), r.ticks(),
                     r.damageToLeft(), r.damageToRight(), r.shotsLeft(), r.shotsRight(),
                     r.meanDistance(), r.samples(), r.visibleLeft(), r.visibleRight(), r.idleLeft(), r.idleRight(),
@@ -590,7 +706,16 @@ final class TournamentRunner {
                     r.tucksLeft(), r.tucksRight(), r.restTicksLeft(), r.restTicksRight(),
                     r.stepsLeft(), r.stepsRight(), r.jumpStepsLeft(), r.jumpStepsRight(),
                     r.bypassesLeft(), r.bypassesRight(),
-                    r.blockedStart(), r.firstContact(), r.reason()));
+                    r.blockedStart(), r.firstContact(), r.scenario(), r.candidate(),
+                    r.repeatLeft(), r.repeatRight(), r.streakLeft(), r.streakRight(),
+                    r.spotsLeft(), r.spotsRight(), r.punishedLeft(), r.punishedRight(),
+                    r.relocationsLeft(), r.relocationsRight(),
+                    r.relocationFailsLeft(), r.relocationFailsRight(),
+                    r.pressureTicksLeft(), r.pressureTicksRight(),
+                    r.finishTicksLeft(), r.finishTicksRight(),
+                    r.recoverTicksLeft(), r.recoverTicksRight(),
+                    r.recoveredLeft(), r.recoveredRight(),
+                    r.reason()));
             boutsOut.flush();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -616,6 +741,8 @@ final class TournamentRunner {
         Map<String, Integer> wins = new LinkedHashMap<>();
         Map<String, Integer> games = new LinkedHashMap<>();
         Map<String, Integer> arenaWins = new LinkedHashMap<>();
+        Map<String, Integer> scenarioWins = new LinkedHashMap<>();
+        Map<String, Integer> scenarioGames = new LinkedHashMap<>();
         Map<String, int[]> headToHead = new LinkedHashMap<>();
         int draws = 0;
         double ticks = 0;
@@ -624,15 +751,25 @@ final class TournamentRunner {
         int idle = 0;
         int blind = 0;
         int blindIdle = 0;
+        double repeats = 0;
+        double streaks = 0;
+        double punished = 0;
+        int recovered = 0;
         for (Result r : results) {
             games.merge(r.left(), 1, Integer::sum);
             games.merge(r.right(), 1, Integer::sum);
             if (r.winner().equals("draw")) draws++;
             else wins.merge(r.winner(), 1, Integer::sum);
             if (!r.winner().equals("draw")) arenaWins.merge(r.arena() + "/" + r.winner(), 1, Integer::sum);
+            if (!r.scenario().isEmpty()) {
+                String key = r.scenario() + "/" + r.candidate();
+                scenarioGames.merge(key, 1, Integer::sum);
+                if (r.winner().equals(r.candidate())) scenarioWins.merge(key, 1, Integer::sum);
+            }
             String first = r.left().compareTo(r.right()) <= 0 ? r.left() : r.right();
             String second = r.left().compareTo(r.right()) <= 0 ? r.right() : r.left();
-            int[] score = headToHead.computeIfAbsent(first + " vs " + second, key -> new int[3]);
+            String key = first + " vs " + second + (r.scenario().isEmpty() ? "" : " [" + r.scenario() + "]");
+            int[] score = headToHead.computeIfAbsent(key, k -> new int[3]);
             if (r.winner().equals(first)) score[0]++;
             else if (r.winner().equals(second)) score[1]++;
             else score[2]++;
@@ -642,6 +779,10 @@ final class TournamentRunner {
             idle += r.idleLeft() + r.idleRight();
             blind += r.blindLeft() + r.blindRight();
             blindIdle += r.blindIdleLeft() + r.blindIdleRight();
+            repeats += r.repeatLeft() + r.repeatRight();
+            streaks += r.streakLeft() + r.streakRight();
+            punished += r.punishedLeft() + r.punishedRight();
+            if (r.recoveredLeft() || r.recoveredRight()) recovered++;
         }
         StringBuilder out = new StringBuilder();
         out.append("# Ranger tournament pilot\n\n");
@@ -660,6 +801,15 @@ final class TournamentRunner {
         out.append("- Idle while visible: ").append(idle).append("\n");
         out.append("- Blind samples (own view blocked): ").append(blind).append("\n");
         out.append("- Idle while blind: ").append(blindIdle).append("\n\n");
+        if (!results.isEmpty()) {
+            out.append("- Mean repeated peeks per side: ")
+                    .append(String.format(Locale.ROOT, "%.2f", repeats / results.size() / 2.0)).append("\n");
+            out.append("- Mean longest peek streak: ")
+                    .append(String.format(Locale.ROOT, "%.2f", streaks / results.size() / 2.0)).append("\n");
+            out.append("- Mean punished repeat peeks: ")
+                    .append(String.format(Locale.ROOT, "%.2f", punished / results.size() / 2.0)).append("\n");
+            out.append("- Bouts where an opponent recovered after dropping low: ").append(recovered).append("\n\n");
+        }
         out.append("## Wins\n\n| profile | wins | games | win% |\n|---|---|---|---|\n");
         for (var entry : wins.entrySet()) {
             int played = games.getOrDefault(entry.getKey(), 0);
@@ -680,6 +830,16 @@ final class TournamentRunner {
             out.append("| ").append(entry.getKey()).append(" | ").append(entry.getValue()[0]).append(" | ")
                     .append(entry.getValue()[1]).append(" | ").append(entry.getValue()[2]).append(" |\n");
         }
+        if (!scenarioGames.isEmpty()) {
+            out.append("\n## Scenarios\n\n| scenario/candidate | wins | games | win% |\n|---|---:|---:|---:|\n");
+            for (var entry : scenarioGames.entrySet()) {
+                int won = scenarioWins.getOrDefault(entry.getKey(), 0);
+                out.append("| ").append(entry.getKey()).append(" | ").append(won).append(" | ")
+                        .append(entry.getValue()).append(" | ")
+                        .append(String.format(Locale.ROOT, "%.1f%%", 100.0 * won / entry.getValue()))
+                        .append(" |\n");
+            }
+        }
         out.append('\n');
         for (Result r : results) {
             out.append(String.format(Locale.ROOT,
@@ -697,7 +857,10 @@ final class TournamentRunner {
         System.out.println(out);
     }
 
-    private record RoundSpec(int round, Arena arena, Contender left, Contender right, int boutId) {}
+    private record RoundSpec(int round, Arena arena, Contender left, Contender right, int boutId,
+                             Scenario scenario, Contender candidate) {}
+
+    private record Pairing(Contender left, Contender right, Scenario scenario) {}
 
     private record Contender(String profile, boolean melee, boolean bowOnly) {
         String id() { return bowOnly ? profile + ":bow" : profile; }
@@ -715,5 +878,14 @@ final class TournamentRunner {
                           int tucksLeft, int tucksRight, int restTicksLeft, int restTicksRight,
                           int stepsLeft, int stepsRight, int jumpStepsLeft, int jumpStepsRight,
                           int bypassesLeft, int bypassesRight,
-                          boolean blockedStart, int firstContact) {}
+                          boolean blockedStart, int firstContact,
+                          String scenario, String candidate,
+                          int repeatLeft, int repeatRight, int streakLeft, int streakRight,
+                          int spotsLeft, int spotsRight, int punishedLeft, int punishedRight,
+                          int relocationsLeft, int relocationsRight,
+                          int relocationFailsLeft, int relocationFailsRight,
+                          int pressureTicksLeft, int pressureTicksRight,
+                          int finishTicksLeft, int finishTicksRight,
+                          int recoverTicksLeft, int recoverTicksRight,
+                          boolean recoveredLeft, boolean recoveredRight) {}
 }
