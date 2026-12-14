@@ -52,11 +52,13 @@ reacting to an unseen hit and breaking off a lure. `canopy_steps` and
 They check that the ranger uses the interior stairs and finds the player,
 both after losing sight and from a blind opening on the opposite side.
 `forced_steps` seals the interior exit and checks that the ranger still
-gets through. `break_contact`, `rush_switch` and `deck_exit` check escape
-movement, equipment changes and keeping a viable draw. `lane_change` and `lead_window` require follow-up
+gets through. `break_contact`, `rush_switch`, `rush_fire` and `deck_exit`
+check escape movement, equipment changes, shooting a visible sword rusher
+and keeping a viable draw. `lane_change` and `lead_window` require follow-up
 shots after moving. `aperture` and `layered_view` check a closing opening
 and a narrow one formed by two walls. The tests run in separate batches
-so each ranger can only see its own test player.
+so each ranger can only see its own test player. There are 40 required
+GameTests in total.
 
 Try the wider positioning experiment with
 `/summon alexai:ranger ~ ~ ~ {RangerProfile:"planner_global"}`.
@@ -96,7 +98,8 @@ The ranger's profiles are selectable the same way with
 `edge_rotate_spot`, `edge_rotate_pressure`, `edge_rotate_veteran`,
 `edge_rotate_guarded`, `edge_rotate_escape`, `edge_rotate_lane`,
 `edge_rotate_initiative`, `edge_rotate_aperture`, `edge_rotate_lookahead`,
-`edge_rotate_master`, `edge_rotate_selective`). The promoted default is `edge_rotate_bound`;
+`edge_rotate_master`, `edge_rotate_selective`, `edge_rotate_breakout`,
+`edge_rotate_strike`, `edge_rotate_volley`). The promoted default is `edge_rotate_bound`;
 `/summon alexai:ranger ~ ~ ~` uses it.
 
 ### Combat inventory
@@ -155,11 +158,12 @@ A dedicated server for fighting the AI yourself:
 ./gradlew runPlay
 ```
 
-For a blinded 18-round test of the default, selective and combined
-experiment, use:
+For a blinded 24-round test of the default and three experiments, use:
 
 ```sh
-./gradlew runPlay -Pblind=true -Pprofiles=edge_rotate_bound,edge_rotate_selective,edge_rotate_master -Prounds=6 -PotherRounds=6
+./gradlew runPlay -Pblind=true \
+  -Pprofiles=edge_rotate_bound,edge_rotate_selective,edge_rotate_strike,edge_rotate_master \
+  -Prounds=6 -PotherRounds=6
 ```
 
 `-Pblind=true` hides the profile on the nametag, sidebar and round messages.
@@ -172,8 +176,9 @@ For a focused tree-cover comparison, start the play server with:
 ./gradlew runPlay -Pprofiles=edge_peek,edge_rotate -PplayMap=canopy -PotherRounds=5
 ```
 
-`-PplayMap` takes one exact arena name, such as `canopy`, `canopy-2` or
-`ruins`. Omit it for the full rotation. For individual fights use
+`-PplayMap` matches an exact arena name or a prefix, such as `canopy`,
+`canopy-2` or `ruins` (arena names include the platform variant, listed in
+the sidebar and below). Omit it for the full rotation. For individual fights use
 `/alexai fight edge_peek`, `/alexai fight edge_rotate` or `/alexai fight melee:edge`.
 For five rounds against the sliding duelist on a wooded map:
 
@@ -684,6 +689,7 @@ Available scenarios:
 * `both_critical`, `feigned_weakness`, `retreat_bait`
 * `blind_corner`, `known_peek`
 * `armored_rush`, `weapon_switch`, `spiral_rush`, `wounded_rusher`
+* `covered_rush`, `zigzag_rush` (platform approach from the attacker's spawn)
 * `locked_angle`, `layered_aperture`, `wounded_camper`, `recovering_retreat`
 
 All shards, both spawn sides and the arena rotation still apply. The scenario
@@ -762,6 +768,20 @@ initiative and aperture behaviors together form `edge_rotate_master`.
 * `edge_rotate_selective` uses the combined tactics but keeps the default
   movement during a mobile bow exchange. It can switch when the opponent
   settles, rushes in armour, puts the bow away, or the exchange stalls.
+  A hit from the current lane overrides that exception so the ranger relocates
+  instead of accepting a second arrow along the same sightline.
+* `edge_rotate_strike` adds direct fire against a visible opponent charging
+  without a bow (or sprinting in armour). It holds a draw through a short
+  sight break and avoids finishing a point-blank draw against an armoured
+  rusher unless the shot is lethal, escaping before contact instead.
+* `edge_rotate_volley` is strike with vertical target lead for sprint-jumping
+  opponents. It tied strike overall in the paired comparison.
+* `edge_rotate_breakout` is an earlier evacuation experiment that leaves a
+  high deck when a closing opponent goes underneath. It lost ground in the
+  rush screens and remains experimental only.
+* `covered_rush` sends the attacker from its own spawn platform, using cover
+  where available; `zigzag_rush` uses an erratic route. Both now follow the
+  actual platform orientation and stair landing for all 16 arena variants.
 
 The rush scenarios use a 20 HP iron-armored duelist with player-like movement
 and a diamond sword. `weapon_switch` shows a bow until the final approach;
@@ -784,7 +804,11 @@ the schedule, groups both sides of each rematch together and reports
 approximate 95% intervals for differences in score, with fixed scenario
 weights. They describe repeat runs on these maps and opponents. Restrict
 the comparison with e.g. `--scenarios equal_open,equal_forest,erratic_mobile`.
-Draws count as half a win. The JSON report includes per-scenario metrics.
+`--platforms` groups each candidate's score by its starting platform label
+(`platformLeft`/`platformRight` in the bout) so platform-shape, rail,
+overhang and position effects can be compared. Draws count as half a win.
+The JSON report includes per-scenario metrics and, with `--platforms`, the
+platform breakdown.
 
 `metricsLeft` and
 `metricsRight` in `bouts.jsonl` and `metrics` in `rounds.jsonl` distinguish
@@ -803,6 +827,20 @@ ticks without a bow release; `recoveredDuringLead` measures opponent HP gained.
 each of eight profiles in each of 20 scenarios. All bouts reached contact.
 Scores count draws as half a win. The intervals below are paired differences
 against `edge_rotate_bound`, in percentage points.
+
+After adding the direct-fire/early-escape changes and the platform-strike
+scenarios, `pilot-20261214-iter2-shards8` ran 5,632 bouts (64 per profile and
+scenario over 22 scenarios, including `covered_rush` and `zigzag_rush`).
+`edge_rotate_strike` scored 76.2% (paired +12.04pp vs bound, 95% interval
++9.4 to +14.7), ahead of selective 73.0% (+8.88pp), master 72.1% (+7.99pp)
+and bound 64.1%. On the five rush scenarios strike scored 71.4% vs selective
+65.0%, master 69.7% and bound 41.9%; on mobile bow scenarios it was 76.0% vs
+bound 77.9% (interval crosses zero). `pilot-20261214-iter3-shards8` repeated
+the comparison with `edge_rotate_volley`: strike 76.8%, volley 76.7%
+(difference −0.14pp, interval −2.4 to +2.2), so vertical lead had no clear
+overall benefit and strike remains the candidate improved profile. The
+default is still `edge_rotate_bound` pending larger confirmation and human
+play.
 
 | Profile suffix | Score | Difference | Approx. 95% interval |
 |---|---:|---:|---:|
@@ -840,12 +878,36 @@ python3 tournament/analyze_scenarios.py tournament/results/pilot-YYYYMMDD-HHMMSS
 
 ### Spawn platforms
 
-Spawn platforms are now five blocks tall, with a stair and spiral whose
-length is derived from the deck height. A ranger whose local route fails
-stops instead of sprinting in place, so it can shoot from high ground rather
-than entering a zero-shot standoff. Before this change
-`edge_rotate vs planner_tempo` drew all 64 bouts at 0 shots; after it,
-46-16-2 with 10.3 shots per bout.
+The 16 arenas use deliberately varied spawn platforms. Each platform keeps
+the same 5×5 inner spiral-stair core for pathfinding and scenario routing,
+but differs in position, facing, size (7×9 to 11×11), shape (square,
+rectangle, cross, octagon), height (4–6 blocks), rail type (solid parapet,
+alternating crenellations, or open edge), and support inset: `oh0` is flush
+with its support walls while `oh1` leaves a one-block unsupported deck lip
+(overhang). Stairs descend along the platform's `E/W/S/N` facing.
+
+Arena names and logs include both platform labels, for example
+`village-1-sq9x9-r5-crenel-oh0_vs_sq9x9-r5-parapet-oh0`. Every bout in
+`bouts.jsonl` and every play round in `rounds.jsonl` also carries
+`platformLeft` and `platformRight` with shape, size, rise, rail, overhang,
+coordinates relative to the arena and stair direction:
+`sq9x9-r5-crenel-oh0@13,13E`. Use
+`python3 tournament/analyze_scenarios.py RUN --platforms` to group scores by
+starting platform.
+
+`village-1` and `village-2` (previously the third maze/hills copies) generate
+standard Minecraft plains villages in the arena centre using the vanilla
+jigsaw pool, clipped to the arena floor. Decorative entities are removed so
+only the duelists remain.
+
+Platform geometry is also used by the benchmarks: `spiral_rush` places its
+combatants relative to the defender's internal stairs, and
+`covered_rush`/`zigzag_rush` route from the attacker's actual stair landing
+and climb the defender's actual stair direction. `ArenaBuilder.validate`
+checks every platform footprint and stair landing against the arena bounds at
+startup. A ranger whose local route fails still stops instead of sprinting
+in place; before that older change `edge_rotate vs planner_tempo` drew all 64
+bouts at 0 shots, after it 46-16-2 with 10.3 shots per bout.
 
 ### Melee edge comparison (2026-12-14)
 
