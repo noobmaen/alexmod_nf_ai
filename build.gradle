@@ -3,6 +3,7 @@ plugins {
     id 'maven-publish'
     id 'net.neoforged.moddev' version '2.0.150'
     id 'idea'
+    id 'eclipse'
 }
 
 tasks.named('wrapper', Wrapper).configure {
@@ -37,6 +38,10 @@ base {
 // Mojang ships Java 25 to end users in 26.4, so mods should target Java 25.
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
+eclipse {
+    classpath.downloadSources = true
+}
+
 neoForge {
     // Specify the version of NeoForge to use.
     version = project.neo_version
@@ -67,6 +72,20 @@ neoForge {
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
+        // Headless AI tournament. Writes to tournament/results and halts itself.
+        tournament {
+            server()
+            programArgument '--nogui'
+            systemProperty 'alexai.tournament', 'pilot'
+            systemProperty 'alexai.tournament.rounds', (project.findProperty('rounds') ?: '20').toString()
+            systemProperty 'alexai.tournament.ticks', (project.findProperty('ticks') ?: '800').toString()
+            systemProperty 'alexai.tournament.concurrent', (project.findProperty('concurrent') ?: '16').toString()
+            systemProperty 'alexai.tournament.arenas', (project.findProperty('arenas') ?: '16').toString()
+            systemProperty 'alexai.tournament.profiles', (project.findProperty('profiles') ?: 'legacy,legacy_aim,evasive,guard_mutual,kiter_search,kiter_shelter').toString()
+            systemProperty 'alexai.tournament.mode', (project.findProperty('mode') ?: 'ranger').toString()
+            systemProperty 'alexai.tournament.melee', (project.findProperty('melee') ?: 'rush,cover').toString()
+        }
+
         data {
             clientData()
             // example of overriding the workingDirectory set in configureEach above, uncomment if you want to use it
@@ -84,6 +103,7 @@ neoForge {
             // "REGISTRIES": For firing of registry events.
             // "REGISTRYDUMP": For getting the contents of all registries.
             systemProperty 'forge.logging.markers', 'REGISTRIES'
+            systemProperty 'alexai.tournament.out', project.file('tournament/results').absolutePath
 
             // Recommended logging level for the console
             // You can set various levels here.
@@ -156,6 +176,9 @@ var generateModMetadata = tasks.register("generateModMetadata", ProcessResources
 sourceSets.main.resources.srcDir generateModMetadata
 // To avoid having to run "generateModMetadata" manually, make it run on every project reload
 neoForge.ideSyncTask generateModMetadata
+tasks.named('eclipseClasspath') {
+    dependsOn 'neoForgeIdeSync'
+}
 
 // Example configuration to allow publishing using the maven-publish plugin
 publishing {

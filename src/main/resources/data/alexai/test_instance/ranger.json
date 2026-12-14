@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:ranger",
+  "environment": "minecraft:default",
+  "structure": "alexai:field",
+  "max_ticks": 365
+}

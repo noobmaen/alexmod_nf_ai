@@ -1,0 +1,232 @@
+package dev.alex.mobai.tournament;
+
+import dev.alex.mobai.AlexAI;
+import dev.alex.mobai.ranger.Ranger;
+import dev.alex.mobai.ranger.RangerProfile;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Random;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * A blinded live series: every legitimate ranger variant at least twice, and the
+ * named strong variants twice more. Labels are shuffled once per series.
+ */
+final class Series {
+    private static final String STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(LocalDateTime.now());
+    private final ServerLevel level;
+    private final ServerPlayer player;
+    private final Path dir;
+    private final List<String> labels = new ArrayList<>();
+    private final Map<String, RangerProfile> profiles = new LinkedHashMap<>();
+    private final BufferedWriter out;
+    private int index = -1;
+    private HumanSession current;
+    private boolean finished;
+    private int playerWins;
+    private int rangerWins;
+    private int stopped;
+
+    Series(ServerLevel level, ServerPlayer player, Path root) {
+        this.level = level;
+        this.player = player;
+        this.dir = root.resolve("live-" + STAMP);
+        try {
+            Files.createDirectories(dir);
+            this.out = Files.newBufferedWriter(dir.resolve("series.jsonl"), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    void start() {
+        List<RangerProfile> pool = new ArrayList<>();
+        for (String id : System.getProperty("alexai.tournament.series",
+                "legacy,legacy_aim,evasive,guard,guard_mutual,guard_shelter,kiter,kiter_search,kiter_shelter,orbit").split(",")) {
+            RangerProfile profile = RangerProfile.byId(id.trim());
+            if (!profile.referenceOnly() && !pool.contains(profile)) pool.add(profile);
+        }
+        List<String> strong = java.util.Arrays.stream(
+                System.getProperty("alexai.tournament.strong", "kiter_shelter,kiter_search").split(","))
+                .map(String::trim).toList();
+        List<RangerProfile> order = new ArrayList<>();
+        for (RangerProfile profile : pool) {
+            order.add(profile);
+            order.add(profile);
+            if (strong.contains(profile.id())) {
+                order.add(profile);
+                order.add(profile);
+            }
+        }
+        Collections.shuffle(order, new Random(System.nanoTime()));
+        for (RangerProfile profile : order) {
+            String label = label(labels.size());
+            labels.add(label);
+            profiles.put(label, profile);
+        }
+        writeMapping();
+        System.out.println("[alexai-tournament] live series " + order.size() + " matches -> " + dir);
+        next();
+    }
+
+    void tick() {
+        if (current != null) current.tick();
+    }
+
+    void next() {
+        if (finished) return;
+        if (current != null) {
+            String result = current.result();
+            current.stop(result);
+            record(labels.get(index), result);
+            current = null;
+        }
+        index++;
+        if (index >= labels.size()) {
+            finish();
+            return;
+        }
+        spawn();
+    }
+
+    void stop() {
+        if (current != null) {
+            String result = current.result();
+            current.stop(result);
+            record(labels.get(index), result);
+            current = null;
+        }
+        finish();
+    }
+
+    boolean finished() {
+        return finished;
+    }
+
+    private void spawn() {
+        String label = labels.get(index);
+        RangerProfile profile = profiles.get(label);
+        Vec3 direction = player.getViewVector(1.0F).horizontal().normalize();
+        BlockPos base = BlockPos.containing(player.position().add(direction.scale(18)));
+        BlockPos pos = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, base);
+        Ranger mob = AlexAI.RANGER.get().spawn(level, pos, EntitySpawnReason.COMMAND);
+        if (mob == null) {
+            pos = BlockPos.containing(player.position().add(direction.scale(12)));
+            mob = AlexAI.RANGER.get().spawn(level, pos, EntitySpawnReason.COMMAND);
+        }
+        if (mob == null) {
+            player.sendSystemMessage(net.minecraft.network.chat.Component.literal("Could not spawn the next ranger."));
+            finish();
+            return;
+        }
+        mob.setProfile(profile);
+        mob.setBout(0);
+        mob.setHomeTo(player.blockPosition(), 40);
+        mob.setPersistenceRequired();
+        mob.setHealth(mob.getMaxHealth());
+        mob.setTarget(player);
+        mob.setCustomName(Component.literal("Ranger " + label).withStyle(ChatFormatting.AQUA));
+        mob.setCustomNameVisible(true);
+        face(mob);
+        current = new HumanSession(level, player, mob, label, dir.resolve(String.format(Locale.ROOT, "match-%02d", index + 1)));
+        player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                "Match " + (index + 1) + "/" + labels.size() + ": Ranger " + label
+                        + ". /alexai series next when the fight is over."));
+        updateBoard();
+    }
+
+    private void face(Ranger mob) {
+        double dx = player.getX() - mob.getX();
+        double dz = player.getZ() - mob.getZ();
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        mob.setYRot(yaw);
+        mob.setYHeadRot(yaw);
+        mob.setYBodyRot(yaw);
+    }
+
+    private void record(String label, String result) {
+        RangerProfile profile = profiles.get(label);
+        if (result.equals("player")) playerWins++;
+        else if (result.equals("ranger")) rangerWins++;
+        else stopped++;
+        try {
+            out.write(String.format(Locale.ROOT,
+                    "{\"match\":%d,\"label\":\"%s\",\"profile\":\"%s\",\"result\":\"%s\"}\n",
+                    index + 1, label, profile.id(), result));
+            out.flush();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        updateBoard();
+    }
+
+    private void updateBoard() {
+        List<String> lines = new ArrayList<>();
+        int match = Math.min(index + 1, labels.size());
+        lines.add("Match " + match + "/" + labels.size());
+        lines.add("Ranger " + (index >= 0 && index < labels.size() ? labels.get(index) : "-"));
+        lines.add(" ");
+        lines.add("Player wins " + playerWins);
+        lines.add("Ranger wins " + rangerWins);
+        lines.add("Stopped " + stopped);
+        lines.add("Remaining " + Math.max(0, labels.size() - match));
+        TournamentBoard.update(level, Component.literal("AlexAI Live Series"), lines);
+    }
+
+    private void finish() {
+        finished = true;
+        try {
+            out.close();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        List<String> lines = new ArrayList<>();
+        lines.add("Series complete");
+        lines.add("Player wins " + playerWins);
+        lines.add("Ranger wins " + rangerWins);
+        lines.add("Stopped " + stopped);
+        TournamentBoard.update(level, Component.literal("AlexAI Live Series"), lines);
+        player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                "Series complete (" + labels.size() + " matches). Mapping: " + dir.resolve("mapping.json")
+                        + ". Tell the assistant you are done."));
+    }
+
+    private void writeMapping() {
+        StringBuilder json = new StringBuilder("{");
+        for (int i = 0; i < labels.size(); i++) {
+            if (i > 0) json.append(',');
+            json.append('"').append(labels.get(i)).append("\":\"")
+                    .append(profiles.get(labels.get(i)).id()).append('"');
+        }
+        json.append("}\n");
+        try {
+            Files.writeString(dir.resolve("mapping.json"), json.toString(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static String label(int index) {
+        if (index < 26) return String.valueOf((char) ('A' + index));
+        return "A" + (index - 25);
+    }
+}

@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:share",
+  "environment": "minecraft:default",
+  "structure": "alexai:yard",
+  "max_ticks": 150
+}

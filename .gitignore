@@ -21,6 +21,7 @@ out/
 .factorypath
 .project
 .settings
+*.launch
 .springBeans
 .sts4-cache
 bin/
@@ -38,3 +39,6 @@ run/
 **/src/generated/**/.cache/
 repo/
 !**/src/**/repo/
+
+### Tournament artifacts ###
+tournament/results/

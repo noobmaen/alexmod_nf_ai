@@ -1,0 +1,8 @@
+{
+  "entity.alexai.worker": "Woodland Worker",
+  "item.alexai.worker_spawn_egg": "Woodland Worker Spawn Egg",
+  "entity.alexai.ranger": "Woodland Ranger",
+  "item.alexai.ranger_spawn_egg": "Woodland Ranger Spawn Egg",
+  "entity.alexai.melee": "Woodland Duelist",
+  "item.alexai.melee_spawn_egg": "Woodland Duelist Spawn Egg"
+}

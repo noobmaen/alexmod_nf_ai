@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:melee",
+  "environment": "alexai:melee",
+  "structure": "alexai:field",
+  "max_ticks": 255
+}

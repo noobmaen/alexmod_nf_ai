@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:pit",
+  "environment": "alexai:pit",
+  "structure": "alexai:field",
+  "max_ticks": 235
+}

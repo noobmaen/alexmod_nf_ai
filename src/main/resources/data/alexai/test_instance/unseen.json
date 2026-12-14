@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:unseen",
+  "environment": "alexai:unseen",
+  "structure": "alexai:field",
+  "max_ticks": 60
+}

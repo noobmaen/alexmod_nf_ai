@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:sight",
+  "environment": "minecraft:default",
+  "structure": "alexai:yard",
+  "max_ticks": 90
+}

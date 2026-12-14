@@ -1,0 +1,8 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:farm",
+  "environment": "minecraft:default",
+  "structure": "alexai:yard",
+  "max_ticks": 600,
+  "sky_access": true
+}

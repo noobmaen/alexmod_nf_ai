@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:mine",
+  "environment": "minecraft:default",
+  "structure": "alexai:yard",
+  "max_ticks": 900
+}

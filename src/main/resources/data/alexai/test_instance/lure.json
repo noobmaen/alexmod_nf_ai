@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:lure",
+  "environment": "alexai:lure",
+  "structure": "alexai:field",
+  "max_ticks": 435
+}

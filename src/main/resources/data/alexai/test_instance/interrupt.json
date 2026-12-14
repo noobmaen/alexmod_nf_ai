@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:interrupt",
+  "environment": "minecraft:default",
+  "structure": "alexai:yard",
+  "max_ticks": 500
+}

@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:duel",
+  "environment": "alexai:duel",
+  "structure": "alexai:field",
+  "max_ticks": 335
+}
