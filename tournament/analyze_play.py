@@ -19,8 +19,18 @@ from pathlib import Path
 def load_jsonl(path):
     if not path.is_file():
         return []
+    rows = []
     with path.open() as stream:
-        return [json.loads(line) for line in stream if line.strip()]
+        for line in stream:
+            if not line.strip():
+                continue
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                # A live session can be read while its last trace sample is
+                # still being flushed.
+                continue
+    return rows
 
 
 def distance(a, b):
