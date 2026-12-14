@@ -35,6 +35,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -86,6 +87,14 @@ final class TournamentRunner {
         int arenaCount = Integer.getInteger("alexai.tournament.arenas", 16);
         arenas.addAll(ArenaBuilder.build(level, arenaCount));
         int stale = purgeStaleDuelists();
+        // Nothing outside the arenas should run: no natural spawns, no block
+        // random ticks, no weather or daylight drift during a measurement.
+        var rules = level.getGameRules();
+        rules.set(GameRules.SPAWN_MOBS, false, server);
+        rules.set(GameRules.SPAWN_MONSTERS, false, server);
+        rules.set(GameRules.RANDOM_TICK_SPEED, 0, server);
+        rules.set(GameRules.ADVANCE_WEATHER, false, server);
+        rules.set(GameRules.ADVANCE_TIME, false, server);
         concurrency = Math.max(1, Math.min(arenas.size(),
                 Integer.getInteger("alexai.tournament.concurrent", arenas.size())));
         // Several bouts plan paths on the same tick; the shipped 12-walk budget is for normal play.
@@ -145,12 +154,32 @@ final class TournamentRunner {
         startAt = level.getGameTime() + Integer.getInteger("alexai.tournament.delay", 100);
         wallStart = System.nanoTime();
         plannedBouts = bouts;
+        String speed = accelerate();
         updateBoard(level.getGameTime());
         System.out.println("[alexai-tournament] mode=" + mode + " arenas=" + arenas.size()
                 + " rangers=" + rangers.stream().map(Contender::id).toList()
                 + " melee=" + melees.stream().map(Contender::id).toList()
                 + " roundsPerPairing=" + roundsPerPairing + " bouts=" + bouts + " concurrent=" + concurrency
-                + " maxTicks=" + maxTicks + " stale=" + stale + " out=" + dir);
+                + " maxTicks=" + maxTicks + " stale=" + stale + " speed=" + speed + " out=" + dir);
+    }
+
+    /**
+     * Headless bouts do not need real-time pacing. Vanilla's tick sprint drains
+     * a tick budget with no wall-clock wait, so the same simulation runs several
+     * times faster. An explicit tickrate is available for gentler runs.
+     */
+    private String accelerate() {
+        if (Boolean.parseBoolean(System.getProperty("alexai.tournament.sprint", "false"))) {
+            int ticks = Integer.getInteger("alexai.tournament.sprintTicks", 20_000_000);
+            server.tickRateManager().requestGameToSprint(ticks);
+            return "sprint(" + ticks + ")";
+        }
+        float rate = Float.parseFloat(System.getProperty("alexai.tournament.tickrate", "0"));
+        if (rate > 0) {
+            server.tickRateManager().setTickRate(rate);
+            return String.format(Locale.ROOT, "%.1f tps", rate);
+        }
+        return "20 tps";
     }
 
     /**

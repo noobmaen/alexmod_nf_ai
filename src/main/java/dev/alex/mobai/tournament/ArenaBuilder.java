@@ -30,8 +30,8 @@ final class ArenaBuilder {
     };
     private static final int SIZE = 66;
     private static final int SPACING = 88;
-    private static final int BASE_X = 12000;
-    private static final int BASE_Z = 8000;
+    private static final int BASE_X = 0;
+    private static final int BASE_Z = 0;
     private static final int FLOOR_Y = 200;
     private static final int BOTTOM = 192;
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
@@ -39,6 +39,8 @@ final class ArenaBuilder {
     private static final BlockState DIRT = Blocks.DIRT.defaultBlockState();
     private static final BlockState GRASS = Blocks.GRASS_BLOCK.defaultBlockState();
     private static final BlockState WALL = Blocks.STONE_BRICKS.defaultBlockState();
+    private static final BlockState SAND = Blocks.SAND.defaultBlockState();
+    private static final BlockState WATER = Blocks.WATER.defaultBlockState();
 
     private ArenaBuilder() {}
 
@@ -115,6 +117,12 @@ final class ArenaBuilder {
         }
 
         RandomSource random = RandomSource.create(9173L + seedIndex * 131L);
+        // Mazes and ravines already provide hard navigation; give the other
+        // layouts two open-water obstacles with a guaranteed 2-block depth.
+        if (layout == FIELD || layout == CANOPY || layout == PILLARS
+                || layout == RUINS || layout == PROCEDURAL || layout == PLAINS) {
+            ponds(level, arena, random);
+        }
         switch (layout) {
             case CANOPY -> trees(level, arena, random, relief);
             case PILLARS -> pillars(level, arena, random, relief, 24);
@@ -129,6 +137,53 @@ final class ArenaBuilder {
             case HILLS -> pillars(level, arena, random, relief, 7);
             case MAZE -> maze(level, arena, random);
             default -> { }
+        }
+    }
+
+    /**
+     * Carve up to two open ponds, each at least 10x10 with two water layers.
+     * A solid sand bank at water level keeps the pool from leaking into lower
+     * terrain, and the spawn lane/pockets are excluded by {@link #padClear}.
+     */
+    private static void ponds(ServerLevel level, Arena arena, RandomSource random) {
+        BlockPos min = arena.min();
+        int base = min.getY();
+        int built = 0;
+        int surface = 0;
+        for (int[] center : new int[][]{{16, 16}, {50, 50}}) {
+            int width = 10 + random.nextInt(4);
+            int depth = 10 + random.nextInt(4);
+            int cx = min.getX() + center[0];
+            int cz = min.getZ() + center[1];
+            int x0 = cx - width / 2;
+            int z0 = cz - depth / 2;
+            if (!padClear(arena, cx, cz, Math.max(width, depth) / 2 + 2)) continue;
+            // One-block sand bank, raised to the water surface so no side can drain.
+            for (int x = x0 - 1; x <= x0 + width; x++) {
+                for (int z = z0 - 1; z <= z0 + depth; z++) {
+                    boolean inside = x >= x0 && x < x0 + width && z >= z0 && z < z0 + depth;
+                    if (inside) continue;
+                    for (int y = base; y <= base + 8; y++) level.setBlock(new BlockPos(x, y, z), AIR, 2);
+                    for (int y = base - 3; y <= base - 1; y++) level.setBlock(new BlockPos(x, y, z), SAND, 2);
+                }
+            }
+            // Sand bed and exactly two source-water layers (top flush with the bank).
+            for (int x = x0; x < x0 + width; x++) {
+                for (int z = z0; z < z0 + depth; z++) {
+                    for (int y = base; y <= base + 8; y++) level.setBlock(new BlockPos(x, y, z), AIR, 2);
+                    level.setBlock(new BlockPos(x, base - 3, z), SAND, 2);
+                    level.setBlock(new BlockPos(x, base - 2, z), WATER, 2);
+                    level.setBlock(new BlockPos(x, base - 1, z), WATER, 2);
+                }
+            }
+            built++;
+            surface += width * depth;
+            System.out.println("[alexai-tournament] " + arena.name() + " pond=" + width + "x" + depth
+                    + "x2 at " + x0 + "," + z0);
+        }
+        if (built > 0) {
+            System.out.println("[alexai-tournament] " + arena.name() + " ponds=" + built
+                    + " waterArea=" + surface + " depth=2");
         }
     }
 
@@ -295,6 +350,7 @@ final class ArenaBuilder {
             int z = min.getZ() + 4 + random.nextInt(arena.size() - 8);
             if (nearSpawn(arena, x, z)) continue;
             int base = surfaceY(arena, x, z, relief) + 1;
+            if (level.getBlockState(new BlockPos(x, base - 1, z)).is(Blocks.WATER)) continue;
             int height = 2 + random.nextInt(4);
             for (int y = 0; y < height; y++) level.setBlock(new BlockPos(x, base + y, z), STONE, 2);
         }
@@ -354,6 +410,7 @@ final class ArenaBuilder {
                 int pz = alongX ? z : z + step;
                 if (px >= min.getX() + arena.size() || pz >= min.getZ() + arena.size()) break;
                 int base = surfaceY(arena, px, pz, relief) + 1;
+                if (level.getBlockState(new BlockPos(px, base - 1, pz)).is(Blocks.WATER)) continue;
                 for (int y = 0; y < height; y++) level.setBlock(new BlockPos(px, base + y, pz), STONE, 2);
             }
         }

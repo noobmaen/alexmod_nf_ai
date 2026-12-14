@@ -131,7 +131,10 @@ final class RangerGoal extends Goal {
                 repositionUntil = 0;
                 mob.stopUsingItem();
                 nextDraw = mob.tickCount + 6;
-            } else {
+            } else if (!mob.profile().persistentDraw()) {
+                // The old behaviour abandons the draw and sprints sideways. The
+                // persistent variant keeps the bow charged and lets the normal
+                // strafe open an angle for the next release attempt.
                 repositionUntil = mob.tickCount + 20;
             }
         }

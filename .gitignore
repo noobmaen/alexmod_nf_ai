@@ -35,6 +35,7 @@ bin/
 
 ### Minecraft Modding ###
 run/
+run-tournament/
 !**/src/**/run/
 **/src/generated/**/.cache/
 repo/

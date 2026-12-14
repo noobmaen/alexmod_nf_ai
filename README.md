@@ -63,8 +63,9 @@ Two profiles are available through NBT:
 `rush` runs straight in. `cover` first seeks a nearby spot the opponent cannot
 see, then closes. The ranger's profiles are selectable the same way with
 `RangerProfile` (`legacy`, `legacy_aim`, `guard`, `guard_mutual`, `guard_shelter`,
-`kiter`, `kiter_search`, `kiter_shelter`, `evasive`). The promoted default is
-`kiter_shelter`; `/summon alexai:ranger ~ ~ ~` uses it.
+`kiter`, `kiter_search`, `kiter_shelter`, `evasive`, `kiter_evade`, `kiter_press`,
+`kiter_jink`, `kiter_weave`, `kiter_duel`, `kiter_finish`). The promoted default is
+`kiter_finish`; `/summon alexai:ranger ~ ~ ~` uses it.
 
 For the blinded live series against every variant:
 
@@ -74,15 +75,15 @@ For the blinded live series against every variant:
 /alexai series stop
 ```
 
-The series gives every non-cheat variant two matches and `kiter_shelter` /
-`kiter_search` two extra. Labels are shuffled; the mapping is written under
+The series gives every non-cheat variant two matches and the strong variants
+(`kiter_finish`, `kiter_duel`, `kiter_jink`) two extra. Labels are shuffled; the mapping is written under
 `tournament/results/live-<timestamp>/mapping.json` and not shown until the end.
 The sidebar tracks the current label, match number, player/ranger wins and
 remaining matches; each ranger has an aqua `Ranger <label>` nametag.
 
 ## Tournament harness
 
-Five ranger tactics and two melee tactics can be compared headlessly:
+Ranger and melee tactics can be compared headlessly:
 
 * `legacy` holds cover and gives up when sight is lost.
 * `legacy_aim` adds vertical lead against sprint-jumping targets.
@@ -91,11 +92,14 @@ Five ranger tactics and two melee tactics can be compared headlessly:
 * `kiter` keeps moving and gives up when sight is lost.
 * `kiter_search` keeps moving and keeps hunting.
 * `evasive` advances with lateral strafes, sprint bursts and jumps; no cover planner.
-* `kiter_shelter` adds exposure-aware reactions to the kiter/search base. **Default.**
+* `kiter_shelter` adds exposure-aware reactions to the kiter/search base.
 * `guard_shelter` adds exposure-aware cover and no duel hit-hiding to the guard base.
 * `kiter_evade` adds geometric sidesteps away from incoming arrows.
 * `kiter_press` keeps a blocked draw charged and holds a closer 20-block band.
 * `kiter_jink` combines evasion and persistent draw with shorter strafe reversals.
+* `kiter_weave` isolates the shorter strafe reversals from evasion and draw changes.
+* `kiter_duel` adds shoot-first: a fully drawn bow releases before a sidestep.
+* `kiter_finish` adds a low-health close-out that cuts the range to 13 blocks. **Default.**
 * melee `rush` sprint-jumps straight in; melee `cover` approaches via unseen spots.
 * `legacy_punch` and `legacy_aim_punch` are **reference-only** Punch II builds and
   are never promoted; Punch is treated as cheating for the real AI.
@@ -103,21 +107,27 @@ Five ranger tactics and two melee tactics can be compared headlessly:
 Run a ranger-vs-ranger round-robin (different variants, never self-play):
 
 ```sh
-./gradlew runTournament -Pmode=ranger -Prounds=20 -Pticks=800 -Pconcurrent=16
+./gradlew runTournament -Pmode=ranger -Prounds=20 -Pticks=800 -Pconcurrent=16 -Psprint=true
 ```
 
 Run ranger-vs-melee:
 
 ```sh
-./gradlew runTournament -Pmode=melee -Prounds=20 -Pconcurrent=16
+./gradlew runTournament -Pmode=melee -Prounds=20 -Pconcurrent=16 -Psprint=true
 ```
 
 Run both in one session, which is the default evaluation:
 
 ```sh
-./gradlew runTournament -Pmode=both -Prounds=20 -Pconcurrent=16 \
+./gradlew runTournament -Pmode=both -Prounds=20 -Pconcurrent=16 -Psprint=true \
   -Pprofiles=legacy,legacy_aim,guard_mutual,kiter_search
 ```
+
+Sprint is the recommended setting for tests and is on by default. It uses
+vanilla's tick sprint to run the same simulation as fast as the CPU allows;
+a 480-bout both-mode run takes about 17 seconds of simulation after startup.
+Use `-Psprint=false` for real-time pacing, or `-Ptickrate=100` for a fixed
+faster rate.
 
 `-Prounds` is the number of rematches per pairing. Override `-Pprofiles=...`
 and `-Pmelee=...` as needed. The summary reports wins, games and win percentage
@@ -125,10 +135,19 @@ per profile plus a head-to-head table, so ranger-vs-ranger and ranger-vs-melee
 results stay separable. The ranger pairings use distinct variants (`i < j`),
 so a profile is never paired against itself.
 
-This starts a dedicated server, builds sixteen larger arenas far above the
-overworld (`field`, `canopy`, `pillars`, `pit`, `ruins`, `procedural`, `plains`,
-`hills`, `maze`, duplicated with new seeds). Arenas are 66×66, 50% larger per
-side than the first set. Flat/open layouts are deliberately rare (4 of 16):
+Promotion log (2026-12-14): a 480-bout both-mode run on the superflat, pond
+arenas produced `kiter_finish` 69 wins/144 (48%), `kiter_duel` 65 (45%),
+`kiter_shelter` 65 (45%), `kiter_press` 59 (41%) and `kiter_jink` 58 (40%).
+`kiter_finish` went 15–2 against the previous default `kiter_shelter`, 24–0
+against melee `rush` and 22–2 against melee `cover`, so it was promoted.
+The raw bout telemetry stays under `tournament/results/` and is not committed.
+
+This starts a dedicated server in a throwaway minimal superflat world (one
+bedrock layer under a void biome) and builds sixteen larger arenas at `0,0`,
+floating at `y=200` (`field`, `canopy`, `pillars`, `pit`, `ruins`,
+`procedural`, `plains`, `hills`, `maze`, duplicated with new seeds). Only the
+arena chunks exist; no overworld terrain, weather or daylight cycle is
+simulated. Arenas are 66×66, 50% larger per side than the first set. Flat/open layouts are deliberately rare (4 of 16):
 `field` is the flat grass control; `plains`, `ruins` and `procedural` use
 one-block relief; `hills` has multi-block hills/valleys (+4/-2), a sharp north
 shelf with a cliff face and a west ramp, plus sparse rocks. `maze` is an
@@ -136,8 +155,10 @@ irregular grid of stone-brick walls, 7-wide walkways and door gaps, with four
 raised platforms at height 2–3, stepped access on the south side and low parapets
 on top; wall tops are reached by 1-block stair columns. Trees are rooted on the
 actual slope. Spawn lanes and pockets are flat, and all arenas have a solid
-foundation. `-Parenas=16` controls the total and the default concurrency is the
-arena count.
+foundation. The field, canopy, pillars, ruins, procedural and plains layouts
+each contain two open ponds, at least 10×10 blocks and exactly two water blocks
+deep, with sand banks and dry spawn lanes. `-Parenas=16` controls the total and
+the default concurrency is the arena count.
 
 One bout runs per arena at the same time, so up to sixteen bouts are simulated in
 the same server tick. Each round alternates spawn corners per arena visit, so a

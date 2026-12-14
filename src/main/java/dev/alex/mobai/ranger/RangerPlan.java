@@ -7,6 +7,7 @@ import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
 
@@ -20,6 +21,10 @@ final class RangerPlan {
     private int retreatUntil;
     private int nextRetreat;
     private int nextJump;
+    private int nextDodgeScan;
+    private int dodgeUntil;
+    private int nextDodgePlan;
+    private Vec3 dodgeDir = Vec3.ZERO;
     private boolean takingCover;
     private final Set<BlockPos> failed = new HashSet<>();
 
@@ -27,6 +32,7 @@ final class RangerPlan {
         mode = null;
         takingCover = false;
         retreatUntil = 0;
+        dodgeUntil = 0;
         failed.clear();
     }
 
@@ -34,14 +40,25 @@ final class RangerPlan {
     boolean tick(ServerLevel level, Ranger mob, SightHistory sight, boolean blocked) {
         if (mob.profile().advances()) return advance(level, mob, sight);
         if (mob.profile().orbits()) return orbit(mob, sight);
+        // A sidestep interrupts both drawing and the current plan: the arrow is
+        // already in the air, so it outranks returning fire for a few ticks.
+        if (mob.profile().dodges() && dodge(level, mob)) return true;
 
+        double range = mob.profile().optimalRange();
+        LivingEntity target = mob.getTarget();
+        if (mob.profile().finishes() && target != null
+                && target.getHealth() < target.getMaxHealth() * 0.55F) {
+            // A wounded opponent is worth the extra risk: shorten the flight time
+            // so the next arrows are much harder to sidestep.
+            range = Math.min(range, 13);
+        }
         Vec3 relative = sight.lastSeen.subtract(mob.position()).horizontal();
         double distance = relative.length();
         double projected = relative.add(sight.motion.scale(10)).length();
         Mode desired;
         if (sight.cover != null || blocked || sight.partialTicks > 0) desired = Mode.REPOSITION;
-        else if (Math.min(distance, projected) < (mode == Mode.RETREAT ? 23 : 17)) desired = Mode.RETREAT;
-        else if (distance > (mode == Mode.CLOSE ? 32 : 39)) desired = Mode.CLOSE;
+        else if (Math.min(distance, projected) < (mode == Mode.RETREAT ? range - 3 : range - 9)) desired = Mode.RETREAT;
+        else if (distance > (mode == Mode.CLOSE ? range + 6 : range + 13)) desired = Mode.CLOSE;
         else desired = Mode.CIRCLE;
 
         var navigation = mob.getNavigation();
@@ -70,7 +87,9 @@ final class RangerPlan {
         }
         if (now >= nextTurn) {
             side = -side;
-            nextTurn = now + 24 + mob.getRandom().nextInt(24);
+            nextTurn = now + (mob.profile().jinks()
+                    ? 10 + mob.getRandom().nextInt(12)
+                    : 24 + mob.getRandom().nextInt(24));
         }
         Vec3 forward = distance > 0.1 ? relative.normalize() : new Vec3(1, 0, 0);
         boolean mobile = !mob.profile().holdsCover();
@@ -95,6 +114,72 @@ final class RangerPlan {
                 && protectedView(level, mob, Vec3.atBottomCenterOf(best), sight.lastSeen, mob.profile().mutualCover());
         if (mode == Mode.CIRCLE) return takingCover && !mob.isUsingItem();
         return run;
+    }
+
+    /**
+     * Sidestep an arrow that is predicted to intersect the body. Detection is
+     * geometric from the arrow's own observed velocity, so it works for any
+     * shooter and never needs the hidden position of a distant opponent.
+     */
+    private boolean dodge(ServerLevel level, Ranger mob) {
+        int now = mob.tickCount;
+        // A fully charged arrow is worth more than a sidestep while healthy:
+        // release first, then resume evading.
+        if (mob.profile().shootFirst() && mob.isUsingItem() && mob.getTicksUsingItem() >= 18
+                && mob.getHealth() > mob.getMaxHealth() * 0.4F) return false;
+        if (now >= nextDodgeScan) {
+            nextDodgeScan = now + 2;
+            Vec3 escape = incomingArrow(level, mob);
+            if (escape != null) {
+                dodgeDir = escape;
+                dodgeUntil = now + 8;
+                nextDodgePlan = now;
+            }
+        }
+        if (now >= dodgeUntil) return false;
+        if (now >= nextDodgePlan) {
+            Vec3 dest = mob.position().add(dodgeDir.scale(3.0));
+            BlockPos pos = BlockPos.containing(dest);
+            Path path = mob.getNavigation().createPath(pos, 0, 8);
+            if (path != null && path.canReach()) {
+                mob.getNavigation().moveTo(path, 1.2);
+            } else {
+                mob.getNavigation().moveTo(dest.x, mob.getY(), dest.z, 1.2);
+            }
+            nextDodgePlan = now + 3;
+        }
+        return true;
+    }
+
+    /** Perpendicular escape from the first arrow whose closest approach is the body. */
+    private static Vec3 incomingArrow(ServerLevel level, Ranger mob) {
+        Vec3 center = mob.getBoundingBox().getCenter();
+        Vec3 best = null;
+        double bestTick = Double.MAX_VALUE;
+        for (AbstractArrow arrow : level.getEntitiesOfClass(AbstractArrow.class, mob.getBoundingBox().inflate(18))) {
+            if (arrow.isRemoved() || arrow.onGround() || arrow.getOwner() == mob) continue;
+            Vec3 velocity = arrow.getDeltaMovement();
+            double speedSqr = velocity.lengthSqr();
+            if (speedSqr < 0.04) continue;
+            Vec3 relative = center.subtract(arrow.position());
+            double tick = relative.dot(velocity) / speedSqr;
+            if (tick < 0 || tick > 14) continue;
+            Vec3 miss = relative.subtract(velocity.scale(tick));
+            if (miss.horizontalDistanceSqr() > 2.2 * 2.2 || miss.length() > 2.4) continue;
+            if (tick >= bestTick) continue;
+            bestTick = tick;
+            Vec3 lateral = new Vec3(-velocity.z, 0, velocity.x);
+            Vec3 escape = miss.horizontal();
+            if (escape.lengthSqr() < 0.09) {
+                escape = lateral.lengthSqr() > 1.0E-4
+                        ? lateral.normalize().scale(mob.getRandom().nextBoolean() ? 1 : -1)
+                        : new Vec3(mob.getRandom().nextBoolean() ? 1 : -1, 0, 0);
+            } else {
+                escape = escape.normalize();
+            }
+            best = escape;
+        }
+        return best;
     }
 
     /**
@@ -172,7 +257,7 @@ final class RangerPlan {
                 double score = switch (mode) {
                     case CLOSE -> -gap + 0.1 * across;
                     case RETREAT -> gap + 0.05 * across;
-                    case CIRCLE -> -Math.abs(gap - 26) + 0.25 * across + 0.75 * Math.abs(across);
+                    case CIRCLE -> -Math.abs(gap - mob.profile().optimalRange()) + 0.25 * across + 0.75 * Math.abs(across);
                     case REPOSITION -> -Math.abs(gap - 8) + 0.25 * across + 0.2 * Math.abs(across) + y;
                     default -> throw new IllegalStateException("Withdrawal managed separately");
                 };

@@ -73,8 +73,11 @@ neoForge {
         }
 
         // Headless AI tournament. Writes to tournament/results and halts itself.
+        // A dedicated superflat world keeps generation and lighting out of the
+        // measurement; the arenas float above a one-block bedrock floor.
         tournament {
             server()
+            gameDirectory = project.file('run-tournament')
             programArgument '--nogui'
             systemProperty 'alexai.tournament', 'pilot'
             systemProperty 'alexai.tournament.rounds', (project.findProperty('rounds') ?: '20').toString()
@@ -84,6 +87,8 @@ neoForge {
             systemProperty 'alexai.tournament.profiles', (project.findProperty('profiles') ?: 'legacy,legacy_aim,evasive,guard_mutual,kiter_search,kiter_shelter').toString()
             systemProperty 'alexai.tournament.mode', (project.findProperty('mode') ?: 'ranger').toString()
             systemProperty 'alexai.tournament.melee', (project.findProperty('melee') ?: 'rush,cover').toString()
+            systemProperty 'alexai.tournament.sprint', (project.findProperty('sprint') ?: 'true').toString()
+            systemProperty 'alexai.tournament.tickrate', (project.findProperty('tickrate') ?: '0').toString()
         }
 
         data {
@@ -119,6 +124,33 @@ neoForge {
         "${mod_id}" {
             sourceSet(sourceSets.main)
         }
+    }
+}
+
+// The tournament gets a throwaway superflat server. Regenerating is cheap and
+// guarantees the world generator matches the arena requirements.
+def tournamentDir = file('run-tournament')
+tasks.matching { it.name == 'runTournament' }.configureEach {
+    doFirst {
+        tournamentDir.mkdirs()
+        new File(tournamentDir, 'eula.txt').text = 'eula=true\n'
+        new File(tournamentDir, 'server.properties').text = '''# Generated for the headless AI tournament.
+level-name=world
+level-type=minecraft:flat
+generator-settings={"layers":[{"block":"minecraft:bedrock","height":1}],"biome":"minecraft:the_void"}
+generate-structures=false
+level-seed=alexai-arena
+online-mode=false
+allow-flight=true
+spawn-protection=0
+pause-when-empty-seconds=0
+view-distance=6
+simulation-distance=6
+max-players=20
+motd=AlexAI Tournament
+'''
+        // A different level type cannot be applied to an existing world.
+        new File(tournamentDir, 'world').deleteDir()
     }
 }
 
