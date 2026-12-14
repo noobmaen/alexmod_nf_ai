@@ -138,7 +138,7 @@ public final class ArenaBuilder {
             case 4 -> new Placement(16, 14, 1, 0, OCT_OPEN, 38, 50, 0, -1, FLUSH);
             case 5 -> new Placement(48, 14, -1, 0, BIG_CRENEL, 16, 49, 1, 0, NARROW_CRENEL);
             case 6 -> new Placement(17, 33, 0, 1, CLASSIC, 48, 30, 0, -1, CRENEL);
-            case 7 -> new Placement(15, 15, 1, 0, CROSS_CRENEL, 50, 50, -1, 0, OCT_CRENEL);
+            case 7 -> new Placement(14, 33, 1, 0, CROSS_CRENEL, 51, 33, -1, 0, OCT_CRENEL);
             case 8 -> new Placement(33, 16, 1, 0, LONG_OPEN, 33, 50, -1, 0, CROSS_OPEN);
             case 9 -> new Placement(18, 48, 0, -1, FLUSH, 48, 17, 0, 1, OCT_OPEN);
             case 10 -> new Placement(16, 17, 1, 0, CRENEL, 49, 47, 0, -1, CLASSIC);
