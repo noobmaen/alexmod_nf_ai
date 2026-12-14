@@ -58,6 +58,7 @@ final class PlaySeries {
     private Mob current;
     private Arena arena;
     private Vec3 playerSpawn;
+    private boolean playerOnLeft;
     private Vec3 lastPlayerPos;
     private int playerIdleVisible;
     private float minPlayerHealth = 1;
@@ -187,6 +188,7 @@ final class PlaySeries {
         clean(arena);
         // Alternate corners each round, like the headless tournament's rematches.
         boolean swapped = (index & 1) == 1;
+        playerOnLeft = !swapped;
         playerSpawn = swapped ? arena.spawnB() : arena.spawnA();
         Vec3 opponent = swapped ? arena.spawnA() : arena.spawnB();
         Vec3 spawn = playerSpawn;
@@ -292,6 +294,7 @@ final class PlaySeries {
         try {
             out.write(String.format(Locale.ROOT,
                     "{\"round\":%d,\"arena\":\"%s\",\"platformLeft\":\"%s\",\"platformRight\":\"%s\","
+                            + "\"playerPlatform\":\"%s\",\"opponentPlatform\":\"%s\","
                             + "\"profile\":\"%s\",\"result\":\"%s\",\"reason\":\"%s\","
                             + "\"ticks\":%d,\"playerHealth\":%.1f,\"opponentHealth\":%.1f,\"shots\":%d,"
                             + "\"opponentFood\":%d,\"bread\":%d,\"healed\":%.2f,\"bypasses\":%d,"
@@ -304,6 +307,8 @@ final class PlaySeries {
                     index, arena == null ? "" : arena.name(),
                     arena == null ? "" : arena.platformLeft(),
                     arena == null ? "" : arena.platformRight(),
+                    arena == null ? "" : (playerOnLeft ? arena.platformLeft() : arena.platformRight()),
+                    arena == null ? "" : (playerOnLeft ? arena.platformRight() : arena.platformLeft()),
                     spec, result, reason, ticks,
                     Math.max(0, player.getHealth()), health, shots,
                     current instanceof Ranger ranger ? ranger.getFoodData().getFoodLevel() : -1,

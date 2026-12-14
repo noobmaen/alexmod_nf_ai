@@ -111,6 +111,7 @@ def metric_means(rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--platforms", action="store_true", help="summarize results by starting spawn platform")
     parser.add_argument("run", type=Path, help="tournament/results/play-<stamp>")
     parser.add_argument("--json", action="store_true", help="print machine-readable output")
     args = parser.parse_args()
@@ -199,6 +200,29 @@ def main():
             keys = ("escapes", "repeatedLaneHits", "laneShots", "initiativeShots", "longestLeadDrought", "apertureShots")
             print(f"{profile:24} {wins}-{values['rounds'] - wins - draws}-{draws} "
                   + " ".join(f"{k}={metrics[k]:.2f}" for k in keys if k in metrics))
+    if args.platforms:
+        for heading, field in (("player", "playerPlatform"), ("ranger", "opponentPlatform")):
+            groups = defaultdict(list)
+            for row in rounds:
+                if row.get("result") not in ("player", "ranger", "draw"):
+                    continue
+                label = row.get(field)
+                if not label and field == "playerPlatform" and row.get("round"):
+                    # Older live rounds alternate sides each round: odd rounds start on A.
+                    left = row.get("platformLeft", "")
+                    right = row.get("platformRight", "")
+                    if left and right:
+                        label = left if row["round"] % 2 == 1 else right
+                if label:
+                    groups[label].append(row)
+            if groups:
+                print(f"\n{heading} starting platform: n, player win% / ranger win%")
+                for label, group in sorted(groups.items()):
+                    wins = sum(r["result"] == "player" for r in group)
+                    losses = sum(r["result"] == "ranger" for r in group)
+                    draws = sum(r["result"] == "draw" for r in group)
+                    print(f"  {label}: n={len(group)} player={wins} ranger={losses} draw={draws} "
+                          f"({100 * wins / len(group):.0f}% / {100 * losses / len(group):.0f}%)")
 
 
 if __name__ == "__main__":

@@ -445,7 +445,7 @@ Repeat with `-PrangerMelee=false` for a bow-only control, or use
 `-Pprofiles=planner_tempo,planner_tempo:bow` to vary only the loadout within
 one pairing. Replace the example directory with the actual run directory.
 `--by opponent`, `--by arena`, `--by terrain` and `--by opening` split the results.
-The open terrain group is plains and pit. The opening split uses
+The open terrain group is plains and hills. The opening split uses
 eye-to-eye visibility at spawn. `noContact` counts bouts where neither side
 acquired the other. `firstTick` averages the tick of first acquisition among
 bouts with contact.
@@ -894,7 +894,9 @@ coordinates relative to the arena and stair direction:
 `sq9x9-r5-crenel-oh0@13,13E`. Use
 `python3 tournament/analyze_scenarios.py RUN --platforms` to group scores by
 starting platform and summarize by shape, size, rise, rail, overhang, stair
-facing and corner quadrant.
+facing and corner quadrant. Play rounds also record `playerPlatform` and
+`opponentPlatform`; summarize human play by starting platform with
+`python3 tournament/analyze_play.py RUN --platforms`.
 
 `village-1` and `village-2` (previously the third maze/hills copies) generate
 standard Minecraft plains villages in the arena centre using the vanilla
@@ -927,7 +929,7 @@ Melee mirrors: `cover` beat `rush` 142–114 and `edge` 147–109;
 bows, near even against a rusher, and slightly behind `cover` in a pure
 melee duel. Against a visible sword it therefore closes directly instead of
 walking round trees. It completed 805 slides in 1,536 ranger bouts, none on
-`hills`, `pillars`, `pit` or `plains`, and about 1.4 per bout on `canopy-2`
+`hills`, `pillars`, `peaks` or `plains`, and about 1.4 per bout on `canopy-2`
 and the mazes.
 
 ```sh
@@ -970,8 +972,8 @@ rounds. Raw telemetry is ignored under `tournament/results/` (runs `021922`,
 
 The tournament starts a dedicated server in a throwaway minimal superflat world (one
 bedrock layer under a void biome) and builds sixteen larger arenas at `0,0`,
-floating at `y=30` (`canopy`, `pillars`, `pit`, `ruins`, `procedural`,
-`plains`, `hills`, `maze`, `town`, several duplicated with new seeds). Only the arena chunks
+floating at `y=30` (`canopy`, `pillars`, `peaks`, `ruins`, `procedural`,
+`plains`, `hills`, `maze`, `town`, `village`, several duplicated with new seeds). Only the arena chunks
 exist; no overworld terrain, weather or daylight cycle is simulated. Arenas
 are 66×66, 50% larger per side than the first set. There is no fully flat
 control map. `plains`, `pillars`, `ruins`, `procedural` and `town` use seed-varied
@@ -1057,9 +1059,15 @@ ends on death, leaving the bounds, or the cap. Leaving is a loss, because
 otherwise "return home" would be an exploit. The server halts itself after
 `-Plinger` ticks (default 200) following the last bout.
 
-The pit arena keeps a solid stone base and now has four long meandering
-ravines: about 54 blocks long, 3–5 wide and up to 3 deep, with tapered ramp ends
-and 2-wide land bridges across every 18 blocks. There is no open hole to the
+The `peaks` arena replaces the old pit layout with jagged mountainous terrain:
+ridged value noise raises steep stone-capped plateaus and peaks up to about ten
+blocks above the base floor (surface 28–39 on the first instance, maximum
+horizontal step 9). Most low canyons have closed or low sightlines, while
+summit tops are open viewpoints. A winding low canyon connects the two spawn
+landings, and a stepped ridge route climbs one interior summit so the arena
+stays traversable. Four long meandering ravines (~54 blocks long, 3–5 wide, up
+to 3 deep) are still carved from the actual mountain surface, with tapered ramp
+ends and 2-wide land bridges every 18 blocks; there is no open hole to the
 terrain below. Canopy, procedural and plains use the vanilla spruce feature
 rooted on the surface, with the starting lane kept clear.
 

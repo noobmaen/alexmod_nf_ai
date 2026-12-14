@@ -29,10 +29,10 @@ import net.minecraft.world.phys.Vec3;
 /** Builds the arena grid with optional relief, layered cover and a town. */
 public final class ArenaBuilder {
     private static final String[] LAYOUT_NAMES =
-            {"canopy", "pillars", "pit", "ruins", "procedural", "plains", "hills", "maze", "town", "village"};
+            {"canopy", "pillars", "peaks", "ruins", "procedural", "plains", "hills", "maze", "town", "village"};
     private static final int CANOPY = 0;
     private static final int PILLARS = 1;
-    private static final int PIT = 2;
+    private static final int PEAKS = 2;
     private static final int RUINS = 3;
     private static final int PROCEDURAL = 4;
     private static final int PLAINS = 5;
@@ -43,7 +43,7 @@ public final class ArenaBuilder {
     /** No fully flat control map: every arena has terrain, obstacles or trees. */
     private static final int[] SEQUENCE = {
             MAZE, HILLS, PROCEDURAL, PLAINS, RUINS, MAZE, HILLS, TOWN,
-            PLAINS, RUINS, CANOPY, CANOPY, PILLARS, PIT, VILLAGE, VILLAGE
+            PLAINS, RUINS, CANOPY, CANOPY, PILLARS, PEAKS, VILLAGE, VILLAGE
     };
     private static final int SIZE = 66;
     private static final int SPACING = 88;
@@ -186,9 +186,10 @@ public final class ArenaBuilder {
         }
     }
 
-    /** 0 flat, 1 one-block ripple, 2 hills/valleys with a cliff, 3 rolling woodland. */
+    /** 0 flat, 1 ripple, 2 hills, 3 woodland, 4 jagged mountains. */
     private static int relief(int layout) {
         return switch (layout) {
+            case PEAKS -> 4;
             case CANOPY -> 3;
             case HILLS -> 2;
             case PILLARS, RUINS, PROCEDURAL, PLAINS -> 1;
@@ -212,9 +213,12 @@ public final class ArenaBuilder {
                 }
             }
         }
+        int[][] terrain = layout == PEAKS ? peaksHeight(arena, seedIndex) : null;
         for (int x = min.getX(); x <= maxX; x++) {
             for (int z = min.getZ(); z <= maxZ; z++) {
-                column(level, x, z, surfaceY(arena, x, z, relief, seedIndex), natural);
+                int surface = surface(arena, x, z, relief, seedIndex, terrain);
+                column(level, x, z, surface, natural,
+                        layout == PEAKS && surface >= arena.min().getY() + 2);
             }
         }
         if (relief > 0) {
@@ -223,11 +227,13 @@ public final class ArenaBuilder {
             int largestStep = 0;
             for (int x = min.getX(); x <= maxX; x++) {
                 for (int z = min.getZ(); z <= maxZ; z++) {
-                    int surface = surfaceY(arena, x, z, relief, seedIndex);
+                    int surface = surface(arena, x, z, relief, seedIndex, terrain);
                     low = Math.min(low, surface);
                     high = Math.max(high, surface);
-                    if (x < maxX) largestStep = Math.max(largestStep, Math.abs(surface - surfaceY(arena, x + 1, z, relief, seedIndex)));
-                    if (z < maxZ) largestStep = Math.max(largestStep, Math.abs(surface - surfaceY(arena, x, z + 1, relief, seedIndex)));
+                    if (x < maxX) largestStep = Math.max(largestStep,
+                            Math.abs(surface - surface(arena, x + 1, z, relief, seedIndex, terrain)));
+                    if (z < maxZ) largestStep = Math.max(largestStep,
+                            Math.abs(surface - surface(arena, x, z + 1, relief, seedIndex, terrain)));
                 }
             }
             System.out.println("[alexai-tournament] " + arena.name() + " relief=" + relief
@@ -255,7 +261,7 @@ public final class ArenaBuilder {
                 pillars(level, arena, random, relief, 26, seedIndex);
                 layeredPlatforms(level, arena, random, relief, seedIndex);
             }
-            case PIT -> ravines(level, arena, random);
+            case PEAKS -> ravines(level, arena, random, relief, seedIndex, terrain);
             case RUINS -> ruins(level, arena, random, relief, seedIndex);
             case PROCEDURAL -> {
                 pillars(level, arena, random, relief, 14, seedIndex);
@@ -465,9 +471,13 @@ public final class ArenaBuilder {
     }
 
     private static void column(ServerLevel level, int x, int z, int surface, boolean natural) {
+        column(level, x, z, surface, natural, false);
+    }
+
+    private static void column(ServerLevel level, int x, int z, int surface, boolean natural, boolean rocky) {
         for (int y = BOTTOM; y <= surface; y++) {
             BlockState state;
-            if (y == surface) state = natural ? GRASS : STONE;
+            if (y == surface) state = rocky ? STONE : natural ? GRASS : STONE;
             else if (natural && y >= surface - 3) state = DIRT;
             else state = STONE;
             level.setBlock(new BlockPos(x, y, z), state, 2);
@@ -493,6 +503,9 @@ public final class ArenaBuilder {
                     + (noise(x, z, seed + 61, 13.0) - 0.5) * 2.4;
             return flat + Math.max(-3, Math.min(3, (int) Math.round(roll * 0.8)));
         }
+        if (relief == 4) {
+            return flat + rawPeaks(arena, x, z, seed);
+        }
         boolean north = (seed & 1) == 0;
         double towardsRidge = north ? dz : -dz;
         double step = 2.6 + (seed % 3) * 0.7;
@@ -505,6 +518,140 @@ public final class ArenaBuilder {
         height += shelf;
         height *= spawnBlend(arena, x, z);
         return flat + Math.max(-2, Math.min(4, (int) Math.round(height)));
+    }
+
+    private static int surface(Arena arena, int x, int z, int relief, int seed, int[][] terrain) {
+        if (terrain != null) {
+            return terrain[x - arena.min().getX()][z - arena.min().getZ()];
+        }
+        return surfaceY(arena, x, z, relief, seed);
+    }
+
+    /** Jagged mountain relief: steep cliff plateaus with low winding valleys. */
+    private static int rawPeaks(Arena arena, int x, int z, int seed) {
+        double ridge = 1.0 - Math.abs(noise(x, z, seed + 37, 20.0) * 2.0 - 1.0);
+        double fine = 1.0 - Math.abs(noise(x, z, seed + 89, 8.0) * 2.0 - 1.0);
+        double coarse = noise(x, z, seed + 127, 31.0);
+        double mountain = (ridge * 0.72 + coarse * 0.28) * spawnBlend(arena, x, z);
+        double relative;
+        if (mountain > 0.56) {
+            relative = 4 + Math.round((mountain - 0.56) / 0.44 * 6.0 + fine * 2.0);
+        } else if (mountain > 0.48) {
+            relative = 1 + Math.round((mountain - 0.48) / 0.08 * 2.0);
+        } else {
+            relative = noise(x, z, seed + 301, 7.0) < 0.28 ? -1 : 0;
+        }
+        return (int) Math.clamp(relative, -2, 12);
+    }
+
+    /**
+     * Build steep jagged mountain terrain. High plateaus block most sightlines
+     * and are mostly impassable except via one carved canyon linking the spawns
+     * and a stepped ridge path to one summit. The tops remain open viewpoints.
+     */
+    private static int[][] peaksHeight(Arena arena, int seed) {
+        int size = arena.size();
+        int[][] height = new int[size][size];
+        int flat = arena.min().getY() - 1;
+        int minX = arena.min().getX(), minZ = arena.min().getZ();
+        for (int i = 0; i < size; i++) {
+            for (int j = 0; j < size; j++) {
+                height[i][j] = rawPeaks(arena, minX + i, minZ + j, seed);
+            }
+        }
+        Vec3 a = peaksLanding(arena.platformA(), minX, minZ, size);
+        Vec3 b = peaksLanding(arena.platformB(), minX, minZ, size);
+        // Low winding canyon from one spawn landing to the other.
+        double mx = (a.x + b.x) * 0.5, mz = (a.z + b.z) * 0.5;
+        double dx = b.x - a.x, dz = b.z - a.z;
+        double length = Math.max(1, Math.hypot(dx, dz));
+        double bend = ((seed & 1) == 0 ? 1 : -1) * (8 + seed % 5);
+        double cx = mx - dz / length * bend, cz = mz + dx / length * bend;
+        var canyon = new ArrayList<int[]>();
+        for (int step = 0; step <= 240; step++) {
+            double t = step / 240.0;
+            double u = 1 - t;
+            double x = u * u * a.x + 2 * u * t * cx + t * t * b.x;
+            double z = u * u * a.z + 2 * u * t * cz + t * t * b.z;
+            int ci = (int) Math.round(x), cj = (int) Math.round(z);
+            for (int oi = -3; oi <= 3; oi++) {
+                for (int oj = -3; oj <= 3; oj++) {
+                    int i = ci + oi, j = cj + oj;
+                    if (i < 1 || j < 1 || i >= size - 1 || j >= size - 1) continue;
+                    if (oi * oi + oj * oj > 10) continue;
+                    if (height[i][j] > 0) height[i][j] = 0;
+                    canyon.add(new int[]{i, j});
+                }
+            }
+        }
+        // Flatten the stair landings and the ground immediately below them.
+        flattenPeak(height, a, minX, minZ, size, 3);
+        flattenPeak(height, b, minX, minZ, size, 3);
+
+        // Find a high summit in the interior and carve a one-block-wide
+        // stepped ridge route up from the nearest suitable canyon cell.
+        int peakI = -1, peakJ = -1, peakH = 3;
+        for (int i = 7; i < size - 7; i++) {
+            for (int j = 7; j < size - 7; j++) {
+                if (height[i][j] > peakH) {
+                    peakH = height[i][j];
+                    peakI = i;
+                    peakJ = j;
+                }
+            }
+        }
+        if (peakI >= 0 && !canyon.isEmpty()) {
+            int[] start = null;
+            double best = Double.MAX_VALUE;
+            for (int[] cell : canyon) {
+                double d = Math.hypot(cell[0] - peakI, cell[1] - peakJ);
+                if (d >= peakH + 4 && d < best) {
+                    best = d;
+                    start = cell;
+                }
+            }
+            if (start == null) start = canyon.get(0);
+            int steps = (int) Math.ceil(Math.hypot(peakI - start[0], peakJ - start[1]));
+            int i = start[0], j = start[1];
+            for (int k = 0; k <= steps; k++) {
+                double t = steps == 0 ? 1 : (double) k / steps;
+                int ci = (int) Math.round(start[0] + (peakI - start[0]) * t);
+                int cj = (int) Math.round(start[1] + (peakJ - start[1]) * t);
+                if (ci < 1 || cj < 1 || ci >= size - 1 || cj >= size - 1) continue;
+                int level = (int) Math.round(peakH * t);
+                height[ci][cj] = level;
+                if (k > 0) {
+                    int prevLevel = (int) Math.round(peakH * (k - 1) / steps);
+                    if (Math.abs(level - prevLevel) > 1) level = prevLevel + Integer.signum(level - prevLevel);
+                    height[ci][cj] = level;
+                }
+                i = ci;
+                j = cj;
+            }
+        }
+        for (int i = 0; i < size; i++) {
+            for (int j = 0; j < size; j++) height[i][j] += flat;
+        }
+        return height;
+    }
+
+    private static Vec3 peaksLanding(SpawnPlatform p, int minX, int minZ, int size) {
+        Vec3 landing = p.local(p.halfWidth() + p.rise() + 1.5, 0.5, -p.rise());
+        double i = Math.clamp(landing.x - minX, 2, size - 3);
+        double j = Math.clamp(landing.z - minZ, 2, size - 3);
+        return new Vec3(i, 0, j);
+    }
+
+    private static void flattenPeak(int[][] height, Vec3 point, int minX, int minZ, int size, int radius) {
+        int ci = (int) Math.round(point.x), cj = (int) Math.round(point.z);
+        for (int oi = -radius; oi <= radius; oi++) {
+            for (int oj = -radius; oj <= radius; oj++) {
+                int i = ci + oi, j = cj + oj;
+                if (i < 1 || j < 1 || i >= size - 1 || j >= size - 1
+                        || oi * oi + oj * oj > radius * radius) continue;
+                height[i][j] = 0;
+            }
+        }
     }
 
     private static double spawnBlend(Arena arena, int x, int z) {
@@ -1163,24 +1310,25 @@ public final class ArenaBuilder {
     }
 
     /** Four long meandering ravines with ramp ends and 2-wide land bridges. */
-    private static void ravines(ServerLevel level, Arena arena, RandomSource random) {
+    private static void ravines(ServerLevel level, Arena arena, RandomSource random,
+                                int relief, int seed, int[][] terrain) {
         int length = arena.size() - 12;
         int built = 0;
         for (int zOffset : new int[]{12, 50}) {
-            buildRavine(level, arena, random, true, zOffset, length);
+            buildRavine(level, arena, random, true, zOffset, length, relief, seed, terrain);
             built++;
         }
         for (int xOffset : new int[]{22, 44}) {
-            buildRavine(level, arena, random, false, xOffset, length);
+            buildRavine(level, arena, random, false, xOffset, length, relief, seed, terrain);
             built++;
         }
         System.out.println("[alexai-tournament] " + arena.name() + " ravines=" + built + " length=" + length);
     }
 
     private static void buildRavine(ServerLevel level, Arena arena, RandomSource random,
-                                    boolean horizontal, int offset, int length) {
+                                    boolean horizontal, int offset, int length,
+                                    int relief, int seed, int[][] terrain) {
         BlockPos min = arena.min();
-        int base = min.getY();
         int halfWidth = 1 + random.nextInt(2);
         double phase = random.nextDouble() * Math.PI * 2;
         for (int step = 0; step < length; step++) {
@@ -1194,10 +1342,11 @@ public final class ArenaBuilder {
                 int px = horizontal ? x : x + w;
                 int pz = horizontal ? z + w : z;
                 if (spawnPocket(arena, px, pz)) continue;
+                int top = surface(arena, px, pz, relief, seed, terrain);
                 for (int d = 0; d < depth; d++) {
-                    level.setBlock(new BlockPos(px, base - 1 - d, pz), AIR, 2);
+                    level.setBlock(new BlockPos(px, top - d, pz), AIR, 2);
                 }
-                level.setBlock(new BlockPos(px, base - 1 - depth, pz), STONE, 2);
+                level.setBlock(new BlockPos(px, top - depth, pz), STONE, 2);
             }
         }
     }

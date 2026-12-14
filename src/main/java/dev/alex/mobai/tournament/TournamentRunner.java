@@ -465,17 +465,23 @@ final class TournamentRunner {
                 Vec3 pa = closer(a, a.position(), scenario.shrink());
                 Vec3 pb = closer(b, b.position(), scenario.shrink());
                 if (other instanceof Melee || scenario.id().equals("recovering_retreat")) {
-                    // A rush or retreat needs a visible start, not a random pair of
-                    // inaccessible rooftops. Search parallel ground lanes.
-                    for (int i = 0; i < 21; i++) {
-                        int dz = (i % 2 == 0 ? 1 : -1) * ((i + 1) / 2);
-                        Vec3 from = ground(a, pa, dz);
-                        Vec3 to = ground(b, pb, dz);
-                        if (from != null && to != null && PositionQuery.clearSight(level, (PathfinderMob) a,
-                                from.add(0, a.getEyeHeight(), 0), to.add(0, b.getEyeHeight(), 0))) {
-                            pa = from;
-                            pb = to;
-                            break;
+                    // A rush or retreat needs a visible ground start, not a rooftop
+                    // or enclosed room. Prefer an open ground pair around the centre.
+                    Vec3[] pair = openPair(a, b, scenario.shrink());
+                    if (pair != null) {
+                        pa = pair[0];
+                        pb = pair[1];
+                    } else {
+                        for (int i = 0; i < 21; i++) {
+                            int dz = (i % 2 == 0 ? 1 : -1) * ((i + 1) / 2);
+                            Vec3 from = ground(a, pa, dz);
+                            Vec3 to = ground(b, pb, dz);
+                            if (from != null && to != null && PositionQuery.clearSight(level, (PathfinderMob) a,
+                                    from.add(0, a.getEyeHeight(), 0), to.add(0, b.getEyeHeight(), 0))) {
+                                pa = from;
+                                pb = to;
+                                break;
+                            }
                         }
                     }
                 }
@@ -491,6 +497,46 @@ final class TournamentRunner {
             for (int dy : new int[]{0, 1, -1, 2, -2, 3, -3}) {
                 BlockPos pos = base.above(dy);
                 if (PositionQuery.canStand(level, (PathfinderMob) mob, pos)) return Vec3.atBottomCenterOf(pos);
+            }
+            return null;
+        }
+
+        private Vec3 groundPoint(Mob mob, Vec3 point) {
+            BlockPos base = BlockPos.containing(point.x, arena.min().getY(), point.z);
+            for (int dy : new int[]{0, 1, -1, 2, -2}) {
+                BlockPos pos = base.above(dy);
+                if (!arena.contains(Vec3.atBottomCenterOf(pos))) continue;
+                if (PositionQuery.canStand(level, (PathfinderMob) mob, pos)) return Vec3.atBottomCenterOf(pos);
+            }
+            return null;
+        }
+
+        /** Find two open, mutually visible ground spots near the arena centre. */
+        private Vec3[] openPair(Mob left, Mob right, double shrink) {
+            Vec3 center = Vec3.atBottomCenterOf(arena.center());
+            Vec3 axis = new Vec3(right.getX() - left.getX(), 0, right.getZ() - left.getZ());
+            if (axis.lengthSqr() < 0.01) axis = new Vec3(1, 0, 0);
+            double separation = Math.clamp(left.position().distanceTo(right.position()) * (1 - shrink), 10, 22);
+            axis = axis.normalize();
+            Vec3 perp = new Vec3(-axis.z, 0, axis.x);
+            for (int lateral = 0; lateral <= 20; lateral++) {
+                for (int sign : lateral == 0 ? new int[]{1} : new int[]{1, -1}) {
+                    for (int along : new int[]{0, 2, -2, 4, -4, 6, -6, 8, -8}) {
+                        Vec3 aPoint = center.add(axis.scale(separation / 2 + along))
+                                .add(perp.scale(sign * lateral));
+                        Vec3 bPoint = center.subtract(axis.scale(separation / 2 + along))
+                                .subtract(perp.scale(sign * lateral));
+                        Vec3 from = groundPoint(left, aPoint);
+                        Vec3 to = groundPoint(right, bPoint);
+                        if (from == null || to == null || from.distanceToSqr(to) < 36) continue;
+                        if (PositionQuery.clearSight(level, (PathfinderMob) left,
+                                from.add(0, left.getEyeHeight(), 0), to.add(0, right.getEyeHeight(), 0))
+                                && PositionQuery.clearSight(level, (PathfinderMob) right,
+                                to.add(0, right.getEyeHeight(), 0), from.add(0, left.getEyeHeight(), 0))) {
+                            return new Vec3[]{from, to};
+                        }
+                    }
+                }
             }
             return null;
         }
