@@ -2,6 +2,7 @@ package dev.alex.mobai.ranger;
 
 import dev.alex.mobai.ai.BoutSurvey;
 import dev.alex.mobai.ai.CombatInventory;
+import dev.alex.mobai.ai.CoverMemory;
 import dev.alex.mobai.ai.Duelist;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
@@ -18,16 +19,22 @@ import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.Vec3;
 
 public final class Ranger extends Monster implements Duelist {
     static final int SIGHT = 112;
     private static final float WALK_SPEED = 0.1F;
     private RangerProfile profile = RangerProfile.DEFAULT;
     private final CombatInventory inventory = new CombatInventory(this);
+    final CoverMemory terrain = new CoverMemory();
     private int bout;
     /** Counted for tournament telemetry; never read by the AI. */
     public int arrowsFired;
     public int meleeHits;
+    public int peekShots;
+    public int coverChanges;
+    public int sideSwaps;
+    public int rotateTries;
     public long planNanos;
 
     public Ranger(EntityType<? extends Ranger> type, Level level) {
@@ -44,6 +51,10 @@ public final class Ranger extends Monster implements Duelist {
     }
 
     @Override public CombatInventory inventory() { return inventory; }
+
+    void edgeStep(Vec3 destination) {
+        ((RangerMoveControl) moveControl).edgeStep(destination);
+    }
 
     public void setProfile(RangerProfile profile) {
         this.profile = profile == null ? RangerProfile.DEFAULT : profile;
@@ -103,6 +114,7 @@ public final class Ranger extends Monster implements Duelist {
     protected void addAdditionalSaveData(ValueOutput output) {
         super.addAdditionalSaveData(output);
         inventory.save(output);
+        terrain.save(output);
         output.putBoolean("RangerPlayerMovement", true);
         output.putString("RangerProfile", profile.id());
         if (bout != 0) output.putInt("RangerBout", bout);
@@ -119,6 +131,7 @@ public final class Ranger extends Monster implements Duelist {
             getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(WALK_SPEED);
         }
         inventory.load(input, Items.BOW, Items.IRON_SWORD);
+        terrain.load(input);
         applyEquipment();
     }
 

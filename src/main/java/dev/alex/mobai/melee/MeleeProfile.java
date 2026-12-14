@@ -5,7 +5,9 @@ public enum MeleeProfile {
     /** Straight sprint-jumping pressure. */
     RUSH("rush", false),
     /** Uses a short cover approach before closing. */
-    COVER("cover", true);
+    COVER("cover", true),
+    /** Slides around successive edges while advancing. */
+    EDGE("edge", true);
 
     public static final MeleeProfile DEFAULT = RUSH;
 

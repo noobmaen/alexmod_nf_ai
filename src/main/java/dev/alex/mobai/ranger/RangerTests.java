@@ -2,13 +2,16 @@ package dev.alex.mobai.ranger;
 
 import com.mojang.authlib.GameProfile;
 import dev.alex.mobai.AlexAI;
+import dev.alex.mobai.ai.CoverMemory;
 import dev.alex.mobai.ai.PositionQuery;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -19,6 +22,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.common.util.FakePlayer;
@@ -37,6 +41,8 @@ public final class RangerTests {
         tests.register("tactics", () -> RangerTests::tactics);
         tests.register("hotbar", () -> RangerTests::hotbar);
         tests.register("sweep", () -> RangerTests::sweep);
+        tests.register("edge_peek", () -> test -> tree(test, RangerProfile.EDGE_PEEK));
+        tests.register("edge_rotate", () -> test -> tree(test, RangerProfile.EDGE_ROTATE));
         tests.register(bus);
     }
 
@@ -157,6 +163,102 @@ public final class RangerTests {
             }
             if (tick == 470) test.assertTrue(ranger.arrowsFired > 0, "Failed to resume play when sight returned");
         });
+    }
+
+    private static void tree(GameTestHelper test, RangerProfile profile) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 10);
+        ranger.setProfile(profile);
+        for (int y = 1; y <= 4; y++) {
+            test.setBlock(10, y, 12, Blocks.OAK_LOG);
+            test.setBlock(10, y, 15, Blocks.BIRCH_LOG);
+        }
+        FakePlayer player = opponent(test, new Vec3(35.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        BlockPos post = test.absolutePos(new BlockPos(10, 1, 12));
+        Vec3 hide = Vec3.atBottomCenterOf(post).add(-1.05, 0, 0);
+        AABB trunk = CoverMemory.column(test.getLevel(), post);
+        AABB body = ranger.getDimensions(ranger.getPose()).makeBoundingBox(hide);
+        AABB sliver = body.move(0, 0, 0.24);
+        Vec3 eye = player.getEyePosition();
+        test.assertTrue(!PositionQuery.clearSight(test.getLevel(), ranger, eye, sliver.getCenter())
+                && PositionQuery.clearSight(test.getLevel(), ranger, eye,
+                new Vec3(sliver.maxX, sliver.minY + 0.1, sliver.maxZ)), "Expected a thin exposed strip");
+        test.assertTrue(CoverMemory.hides(trunk, eye, body) && !CoverMemory.hides(trunk, eye, sliver)
+                && !CoverMemory.hides(new AABB(post.above()), eye, body), "Accepted exposed feet or side");
+        boolean rotate = profile == RangerProfile.EDGE_ROTATE;
+        if (rotate) player.startUsingItem(InteractionHand.MAIN_HAND);
+        int duration = rotate ? 245 : 165;
+        simulate(test, ranger, player, duration, new IntConsumer() {
+            int peeks;
+            int hiddenDraw;
+            int returned;
+            int lastShot;
+            Vec3 start;
+            Vec3 firstSide;
+
+            @Override public void accept(int tick) {
+                boolean hidden = fullyHidden(test, ranger, player.getEyePosition());
+                if (ranger.isUsingItem() && ranger.getTicksUsingItem() < 20 && (hidden || hiddenDraw > 0)) {
+                    test.assertTrue(hidden, "Part of the body came out before full draw");
+                    if (hiddenDraw == 0) start = ranger.position();
+                    hiddenDraw++;
+                }
+                if (ranger.peekShots > peeks) {
+                    test.assertTrue(hiddenDraw >= 17, "Did not draw in cover: " + hiddenDraw);
+                    test.assertTrue(ranger.position().distanceTo(start) < 0.85, "Overran the edge");
+                    peeks++;
+                    if (peeks == 1) firstSide = ranger.position().subtract(start);
+                    if (rotate && peeks == 3) {
+                        test.assertTrue(player.isUsingItem() && ranger.coverChanges == 0,
+                                "Crossed open ground while player held a draw");
+                        test.assertTrue(firstSide.dot(ranger.position().subtract(start)) < 0,
+                                "Repeated the same side after declining a crossing");
+                        player.stopUsingItem();
+                    }
+                    lastShot = tick;
+                    hiddenDraw = 0;
+                }
+                if (peeks > returned && hidden) {
+                    if (!rotate || peeks == 1) {
+                        test.assertTrue(tick - lastShot <= 5, "Slow retreat after shot");
+                    }
+                    returned++;
+                }
+                if (tick == duration) {
+                    test.assertTrue(peeks >= 3 && returned >= 2 && player.getHealth() < 80,
+                            "Expected repeated peeks and real hits, got " + peeks + " peeks, "
+                                    + returned + " returns, " + ranger.arrowsFired + " shots");
+                    test.assertTrue((ranger.coverChanges > 0) == rotate,
+                            "Wrong rotation behavior: " + ranger.coverChanges);
+                    var registries = test.getLevel().registryAccess();
+                    var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, registries);
+                    ranger.saveWithoutId(output);
+                    var saved = output.buildResult();
+                    test.assertTrue(saved.read("CoverPosts", BlockPos.CODEC.listOf()).orElseThrow().contains(post),
+                            "Trunk was missing from personal terrain memory");
+                    var recalled = new CoverMemory();
+                    recalled.load(TagValueInput.create(ProblemReporter.DISCARDING, registries, saved));
+                    test.assertTrue(recalled.sheltered(test.getLevel(), ranger, eye, hide),
+                            "Couldn't reuse a remembered tree");
+                    test.setBlock(10, 1, 12, Blocks.AIR);
+                    test.assertTrue(!recalled.sheltered(test.getLevel(), ranger, eye, hide),
+                            "Relied on a stale trunk with missing bottom block");
+                }
+            }
+        });
+    }
+
+    /** Independent world collision check of all extremes during an actual draw. */
+    private static boolean fullyHidden(GameTestHelper test, Ranger ranger, Vec3 eye) {
+        AABB b = ranger.getBoundingBox();
+        for (double x : new double[]{b.minX, b.maxX}) {
+            for (double y : new double[]{b.minY + 0.001, b.maxY}) {
+                for (double z : new double[]{b.minZ, b.maxZ}) {
+                    if (PositionQuery.clearSight(test.getLevel(), ranger, eye, new Vec3(x, y, z))) return false;
+                }
+            }
+        }
+        return true;
     }
 
     private static void hotbar(GameTestHelper test) {

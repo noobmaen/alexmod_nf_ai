@@ -12,12 +12,12 @@ record Arena(String name, BlockPos min, int size) {
 
     Vec3 spawnA() {
         double inset = size * 0.15;
-        return new Vec3(min.getX() + inset, min.getY(), min.getZ() + size / 2.0 + 0.5);
+        return new Vec3(min.getX() + inset, min.getY() + 11, min.getZ() + size / 2.0 + 0.5);
     }
 
     Vec3 spawnB() {
         double inset = size * 0.15;
-        return new Vec3(min.getX() + size - inset, min.getY(), min.getZ() + size / 2.0 + 0.5);
+        return new Vec3(min.getX() + size - inset, min.getY() + 11, min.getZ() + size / 2.0 + 0.5);
     }
 
     AABB bounds() {

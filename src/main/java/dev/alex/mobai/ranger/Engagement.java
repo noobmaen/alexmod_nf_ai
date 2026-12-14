@@ -9,6 +9,8 @@ import net.minecraft.world.phys.Vec3;
 final class Engagement {
     enum Intent { FIGHT, SHELTER, RETURN }
 
+    private static final int EDGE_MEMORY = 120 * 20;
+
     private Intent intent = Intent.FIGHT;
     private Vec3 avoided;
     private boolean lured;
@@ -78,6 +80,9 @@ final class Engagement {
         lastImpact = stamp;
         // The shelter-aware profiles refuse to hide once a duel opponent is engaging them.
         if (mob.bout() != 0 && mob.profile().shelterAware()) return;
+        // A hit arriving after a peek must not erase the remembered opponent.
+        if (mob.profile().peeks() && attacker == mob.getTarget() && sight.lastSeen != null
+                && sight.unseen < EDGE_MEMORY) return;
         if (sight.lastSeen == null || sight.unseen > 0 || sight.cover != null || pressure >= 2
                 || mob.getHealth() < mob.getMaxHealth() * 0.45F) {
             Vec3 danger = sight.lastSeen != null ? sight.lastSeen
@@ -115,11 +120,12 @@ final class Engagement {
         // Duels keep hunting around the last known position; only real damage breaks them off.
         if (mob.bout() != 0) return;
         // Normal play eventually gives up and returns home rather than searching forever.
-        // A sweep can deliberately take a wide detour away from the last sighting.
-        boolean sweep = mob.profile() == RangerProfile.PLANNER_GLOBAL;
-        if (sight.unseen >= (sweep ? 900 : 300) || stalled >= (sweep ? 900 : 240)) {
-            leave(mob, sight.lastSeen, Intent.RETURN);
-        }
+        // Holding cover isn't a stalled pursuit. Use the full memory window.
+        boolean expired;
+        if (mob.profile().peeks()) expired = sight.unseen >= EDGE_MEMORY;
+        else if (mob.profile() == RangerProfile.PLANNER_GLOBAL) expired = sight.unseen >= 900;
+        else expired = sight.unseen >= 300 || stalled >= 240;
+        if (expired) leave(mob, sight.lastSeen, Intent.RETURN);
     }
 
     /** The shipped pre-search behaviour, kept for the legacy and kiter comparisons. */

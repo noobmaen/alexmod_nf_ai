@@ -74,8 +74,8 @@ final class PlaySeries {
         for (String id : System.getProperty("alexai.play.profiles",
                 "legacy,legacy_aim,guard,guard_mutual,guard_shelter,kiter,kiter_search,kiter_shelter,"
                         + "evasive,orbit,kiter_evade,kiter_press,kiter_jink,kiter_weave,kiter_duel,"
-                        + "kiter_finish,utility,planner,planner_tempo,planner_global,hybrid,"
-                        + "melee:rush,melee:cover").split(",")) {
+                        + "kiter_finish,utility,planner,planner_tempo,planner_global,hybrid,edge_peek,edge_rotate,"
+                        + "melee:rush,melee:cover,melee:edge").split(",")) {
             if (!id.isBlank()) specs.add(id.trim());
         }
         // The strongest variants get a longer sample; every other bot is a short check.
@@ -234,9 +234,15 @@ final class PlaySeries {
         try {
             out.write(String.format(Locale.ROOT,
                     "{\"round\":%d,\"arena\":\"%s\",\"profile\":\"%s\",\"result\":\"%s\",\"reason\":\"%s\","
-                            + "\"ticks\":%d,\"playerHealth\":%.1f,\"opponentHealth\":%.1f,\"shots\":%d}\n",
+                            + "\"ticks\":%d,\"playerHealth\":%.1f,\"opponentHealth\":%.1f,\"shots\":%d,"
+                            + "\"peeks\":%d,\"changes\":%d,\"swaps\":%d,\"tries\":%d,\"edges\":%d}\n",
                     index, arena == null ? "" : arena.name(), spec, result, reason, ticks,
-                    Math.max(0, player.getHealth()), health, shots));
+                    Math.max(0, player.getHealth()), health, shots,
+                    current instanceof Ranger ranger ? ranger.peekShots : 0,
+                    current instanceof Ranger ranger ? ranger.coverChanges : 0,
+                    current instanceof Ranger ranger ? ranger.sideSwaps : 0,
+                    current instanceof Ranger ranger ? ranger.rotateTries : 0,
+                    current instanceof Melee melee ? melee.edgesPassed : 0));
             out.flush();
         } catch (IOException e) {
             throw new UncheckedIOException(e);

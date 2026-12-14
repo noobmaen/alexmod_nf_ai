@@ -62,7 +62,8 @@ final class Series {
         List<RangerProfile> pool = new ArrayList<>();
         for (String id : System.getProperty("alexai.tournament.series",
                 "legacy,legacy_aim,evasive,guard,guard_mutual,guard_shelter,kiter,kiter_search,kiter_shelter,orbit,"
-                        + "kiter_evade,kiter_press,kiter_jink,kiter_weave,kiter_duel,kiter_finish,utility,planner,planner_tempo,planner_global,hybrid").split(",")) {
+                        + "kiter_evade,kiter_press,kiter_jink,kiter_weave,kiter_duel,kiter_finish,utility,planner,planner_tempo,planner_global,hybrid,"
+                        + "edge_peek,edge_rotate").split(",")) {
             RangerProfile profile = RangerProfile.byId(id.trim());
             if (!profile.referenceOnly() && !pool.contains(profile)) pool.add(profile);
         }

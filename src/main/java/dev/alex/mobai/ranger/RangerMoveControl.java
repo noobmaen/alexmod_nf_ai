@@ -1,15 +1,14 @@
 package dev.alex.mobai.ranger;
 
+import dev.alex.mobai.ai.EdgeMoveControl;
 import dev.alex.mobai.ai.PositionQuery;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.Mth;
-import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.item.component.UseEffects;
 import net.minecraft.world.phys.Vec3;
 
-final class RangerMoveControl extends MoveControl<Ranger> {
+final class RangerMoveControl extends EdgeMoveControl<Ranger> {
     private int nextJump;
     private Vec3 takeoff;
 
@@ -21,6 +20,7 @@ final class RangerMoveControl extends MoveControl<Ranger> {
     public void tick() {
         mob.setXxa(0);
         if (mob.onGround() || !mob.isSprinting()) takeoff = null;
+        if (tickEdge(inputLimit())) return;
         boolean moving = hasWanted();
         Vec3 direction = takeoff != null ? takeoff : new Vec3(wantedX - mob.getX(), 0, wantedZ - mob.getZ()).normalize();
         if (moving) mob.setYRot(yaw(direction));
@@ -30,10 +30,7 @@ final class RangerMoveControl extends MoveControl<Ranger> {
         // MoveControl normally uses the attribute as both acceleration and input.
         // Players instead have normalized input, reduced by the held item's use effects.
         if (!moving && operation != Operation.JUMPING) return;
-        float input = 0.98F;
-        if (mob.isUsingItem()) {
-            input *= mob.getUseItem().getOrDefault(DataComponents.USE_EFFECTS, UseEffects.DEFAULT).speedMultiplier();
-        }
+        float input = inputLimit();
         mob.setZza(input);
         if (mob.isSprinting()) {
             // Running away means actually turning away, never sprint-strafing backwards.
@@ -55,8 +52,9 @@ final class RangerMoveControl extends MoveControl<Ranger> {
         mob.setXxa((float) (direction.x * front.z - direction.z * front.x) * input);
     }
 
-    private static float yaw(Vec3 direction) {
-        return (float) Math.toDegrees(Mth.atan2(-direction.x, direction.z));
+    private float inputLimit() {
+        return mob.isUsingItem() ? 0.98F * mob.getUseItem()
+                .getOrDefault(DataComponents.USE_EFFECTS, UseEffects.DEFAULT).speedMultiplier() : 0.98F;
     }
 
     private boolean canJump(ServerLevel level, Vec3 direction) {

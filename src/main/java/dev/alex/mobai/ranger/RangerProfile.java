@@ -1,5 +1,7 @@
 package dev.alex.mobai.ranger;
 
+import dev.alex.mobai.ai.EdgeTuning;
+
 /**
  * Behaviour combinations, not code revisions. The tournament compares these
  * so a change can be isolated instead of being applied to both sides.
@@ -45,9 +47,38 @@ public enum RangerProfile {
     PLANNER("planner"),
     PLANNER_TEMPO("planner_tempo"),
     PLANNER_GLOBAL("planner_global"),
+    EDGE_PEEK("edge_peek"),
+    EDGE_ROTATE("edge_rotate"),
+    EDGE_ROTATE_QUICK("edge_rotate_quick"),
+    EDGE_ROTATE_PATIENT("edge_rotate_patient"),
+    EDGE_ROTATE_BOLD("edge_rotate_bold"),
+    EDGE_ROTATE_CAREFUL("edge_rotate_careful"),
+    EDGE_ROTATE_DEEP("edge_rotate_deep"),
+    EDGE_ROTATE_SHALLOW("edge_rotate_shallow"),
+    EDGE_ROTATE_STEADY("edge_rotate_steady"),
+    EDGE_ROTATE_FLIP("edge_rotate_flip"),
+    EDGE_ROTATE_DEEP_STEADY("edge_rotate_deep_steady"),
+    EDGE_ROTATE_DEEP_FLIP("edge_rotate_deep_flip"),
+    EDGE_ROTATE_DEEP_HOLD("edge_rotate_deep_hold"),
+    EDGE_ROTATE_ADAPTIVE("edge_rotate_adaptive"),
     HYBRID("hybrid");
 
     public static final RangerProfile DEFAULT = PLANNER_TEMPO;
+
+    // Experimental edge settings, kept immutably shared so ticks allocate none.
+    private static final EdgeTuning QUICK = new EdgeTuning(1, 0, 0.08, 0.08, true, true);
+    private static final EdgeTuning PATIENT = new EdgeTuning(3, 0, 0.08, 0.08, true, true);
+    private static final EdgeTuning BOLD = new EdgeTuning(2, 10, 0.08, 0.08, true, true);
+    private static final EdgeTuning CAREFUL = new EdgeTuning(2, -8, 0.08, 0.08, true, true);
+    private static final EdgeTuning DEEP = new EdgeTuning(2, 0, 0.24, 0.24, true, true);
+    private static final EdgeTuning SHALLOW = new EdgeTuning(2, 0, 0.0, 0.0, true, true);
+    private static final EdgeTuning STEADY = new EdgeTuning(2, 0, 0.08, 0.08, false, true);
+    private static final EdgeTuning FLIP = new EdgeTuning(2, 0, 0.08, 0.08, true, false);
+    private static final EdgeTuning DEEP_STEADY = new EdgeTuning(2, 0, 0.24, 0.24, false, true);
+    private static final EdgeTuning DEEP_FLIP = new EdgeTuning(2, 0, 0.24, 0.24, true, false);
+    private static final EdgeTuning DEEP_HOLD = new EdgeTuning(2, 0, 0.24, 0.24, false, false);
+    private static final EdgeTuning PEEK = new EdgeTuning(2, 0, 0.08, 0.08, false, false);
+    private static final EdgeTuning ADAPTIVE = new EdgeTuning(2, 0, 0.08, 0.24, true, true);
 
     private final String id;
     private final boolean holdsCover;
@@ -72,7 +103,36 @@ public enum RangerProfile {
     }
 
     public boolean tempo() {
-        return this == PLANNER_TEMPO || this == PLANNER_GLOBAL;
+        return this == PLANNER_TEMPO || this == PLANNER_GLOBAL || peeks();
+    }
+
+    public boolean peeks() {
+        return this == EDGE_PEEK || rotates();
+    }
+
+    /** Whether a finished peek cycle may move to another post. */
+    public boolean rotates() {
+        return this != EDGE_PEEK && id.startsWith("edge_rotate");
+    }
+
+    /** Settings for the edge-peek cycle; only the edge variants differ. */
+    public EdgeTuning edgeTuning() {
+        return switch (this) {
+            case EDGE_ROTATE_QUICK -> QUICK;
+            case EDGE_ROTATE_PATIENT -> PATIENT;
+            case EDGE_ROTATE_BOLD -> BOLD;
+            case EDGE_ROTATE_CAREFUL -> CAREFUL;
+            case EDGE_ROTATE_DEEP -> DEEP;
+            case EDGE_ROTATE_SHALLOW -> SHALLOW;
+            case EDGE_ROTATE_STEADY -> STEADY;
+            case EDGE_ROTATE_FLIP -> FLIP;
+            case EDGE_ROTATE_DEEP_STEADY -> DEEP_STEADY;
+            case EDGE_ROTATE_DEEP_FLIP -> DEEP_FLIP;
+            case EDGE_ROTATE_DEEP_HOLD -> DEEP_HOLD;
+            case EDGE_ROTATE_ADAPTIVE -> ADAPTIVE;
+            case EDGE_PEEK -> PEEK;
+            default -> EdgeTuning.DEFAULT;
+        };
     }
 
     RangerProfile(String id, boolean holdsCover, boolean searches, boolean mutualCover,

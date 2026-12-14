@@ -2,6 +2,7 @@ package dev.alex.mobai.melee;
 
 import dev.alex.mobai.ai.BoutSurvey;
 import dev.alex.mobai.ai.CombatInventory;
+import dev.alex.mobai.ai.CoverMemory;
 import dev.alex.mobai.ai.Duelist;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
@@ -14,10 +15,13 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.Vec3;
 
 /** Fast melee duelist used to pressure the ranger in tournament bouts. */
 public final class Melee extends Monster implements Duelist {
     private final CombatInventory inventory = new CombatInventory(this);
+    final CoverMemory terrain = new CoverMemory();
+    public int edgesPassed;
     private MeleeProfile profile = MeleeProfile.DEFAULT;
     private int bout;
 
@@ -49,6 +53,10 @@ public final class Melee extends Monster implements Duelist {
 
     @Override public CombatInventory inventory() { return inventory; }
 
+    void edgeStep(Vec3 destination) {
+        ((MeleeMoveControl) moveControl).edgeStep(destination);
+    }
+
     public void setProfile(MeleeProfile profile) {
         this.profile = profile == null ? MeleeProfile.DEFAULT : profile;
     }
@@ -77,6 +85,7 @@ public final class Melee extends Monster implements Duelist {
     protected void addAdditionalSaveData(ValueOutput output) {
         super.addAdditionalSaveData(output);
         inventory.save(output);
+        terrain.save(output);
         output.putString("MeleeProfile", profile.id());
         if (bout != 0) output.putInt("MeleeBout", bout);
     }
@@ -87,6 +96,7 @@ public final class Melee extends Monster implements Duelist {
         profile = MeleeProfile.byId(input.getStringOr("MeleeProfile", MeleeProfile.DEFAULT.id()));
         bout = input.getIntOr("MeleeBout", 0);
         inventory.load(input, Items.IRON_SWORD, null);
+        terrain.load(input);
     }
 
     @Override

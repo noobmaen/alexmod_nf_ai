@@ -17,6 +17,7 @@ final class RangerGoal extends Goal {
     private static final TargetingConditions SIGHT = TargetingConditions.forCombat().range(Ranger.SIGHT);
     private final Ranger mob;
     private final RangerPlan plan = new RangerPlan();
+    private EdgePlan edge;
     private final Engagement engagement = new Engagement();
     private SightHistory sight = new SightHistory();
     private int nextScan;
@@ -96,6 +97,7 @@ final class RangerGoal extends Goal {
             engagement.start();
             sight = new SightHistory();
             plan.reset();
+            edge = null;
             repositionUntil = 0;
             chaseUntil = 0;
             retryMelee = 0;
@@ -131,20 +133,24 @@ final class RangerGoal extends Goal {
         chooseAction(level, target, visible);
         if (mob.bout() != 0) mob.planNanos += System.nanoTime() - start;
         if (!mob.getMainHandItem().is(Items.BOW)) return;
-        if (mob.isSprinting() || mob.getEyePosition().distanceToSqr(sight.lastSeen) > 76 * 76) {
+        if (mob.isSprinting() || edge != null && !edge.canDraw()
+                || mob.getEyePosition().distanceToSqr(sight.lastSeen) > 76 * 76) {
             if (mob.isUsingItem()) mob.stopUsingItem();
             return;
         }
         if (mob.tickCount < nextDraw) return;
         if (!mob.isUsingItem()) {
             mob.startUsingItem(InteractionHand.MAIN_HAND);
-        } else if (visible && sight.exposed >= 2 && mob.getTicksUsingItem() >= 20 && mob.tickCount >= nextAttempt) {
-            nextAttempt = mob.tickCount + 4;
+        } else if (visible && mob.getTicksUsingItem() >= 20 && mob.tickCount >= nextAttempt) {
+            boolean peek = edge != null && edge.peeking();
+            if (!peek && sight.exposed < 2) return;
+            nextAttempt = mob.tickCount + (peek ? 1 : 4);
             if (RangerBow.release(level, mob, target, sight.motion)) {
                 plan.released();
                 repositionUntil = 0;
                 mob.stopUsingItem();
                 nextDraw = mob.tickCount + 6;
+                if (peek) edge.released(level, mob, sight);
             } else if (!mob.profile().persistentDraw()) {
                 // The old behaviour abandons the draw and sprints sideways. The
                 // persistent variant keeps the bow charged and lets the normal
@@ -180,6 +186,10 @@ final class RangerGoal extends Goal {
             return;
         }
         if (sword) plan.reset();
+        if (mob.profile().peeks()) {
+            if (edge == null) edge = new EdgePlan();
+            if (edge.tick(level, mob, sight, plan)) return;
+        }
         boolean run = plan.tick(level, mob, sight, mob.tickCount < repositionUntil, Math.max(0, nextDraw - mob.tickCount));
         if (visible && canSwitch && plan.wantsMelee() && mob.inventory().equip(Items.IRON_SWORD)) {
             melee(level, target, true);
@@ -189,6 +199,7 @@ final class RangerGoal extends Goal {
     }
 
     private void melee(ServerLevel level, LivingEntity target, boolean switched) {
+        edge = null;
         int now = mob.tickCount;
         if (switched) {
             mob.getNavigation().stop();
@@ -225,6 +236,7 @@ final class RangerGoal extends Goal {
 
     @Override
     public void stop() {
+        edge = null;
         mob.stopUsingItem();
         mob.inventory().equip(Items.BOW);
         mob.setTarget(null);

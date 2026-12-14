@@ -59,7 +59,7 @@ def main():
             stats = trace(args.run / f"round-{r['round']:02d}.jsonl")
             for key, side, opposite in (("a", "Left", "Right"), ("b", "Right", "Left")):
                 name, other = r[side.lower()], r[opposite.lower()]
-                if name in ("rush", "cover") or (opponents and other not in opponents):
+                if name in ("rush", "cover", "edge") or (opponents and other not in opponents):
                     continue
                 arena = r["arena"].split("-")[0]
                 terrain = "open" if arena in ("plains", "pit") else "obstructed"
@@ -76,18 +76,21 @@ def main():
                          dealt=r["damageTo" + opposite], taken=r["damageTo" + side],
                          shots=r["shots" + side], idle=r["idleVisible" + side],
                          hits=r.get("rangerHits" + side, 0),
+                         peeks=r.get("peeks" + side, 0), changes=r.get("changes" + side, 0),
+                         swaps=r.get("swaps" + side, 0), tries=r.get("tries" + side, 0),
                          exposed=r["visible" + side], ticks=r["ticks"],
                          nanos=r.get("planNanos" + side, 0))
     if not groups:
         parser.error("No ranger bouts matched those filters.")
-    print("profile group W L D score% dealt taken meleeHits cancels/shot stalled% recovered% replyTicks idle% planUs/tick noContact firstTick")
+    print("profile group W L D score% dealt taken meleeHits cancels/shot stalled% recovered% replyTicks idle% planUs/tick noContact firstTick peeks changes swaps tries")
     for (name, split), c in sorted(groups.items()):
         n, w, d = c["games"], c["wins"], c["draws"]
         print(name, split or "all", w, n - w - d, d, ratio(100 * w + 50 * d, n),
               ratio(c["dealt"], n), ratio(c["taken"], n), c["hits"], ratio(c["cancel"], c["shots"]),
               ratio(100 * c["stalled"], n), ratio(100 * c["recoveries"], c["streaks"]),
               ratio(c["delay"], c["recoveries"]), ratio(100 * c["idle"], c["exposed"]),
-              ratio(c["nanos"], 1000 * c["ticks"]), c.get("noContact", "-"), ratio(c["first"], c["contacts"]))
+              ratio(c["nanos"], 1000 * c["ticks"]), c.get("noContact", "-"), ratio(c["first"], c["contacts"]),
+              c["peeks"], c["changes"], c["swaps"], c["tries"])
 
 
 if __name__ == "__main__":

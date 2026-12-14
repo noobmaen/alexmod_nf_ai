@@ -2,15 +2,21 @@ package dev.alex.mobai.melee;
 
 import com.mojang.authlib.GameProfile;
 import dev.alex.mobai.AlexAI;
+import dev.alex.mobai.ai.CoverMemory;
 import dev.alex.mobai.ranger.Ranger;
 import dev.alex.mobai.ranger.RangerProfile;
+import java.util.HashSet;
 import java.util.UUID;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
@@ -24,6 +30,7 @@ public final class MeleeTests {
         tests.register("melee", () -> MeleeTests::melee);
         tests.register("duel", () -> MeleeTests::duel);
         tests.register("blind_start", () -> MeleeTests::blindStart);
+        tests.register("melee_edge", () -> MeleeTests::edge);
         tests.register(bus);
     }
 
@@ -57,6 +64,35 @@ public final class MeleeTests {
                 melee.discard();
                 test.succeed();
             }
+        });
+    }
+
+    /** A straight line is open, but the duelist should approach via more than one trunk. */
+    private static void edge(GameTestHelper test) {
+        BlockPos[] posts = {new BlockPos(12, 1, 12), new BlockPos(19, 1, 14), new BlockPos(26, 1, 12)};
+        for (BlockPos post : posts) {
+            for (int dy = 0; dy < 4; dy++) test.setBlock(post.above(dy), Blocks.OAK_LOG);
+        }
+        Melee melee = test.spawn(AlexAI.MELEE.get(), 6, 1, 10);
+        melee.setProfile(MeleeProfile.EDGE);
+        FakePlayer player = opponent(test, new Vec3(36.5, 1, 10.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        player.startUsingItem(InteractionHand.MAIN_HAND);
+        var visited = new HashSet<BlockPos>();
+        test.onEachTick(() -> {
+            for (BlockPos post : posts) {
+                BlockPos world = test.absolutePos(post);
+                if (!melee.isSprinting() && world.distToCenterSqr(melee.position()) < 4
+                        && CoverMemory.hides(CoverMemory.column(test.getLevel(), world),
+                        player.getEyePosition(), melee.getBoundingBox())) visited.add(post);
+            }
+            if (test.getTick() != 220) return;
+            test.getLevel().removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+            melee.discard();
+            test.assertTrue(visited.size() >= 2 && melee.edgesPassed >= 2,
+                    "Expected successive covered slides: " + visited + ", exits: " + melee.edgesPassed);
+            test.assertTrue(player.getHealth() < 80, "Slid around cover but never closed into melee");
+            test.succeed();
         });
     }
 

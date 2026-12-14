@@ -1,14 +1,13 @@
 package dev.alex.mobai.melee;
 
+import dev.alex.mobai.ai.EdgeMoveControl;
 import dev.alex.mobai.ai.PositionQuery;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.Mth;
-import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.phys.Vec3;
 
 /** Sprint-jumping movement without the ranger's bow slowdown. */
-final class MeleeMoveControl extends MoveControl<Melee> {
+final class MeleeMoveControl extends EdgeMoveControl<Melee> {
     private int nextJump;
     private Vec3 takeoff;
 
@@ -20,6 +19,7 @@ final class MeleeMoveControl extends MoveControl<Melee> {
     public void tick() {
         mob.setXxa(0);
         if (mob.onGround() || !mob.isSprinting()) takeoff = null;
+        if (tickEdge(1)) return;
         boolean moving = hasWanted();
         Vec3 direction = takeoff != null ? takeoff : new Vec3(wantedX - mob.getX(), 0, wantedZ - mob.getZ()).normalize();
         if (moving) mob.setYRot(yaw(direction));
@@ -37,10 +37,6 @@ final class MeleeMoveControl extends MoveControl<Melee> {
         } else {
             mob.setYRot(yaw(direction));
         }
-    }
-
-    private static float yaw(Vec3 direction) {
-        return (float) Math.toDegrees(Mth.atan2(-direction.x, direction.z));
     }
 
     private boolean canJump(ServerLevel level, Vec3 direction) {

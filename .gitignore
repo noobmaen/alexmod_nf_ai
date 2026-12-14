@@ -37,6 +37,7 @@ bin/
 run/
 run-play/
 run-tournament/
+run-tournament-*/
 !**/src/**/run/
 **/src/generated/**/.cache/
 repo/

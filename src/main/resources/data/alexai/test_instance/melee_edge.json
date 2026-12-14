@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:melee_edge",
+  "environment": "alexai:melee_edge",
+  "structure": "alexai:field",
+  "max_ticks": 235
+}

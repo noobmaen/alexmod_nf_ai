@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:edge_peek",
+  "environment": "alexai:edge_peek",
+  "structure": "alexai:field",
+  "max_ticks": 180
+}

@@ -22,6 +22,7 @@ final class MeleeGoal extends Goal {
     private int nextAttack;
     private int nextCover;
     private BlockPos cover;
+    private EdgeApproach approach;
 
     MeleeGoal(Melee mob) {
         this.mob = mob;
@@ -53,7 +54,9 @@ final class MeleeGoal extends Goal {
         nextScan = mob.tickCount + 8 + mob.getRandom().nextInt(4);
         LivingEntity current = mob.getTarget();
         LivingEntity best = current;
-        double score = current == null ? Double.MAX_VALUE : mob.distanceToSqr(current) * 0.7;
+        boolean lost = current == null || mob.profile() == MeleeProfile.EDGE
+                && !SIGHT.test((ServerLevel) mob.level(), mob, current);
+        double score = lost ? Double.MAX_VALUE : mob.distanceToSqr(current) * 0.7;
         if (mob.bout() == 0) {
             for (Player candidate : mob.level().players()) {
                 if (candidate == current || candidate.isCreative()) continue;
@@ -76,6 +79,7 @@ final class MeleeGoal extends Goal {
                 }
             }
         }
+        if (current != best) approach = null;
         mob.setTarget(best);
     }
 
@@ -84,9 +88,16 @@ final class MeleeGoal extends Goal {
         LivingEntity target = mob.getTarget();
         if (!validTarget(target)) return;
         ServerLevel level = (ServerLevel) mob.level();
-        mob.getLookControl().setLookAt(target, 45, 30);
+        boolean edge = mob.profile() == MeleeProfile.EDGE;
+        boolean visible = edge ? SIGHT.test(level, mob, target) : mob.hasLineOfSight(target);
+        if (!edge || visible) mob.getLookControl().setLookAt(target, 45, 30);
+        if (edge) {
+            if (approach == null) approach = new EdgeApproach();
+            if (visible) approach.observe(target, mob.tickCount);
+        }
 
-        if (mob.hasLineOfSight(target) && mob.isWithinMeleeAttackRange(target)) {
+        if (visible && mob.isWithinMeleeAttackRange(target)) {
+            if (edge) approach.contact();
             mob.inventory().equip(Items.IRON_SWORD);
             mob.getNavigation().stop();
             mob.setSprinting(false);
@@ -98,6 +109,10 @@ final class MeleeGoal extends Goal {
             return;
         }
 
+        if (edge) {
+            approach.tick(level, mob);
+            return;
+        }
         mob.setSprinting(true);
         if (mob.profile().usesCover() && mob.distanceTo(target) > 10) {
             if (mob.tickCount >= nextCover) {
@@ -149,5 +164,6 @@ final class MeleeGoal extends Goal {
         mob.setSprinting(false);
         mob.setTarget(null);
         cover = null;
+        approach = null;
     }
 }

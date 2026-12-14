@@ -1,0 +1,161 @@
+package dev.alex.mobai.ranger;
+
+import dev.alex.mobai.ai.CoverEdge;
+import dev.alex.mobai.ai.CoverMemory;
+import dev.alex.mobai.ai.EdgeTuning;
+import dev.alex.mobai.ai.SpatialIndex;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
+
+/** Owns a short cover cycle. A missed window hands control back to the tempo planner. */
+final class EdgePlan {
+    private enum Phase { APPROACH, HIDE, PEEK, RETURN, CROSS }
+
+    private CoverEdge edge;
+    private EdgeTuning tuning = EdgeTuning.DEFAULT;
+    private Phase phase;
+    private int deadline;
+    private int retry;
+    private int shots;
+    private BlockPos avoid;
+    private int avoidUntil;
+
+    boolean canDraw() {
+        return edge == null || phase == Phase.HIDE || phase == Phase.PEEK;
+    }
+
+    boolean peeking() {
+        return edge != null && phase == Phase.PEEK;
+    }
+
+    boolean tick(ServerLevel level, Ranger mob, SightHistory sight, RangerPlan movement) {
+        int now = mob.tickCount;
+        tuning = mob.profile().edgeTuning();
+        Vec3 eye = sight.lastSeen;
+        double gap = mob.getEyePosition().distanceTo(eye);
+        if (gap < 8 || gap > 56 || sight.unseen > 60
+                || sight.unseen == 0 && !(mob.getTarget() instanceof Player) && !mob.getTarget().isHolding(Items.BOW)) {
+            return abandon(mob);
+        }
+        if (edge == null) {
+            if (now < retry || sight.unseen > 6 || !mob.onGround()
+                    || mob.isUsingItem() && mob.getTicksUsingItem() >= 12) return false;
+            retry = now + 16;
+            edge = CoverEdge.find(level, mob, mob.terrain, eye, now < avoidUntil ? avoid : null, null, false, tuning);
+            if (edge == null) return false;
+            movement.reset();
+            phase = Phase.APPROACH;
+            deadline = now + 55;
+            shots = 0;
+            if (!near(level, mob) && (!SpatialIndex.of(level).requestWalk()
+                    || !movement.divert(mob, BlockPos.containing(edge.hide()), eye))) return abandon(mob);
+        }
+        if (now >= deadline || !CoverMemory.solid(level, edge.post())) return abandon(mob);
+        if (phase == Phase.APPROACH && !near(level, mob)) {
+            if (mob.getNavigation().isDone() && mob.onGround()) return abandon(mob);
+            mob.setSprinting(true);
+            return true;
+        }
+        mob.setSprinting(false);
+        if (phase == Phase.PEEK) {
+            // Don't wait exposed at a stale angle if the target has moved.
+            if (mob.position().distanceToSqr(edge.peek()) < 0.08 * 0.08) deadline = Math.min(deadline, now + 3);
+            mob.edgeStep(edge.peek());
+            return true;
+        }
+        if (!edge.protectedAt(level, mob, eye, edge.hide())) {
+            CoverEdge aligned = CoverEdge.around(level, mob, eye, edge.post(), null, tuning);
+            if (aligned == null || phase == Phase.CROSS
+                    || !CoverEdge.clearWalk(level, mob, mob.position(), aligned.hide())) return abandon(mob);
+            edge = aligned;
+        }
+        if (phase == Phase.APPROACH) {
+            phase = Phase.RETURN;
+            deadline = now + 16;
+        }
+        if (phase == Phase.CROSS && (RangerPlan.incomingArrow(level, mob) != null
+                || !CoverEdge.clearWalk(level, mob, mob.position(), edge.hide()))) return abandon(mob);
+        if (!mob.onGround() || mob.position().distanceToSqr(edge.hide()) > 0.065 * 0.065
+                || !edge.protectedAt(level, mob, eye, mob.position())) {
+            if (phase == Phase.HIDE) return abandon(mob);
+            towardCover(mob);
+            return true;
+        }
+        if (phase != Phase.HIDE) {
+            if (phase == Phase.CROSS) mob.coverChanges++;
+            if (shots >= tuning.shotsBeforeTurn()) {
+                if (tuning.movePost() && rotate(level, mob, eye, false)) return true;
+                // No safe crossing: vary the side instead of repeating the same peek.
+                CoverEdge other = tuning.swapSide()
+                        ? CoverEdge.around(level, mob, eye, edge.post(), edge.peek(), tuning) : null;
+                shots = 0;
+                if (other != null && CoverEdge.clearWalk(level, mob, mob.position(), other.hide())) {
+                    edge = other;
+                    mob.sideSwaps++;
+                    deadline = now + 12;
+                    towardCover(mob);
+                    return true;
+                }
+            }
+            phase = Phase.HIDE;
+            deadline = now + 36;
+        }
+        if (mob.isUsingItem() && mob.getTicksUsingItem() >= 20) {
+            if (!CoverEdge.clearWalk(level, mob, mob.position(), edge.peek())) return abandon(mob);
+            phase = Phase.PEEK;
+            deadline = now + 36;
+            mob.edgeStep(edge.peek());
+        } else {
+            mob.edgeStep(edge.hide());
+        }
+        return true;
+    }
+
+    void released(ServerLevel level, Ranger mob, SightHistory sight) {
+        mob.peekShots++;
+        phase = Phase.RETURN;
+        deadline = mob.tickCount + 16;
+        if (++shots >= tuning.shotsBeforeTurn() && tuning.movePost()
+                && !mob.getTarget().isUsingItem() && RangerPlan.incomingArrow(level, mob) == null
+                && rotate(level, mob, sight.lastSeen, true)) return;
+        // Override this tick's outward input immediately; the bow slowdown is gone.
+        mob.edgeStep(edge.hide());
+    }
+
+    private boolean rotate(ServerLevel level, Ranger mob, Vec3 eye, boolean window) {
+        mob.rotateTries++;
+        CoverEdge next = CoverEdge.find(level, mob, mob.terrain, eye, edge.post(), edge, window, tuning);
+        if (next == null) return false;
+        edge = next;
+        phase = Phase.CROSS;
+        deadline = mob.tickCount + 40;
+        shots = 0;
+        towardCover(mob);
+        return true;
+    }
+
+    private void towardCover(Ranger mob) {
+        Vec3 point = edge.hide();
+        mob.setSprinting(phase == Phase.CROSS && mob.position().distanceToSqr(point) > 1);
+        mob.edgeStep(point);
+    }
+
+    private boolean near(ServerLevel level, Ranger mob) {
+        return mob.onGround() && mob.position().distanceToSqr(edge.hide()) <= 1.6 * 1.6
+                && CoverEdge.clearWalk(level, mob, mob.position(), edge.hide());
+    }
+
+    private boolean abandon(Ranger mob) {
+        if (edge != null) {
+            avoid = edge.post();
+            avoidUntil = mob.tickCount + 65;
+            retry = mob.tickCount + 15;
+            mob.getNavigation().stop();
+            edge = null;
+        }
+        return false;
+    }
+}

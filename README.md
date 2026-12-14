@@ -12,7 +12,8 @@ There is no natural spawning. Creative and Spectator players are ignored.
 * **Sight:** a fully visible player can be spotted up to 112 blocks away. Vanilla
   visibility modifiers apply. A lost target is hunted around its last known
   position; outside duels the default search lasts up to 15 seconds.
-  `planner_global` allows 45 seconds for a wider search.
+  `planner_global` allows 45 seconds for a wider search. `edge_peek` and
+  `edge_rotate` remember their opponent for two minutes after losing sight.
 * **Choosing fights:** the ranger treats its initial position as home. It limits
   local destinations to a 48-block radius and can abandon an outward chase
   earlier. After breaking off it remembers the area or direction for 20 seconds.
@@ -23,7 +24,8 @@ There is no natural spawning. Creative and Spectator players are ignored.
   player walking speed, sprint acceleration and bow slowdown. It must stop
   sprinting to draw, so a player can close the gap during a sustained chase.
 * **Cover:** the ranger can break sight, draw behind nearby blocks and
-  reappear. `SightHistory` remembers the last visible position and
+  reappear. The [edge profiles](#cover-geometry-and-memory) specialize in
+  short peeks around trees. `SightHistory` remembers the last visible position and
   movement. `Engagement` decides whether to flank, seek shelter or return home.
   Partial exposure and lost sight now trigger a reposition/search that **keeps
   the target**, instead of dropping it and waiting. In duels it keeps hunting;
@@ -59,19 +61,30 @@ It carries an iron sword, sprints, and sprint-jumps on clear level stretches.
 It uses the same bout-aware targeting as the ranger, so it fights players in
 normal play and same-bout opponents during tournament bouts.
 
-Two profiles are available through NBT:
+Three profiles are available through NBT:
 
 ```mcfunction
 /summon alexai:melee ~ ~ ~ {MeleeProfile:"rush"}
 /summon alexai:melee ~ ~ ~ {MeleeProfile:"cover"}
+/summon alexai:melee ~ ~ ~ {MeleeProfile:"edge"}
 ```
 
 `rush` runs straight in. `cover` first seeks a nearby spot the opponent cannot
-see, then closes. The ranger's profiles are selectable the same way with
+see, then closes. `edge` advances via successive trunks and wall ends, using
+the same whole-body cover checks and strafe controls as `edge_rotate`. If it
+sees you drawing, it can show one side of the tree, tuck back in and leave
+on the other side. Trees only buy time against projectiles, so a sword
+opponent gets a direct approach instead. It remembers your last sighting
+for up to two minutes and switches to a direct approach at close range.
+
+The ranger's profiles are selectable the same way with
 `RangerProfile` (`legacy`, `legacy_aim`, `guard`, `guard_mutual`, `guard_shelter`,
 `kiter`, `kiter_search`, `kiter_shelter`, `evasive`, `kiter_evade`, `kiter_press`,
 `kiter_jink`, `kiter_weave`, `kiter_duel`, `kiter_finish`, `orbit`, `utility`,
-`planner`, `planner_tempo`, `planner_global`, `hybrid`). The promoted default is `planner_tempo`;
+`planner`, `planner_tempo`, `planner_global`, `hybrid`, `edge_peek`, `edge_rotate`,
+`edge_rotate_quick`, `edge_rotate_patient`, `edge_rotate_bold`,
+`edge_rotate_careful`, `edge_rotate_deep`, `edge_rotate_shallow`,
+`edge_rotate_steady`). The promoted default is `planner_tempo`;
 `/summon alexai:ranger ~ ~ ~` uses it.
 
 ### Combat inventory
@@ -105,6 +118,21 @@ A dedicated server for fighting the AI yourself:
 
 ```sh
 ./gradlew runPlay
+```
+
+For a focused tree-cover comparison, start the play server with:
+
+```sh
+./gradlew runPlay -Pprofiles=edge_peek,edge_rotate -PplayMap=canopy -PotherRounds=5
+```
+
+`-PplayMap` takes one exact arena name, such as `canopy`, `canopy-2` or
+`ruins`. Omit it for the full rotation. For individual fights use
+`/alexai fight edge_peek`, `/alexai fight edge_rotate` or `/alexai fight melee:edge`.
+For five rounds against the sliding duelist on a wooded map:
+
+```sh
+./gradlew runPlay -Pprofiles=melee:edge -PplayMap=canopy -PotherRounds=5
 ```
 
 The joiner is opped, is not made a spectator, and is automatically placed in
@@ -174,12 +202,52 @@ Ranger and melee tactics can be compared headlessly:
   opponent's last known neighborhood. It remembers recently visited and failed
   regions, revisits its choice after 48 ticks or a change of situation, and
   leaves short-range decisions to the tempo planner.
+* `edge_peek` uses the tempo planner between cover opportunities. It draws
+  behind a trunk or wall, strafes out at vanilla item-use speed, and reverses
+  on the tick a fully charged shot clears the edge. It can reuse a good position.
+* `edge_rotate` also looks for a new position after two peeks. It can move
+  behind a continuous wall or sprint across a short, clear gap when it sees
+  an undrawn opponent and estimates enough time before the next full shot.
+  If neither works, it tries the other side of the same cover.
+* `edge_rotate_quick`, `_patient`, `_bold`, `_careful`, `_deep`, `_shallow`
+  and `_steady` are single-setting experiments around `edge_rotate`.
+  * `quick` turns after one shot; `patient` after three.
+  * `bold` allows a longer open crossing (+10 ticks of estimated window);
+    `careful` requires a shorter one (-8).
+  * `deep` steps 0.24 blocks past the sight line instead of 0.08;
+    `shallow` steps only until the eye clears.
+  * `steady` moves to a new post but never switches sides at the same one.
+  These are tournament variants, not additional defaults.
 * `hybrid` switches from utility to lookahead after interruptions, repeated
   unsuccessful attempts or a conflict near the end of a draw.
-* melee `rush` sprint-jumps straight in; melee `cover` approaches via unseen spots.
+* melee `rush` sprint-jumps straight in; melee `cover` approaches via unseen spots;
+  melee `edge` chains covered approaches and slides past corners.
 * `legacy_punch` and `legacy_aim_punch` are **reference-only** Punch II builds and
   are never promoted; Punch is treated as cheating for the real AI.
 
+### Cover geometry and memory
+
+The edge profiles remember up to 64 observed solid columns in `CoverPosts`
+on the entity. They recheck the blocks before use and compute the hiding
+and firing positions from the last observed eye position. Only the approach
+uses ordinary pathfinding; the final steps use continuous steering and braking.
+
+A hiding position must put the ranger's entire padded collision box in the
+shadow of **one solid column**. Its shadow is convex, so checking that it
+contains all eight corners also covers the edges, legs and interior. Eight
+independent rays hitting unrelated blocks would not establish that. The
+profiles prefer extra horizontal clearance for Minecraft's projectile hit
+margin. This tests direct visibility from the last sighting, not immunity
+to arcing shots or an opponent moving while unseen. A release still needs
+current sight and a clear simulated arrow path.
+
+The `edge_peek` and `edge_rotate` GameTests use a survival fake player
+and oak and birch trunks. They check a thin exposed strip, hidden draws,
+sub-block peeks, hits, returns, changing sides, crossing and terrain changes.
+
+### Running comparisons
+
+The headless server uses port 25566 so it can start while `runPlay` uses 25565.
 Run a ranger-vs-ranger round-robin (different variants, never self-play):
 
 ```sh
@@ -209,8 +277,61 @@ faster rate.
 equal time on both sides of all 16 arenas. Override `-Pprofiles=...`
 and `-Pmelee=...` as needed. The summary reports wins, games and win percentage
 per profile plus a head-to-head table, so ranger-vs-ranger and ranger-vs-melee
-results stay separable. The ranger pairings use distinct variants (`i < j`),
-so a profile is never paired against itself.
+results stay separable. Melee mode also pairs the melee profiles against each
+other, so `rush`, `cover` and `edge` can be compared directly. The ranger
+pairings use distinct variants (`i < j`), so a profile is never paired against
+itself.
+
+### Parallel servers
+
+A run can be split across independent server processes. Each shard has its own
+world directory, port (`25566 + shard`), result folder and Gradle run
+configuration, so prepared argument files never collide. Rematch blocks are
+sharded contiguously: each server sees both spawn sides, and with at least
+`32 × shards` rounds each shard also visits all 16 arenas per pairing.
+
+```sh
+ROUNDS=1024 MODE=ranger \
+PROFILES=edge_peek,edge_rotate,edge_rotate_steady,edge_rotate_flip \
+./tournament/parallel.sh
+
+python3 tournament/compare.py \
+  tournament/results/pilot-YYYYMMDD-HHMMSS-shards8/aggregated --by opponent
+```
+
+The script builds once, launches `runTournamentShard0` … `runTournamentShard7`,
+waits for all of them and merges the shards into
+`tournament/results/pilot-<stamp>-shards8/aggregated`. The merger writes a
+sorted `bouts.jsonl`, links every trace file, and checks for duplicate or
+missing rounds and unequal pair counts. It writes `summary.md` plus
+`shards.json`; `compare.py` and the analysis scripts accept the aggregated
+directory. Per-shard logs and results remain in `shard-N/`. The server heap
+defaults to 2 GB per shard; override with `-Pheap=3G`.
+
+The launcher always uses eight shards; `ROUNDS` should be divisible by 16.
+Single-server `runTournament` still works, and its manual
+`-Pshard`/`-Pshards` split remains available.
+
+For richer statistics than `compare.py`, the repository includes:
+
+```sh
+uv venv /tmp/alexai-analysis
+uv pip install --python /tmp/alexai-analysis/bin/python numpy pandas statsmodels
+
+# Any round-robin or echo of several variants:
+/tmp/alexai-analysis/bin/python tournament/analyze_roundrobin.py \
+  tournament/results/pilot-.../aggregated --reference edge_rotate
+
+# The 2x2x2 edge tuning cells (movePost, swapSide, deepPeek):
+/tmp/alexai-analysis/bin/python tournament/analyze_factorial.py \
+  tournament/results/pilot-.../aggregated --write
+```
+
+`analyze_roundrobin.py` fits Bradley-Terry strengths (cluster-robust by
+pairing), decisive win rates, paired score effects, per-arena-group effects,
+peek rates and timeout rates. `analyze_factorial.py` reports the factorial
+main effects and interactions, Elo, paired effects and the same mechanism
+checks, and can write `analysis-factorial.md` beside the run.
 
 For a tactical A/B run with matched opponents:
 
@@ -238,6 +359,11 @@ python3 tournament/compare.py tournament/results/pilot-YYYYMMDD-HHMMSS --arena r
 python3 tournament/compare.py tournament/results/pilot-YYYYMMDD-HHMMSS --by opening
 ```
 
+`peeks` counts shots released during a peek. `changes` counts completed
+rotations to another position, excluding side switches at the same post.
+These counters also appear in the play server's `rounds.jsonl`. For a melee
+duelist, `edges` counts completed slides out of cover (`edgesLeft` and
+`edgesRight` in the headless `bouts.jsonl`).
 Score gives a draw half a point. `meleeHits` is the total number of successful
 ranger melee hits. `stalled%` counts fights with four consecutive
 unanswered shots; `recovered%` and `replyTicks` measure whether and how soon
@@ -246,6 +372,53 @@ Cancellations and streaks are estimates
 from two-tick samples. `planUs/tick` is wall time in the movement/decision
 step divided by bout ticks, including local path requests and excluding the
 rest of the server tick.
+
+### Edge comparison (2026-12-14)
+
+`pilot-20261214-040212` ran 2,560 bouts, 256 per pairing across 16 arenas.
+Each pairing played eight times from each side of each map. Results are W–L–D.
+
+| Profile | vs `planner_tempo` | vs `planner_global` | vs `kiter_finish` |
+|---|---:|---:|---:|
+| `edge_peek` | 178–73–5 | 186–66–4 | 132–15–109 |
+| `edge_rotate` | 178–72–6 | 190–60–6 | 139–18–99 |
+
+Both edge profiles fired from cover in all 96 of their respective canopy
+bouts against those three controls. Against each other, `edge_rotate` went
+123–119–14. It completed just eight post changes in 1,024 appearances.
+The positions were effective against both planners, but the high draw count
+against `kiter_finish` and rare crossings make player testing important.
+
+```sh
+./gradlew runTournament -Pmode=ranger -Prounds=256 \
+  -Pprofiles=edge_peek,edge_rotate,planner_tempo,planner_global,kiter_finish
+python3 tournament/compare.py tournament/results/pilot-YYYYMMDD-HHMMSS --by opponent
+```
+
+### Melee edge comparison (2026-12-14)
+
+`pilot-20261214-043348` ran 5,376 bouts, 256 per pairing: every melee profile
+against six rangers, plus melee mirror pairings. Every bout ended in a death
+and every spawn reached contact.
+
+| Melee vs six rangers | Wins | Win% | Damage dealt | Mean length |
+|---|---:|---:|---:|---:|
+| `edge` | 268/1,536 | 17.4% | 11.2 | 219 t |
+| `cover` | 165/1,536 | 10.7% | 7.2 | 167 t |
+| `rush` | 16/1,536 | 1.0% | 3.7 | 137 t |
+
+Melee mirrors: `cover` beat `rush` 142–114 and `edge` 147–109;
+`edge` beat `rush` 131–125. The sliding approach is a clear gain against
+bows, near even against a rusher, and slightly behind `cover` in a pure
+melee duel. Against a visible sword it therefore closes directly instead of
+walking round trees. It completed 805 slides in 1,536 ranger bouts, none on
+`hills`, `pillars`, `pit` or `plains`, and about 1.4 per bout on `canopy-2`
+and the mazes.
+
+```sh
+./gradlew runTournament -Pmode=melee -Pmelee=rush,cover,edge \
+  -Pprofiles=planner_tempo,planner_global,edge_peek,edge_rotate,kiter_finish,utility -Prounds=256
+```
 
 ### Tactical benchmark (2026-12-14)
 
@@ -283,33 +456,54 @@ rounds. Raw telemetry is ignored under `tournament/results/` (runs `021922`,
 The tournament starts a dedicated server in a throwaway minimal superflat world (one
 bedrock layer under a void biome) and builds sixteen larger arenas at `0,0`,
 floating at `y=30` (`canopy`, `pillars`, `pit`, `ruins`, `procedural`,
-`plains`, `hills`, `maze`, duplicated with new seeds). Only the arena chunks
+`plains`, `hills`, `maze`, `town`, several duplicated with new seeds). Only the arena chunks
 exist; no overworld terrain, weather or daylight cycle is simulated. Arenas
 are 66×66, 50% larger per side than the first set. There is no fully flat
-control map. `plains`, `ruins` and `procedural` use seed-varied one-block
-relief; `hills` combines seeded value noise (multi-block hills and valleys,
-+4/-2) with a randomized cliff side, position and ramp, and eases both spawns
-into flat ground instead of leaving one in a pit and the other on a plateau.
+control map. `plains`, `pillars`, `ruins`, `procedural` and `town` use seed-varied
+one-block relief; `hills` combines seeded value noise (multi-block hills and
+valleys, +4/-2) with a randomized cliff side, position and ramp. `canopy` now
+uses a third, walkable rolling relief (±3, maximum one-block steps) under its
+dense trees, which are rooted on the actual slope. Both spawns ease into flat
+ground instead of leaving one in a pit and the other on a plateau.
 `pillars` uses 2–4 block wide, 6–12 block high stone pillars with jagged,
 broken tops; about half have an external staircase so they can be climbed.
-Overlapping pillars merge into larger masses by design. `maze` is an irregular
+Overlapping pillars merge into larger masses by design. Two sites also get
+terraced decks on support pillars: up to three levels, each two blocks smaller
+on a side than the one below, with two-to-four block ceiling spaces, gaps in
+the parapets, external ground stairs and short rim stairs between decks.
+The default sequence trades the second procedural copy for `town`: two rows of simple houses
+around the central street. Footprints vary from small cottages to roughly
+30×29-block halls (usually rectangular), with 1–3 storeys, internal corner
+stairs to every floor and the roof, open doorways and plain window holes
+rather than glass. Same-height neighbouring roofs are linked by two-wide
+bridges, including across the street, so roofs are reachable from other
+houses. Large houses have a partition and a wide internal doorway. `maze` is an irregular
 grid of stone-brick walls, 7-wide walkways and door gaps, with four raised
 platforms at height 2–3, stepped access on the south side and low parapets on
 top; wall tops are reached by 1-block stair columns. `canopy` is a dense mixed
 forest of spruce, oak and large fancy oak, 50+ trees per arena; it appears twice.
-Trees are rooted on the actual slope. Spawn lanes and pockets are flat, and all
-arenas have a solid foundation. The canopy, pillars, ruins, procedural and
+All arenas have a solid foundation. The canopy, pillars, ruins, procedural and
 plains layouts each contain two open ponds, at least 10×10 blocks and exactly
-two water blocks deep, with sand banks and dry spawn lanes. `-Parenas=16`
+two water blocks deep, with sand banks and dry spawn pockets. `-Parenas=16`
 controls the total and the default concurrency is the arena count.
 
-`ruins` has a wall across the starting sightline; `ruins-2` has an open start.
-In automated bouts a low-priority survey goal moves both mob types toward
-waypoints around the arena center until normal perception finds an opponent.
-`planner_global` first chooses an observation point with views of several
-approaches. Surveying uses the shared home position and terrain, never the
-other spawn or an unseen entity. The `blind_start` and `sweep` GameTests
-cover first contact behind a wall and a player hidden for 18 seconds.
+There is no cleared row between the spawns. Instead each spawn is a 9×9 stone
+platform ten blocks above the arena floor, with a one-block parapet. A 5×5
+spiral stair descends inside the platform (solid 3×3 core, one-wide steps and
+an opening in the deck), and a two-wide straight staircase leaves the
+centre-facing side down to the floor. Both routes are one-block steps that
+mobs and players can walk. The platforms are built after the terrain, so they
+cut cleanly through trees, walls and terraces. Starting sight is no longer
+guaranteed by carving a passage; the duelists begin on high ground and can
+survey or descend when a tree or roof blocks the line.
+
+In automated bouts a low-priority survey goal remains as a fallback if a bout
+starts without a target, moving both mob types toward waypoints around the
+arena center until normal perception finds an opponent. `planner_global` first
+chooses an observation point with views of several approaches. Surveying uses
+the shared home position and terrain, never the other spawn or an unseen
+entity. The `blind_start` and `sweep` GameTests cover first contact behind a
+wall and a player hidden for 18 seconds.
 
 In the 3,584-bout global positioning comparison (`pilot-20261214-023815`),
 all 224 obstructed starts reached contact and dealt damage. Against the

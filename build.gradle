@@ -42,6 +42,37 @@ eclipse {
     classpath.downloadSources = true
 }
 
+// Each parallel shard gets its own world directory, port and result folder.
+def tournamentShard = (project.findProperty('shard') ?: '0').toString().toInteger()
+def tournamentShards = Math.max(1, (project.findProperty('shards') ?: '1').toString().toInteger())
+def tournamentPrefix = project.findProperty('gamePrefix')?.toString()
+def tournamentDirName = tournamentPrefix
+        ? "${tournamentPrefix}-${tournamentShard}"
+        : (tournamentShard == 0 ? 'run-tournament' : "run-tournament-${tournamentShard}")
+
+// Every shard is a distinct run config so Gradle writes distinct prepared-arg
+// files; concurrent servers must not share build/moddev/serverRunVmArgs.txt.
+def configureTournamentRun = { run, int shardIndex, int shardCount, String dirName ->
+    run.server()
+    run.gameDirectory = project.file(dirName)
+    run.programArgument '--nogui'
+    run.systemProperty 'alexai.tournament', 'pilot'
+    run.systemProperty 'alexai.tournament.shard', shardIndex.toString()
+    run.systemProperty 'alexai.tournament.shards', shardCount.toString()
+    run.systemProperty 'alexai.tournament.run', (project.findProperty('runDir') ?: '').toString()
+    run.systemProperty 'alexai.tournament.rounds', (project.findProperty('rounds') ?: '20').toString()
+    run.systemProperty 'alexai.tournament.ticks', (project.findProperty('ticks') ?: '800').toString()
+    run.systemProperty 'alexai.tournament.concurrent', (project.findProperty('concurrent') ?: '16').toString()
+    run.systemProperty 'alexai.tournament.arenas', (project.findProperty('arenas') ?: '16').toString()
+    run.systemProperty 'alexai.tournament.profiles', (project.findProperty('profiles') ?: 'kiter_finish,kiter_duel,utility,planner,planner_tempo,planner_global,hybrid,edge_peek,edge_rotate').toString()
+    run.systemProperty 'alexai.tournament.mode', (project.findProperty('mode') ?: 'ranger').toString()
+    run.systemProperty 'alexai.tournament.melee', (project.findProperty('melee') ?: 'rush,cover,edge').toString()
+    run.systemProperty 'alexai.tournament.rangerMelee', (project.findProperty('rangerMelee') ?: 'true').toString()
+    run.systemProperty 'alexai.tournament.sprint', (project.findProperty('sprint') ?: 'true').toString()
+    run.systemProperty 'alexai.tournament.tickrate', (project.findProperty('tickrate') ?: '0').toString()
+    run.jvmArgument "-Xmx${project.findProperty('heap') ?: '2G'}"
+}
+
 neoForge {
     // Specify the version of NeoForge to use.
     version = project.neo_version
@@ -76,20 +107,15 @@ neoForge {
         // A dedicated superflat world keeps generation and lighting out of the
         // measurement; the arenas float above a one-block bedrock floor.
         tournament {
-            server()
-            gameDirectory = project.file('run-tournament')
-            programArgument '--nogui'
-            systemProperty 'alexai.tournament', 'pilot'
-            systemProperty 'alexai.tournament.rounds', (project.findProperty('rounds') ?: '20').toString()
-            systemProperty 'alexai.tournament.ticks', (project.findProperty('ticks') ?: '800').toString()
-            systemProperty 'alexai.tournament.concurrent', (project.findProperty('concurrent') ?: '16').toString()
-            systemProperty 'alexai.tournament.arenas', (project.findProperty('arenas') ?: '16').toString()
-            systemProperty 'alexai.tournament.profiles', (project.findProperty('profiles') ?: 'kiter_finish,kiter_duel,utility,planner,planner_tempo,planner_global,hybrid').toString()
-            systemProperty 'alexai.tournament.mode', (project.findProperty('mode') ?: 'ranger').toString()
-            systemProperty 'alexai.tournament.melee', (project.findProperty('melee') ?: 'rush,cover').toString()
-            systemProperty 'alexai.tournament.rangerMelee', (project.findProperty('rangerMelee') ?: 'true').toString()
-            systemProperty 'alexai.tournament.sprint', (project.findProperty('sprint') ?: 'true').toString()
-            systemProperty 'alexai.tournament.tickrate', (project.findProperty('tickrate') ?: '0').toString()
+            configureTournamentRun(delegate, tournamentShard, tournamentShards, tournamentDirName)
+        }
+
+        // Fixed parallel shards: runTournamentShard0 .. runTournamentShard7.
+        def tournamentRuns = delegate
+        (0..<8).each { i ->
+            tournamentRuns.create("tournamentShard${i}") { run ->
+                configureTournamentRun(run, i, 8, "run-tournament-shard-${i}")
+            }
         }
 
         // Playable server: the player joins normally and summons an opponent.
@@ -103,6 +129,8 @@ neoForge {
             systemProperty 'alexai.play.otherRounds', (project.findProperty('otherRounds') ?: '2').toString()
             systemProperty 'alexai.play.ticks', (project.findProperty('playTicks') ?: '2400').toString()
             systemProperty 'alexai.play.arenas', (project.findProperty('arenas') ?: '16').toString()
+            systemProperty 'alexai.play.map', (project.findProperty('playMap') ?: '').toString()
+            if (project.hasProperty('profiles')) systemProperty 'alexai.play.profiles', project.property('profiles').toString()
         }
 
         data {
@@ -143,12 +171,16 @@ neoForge {
 
 // The tournament gets a throwaway superflat server. Regenerating is cheap and
 // guarantees the world generator matches the arena requirements.
-def tournamentDir = file('run-tournament')
-tasks.matching { it.name == 'runTournament' }.configureEach {
+def tournamentTasks = [( 'runTournament'): [tournamentShard, tournamentDirName]]
+(0..<8).each { i -> tournamentTasks["runTournamentShard${i}"] = [i, "run-tournament-shard-${i}"] }
+tasks.matching { tournamentTasks.containsKey(it.name) }.configureEach {
+    def taskShard = tournamentTasks[it.name][0]
+    def taskDir = file(tournamentTasks[it.name][1])
     doFirst {
-        tournamentDir.mkdirs()
-        new File(tournamentDir, 'eula.txt').text = 'eula=true\n'
-        new File(tournamentDir, 'server.properties').text = '''# Generated for the headless AI tournament.
+        taskDir.mkdirs()
+        new File(taskDir, 'eula.txt').text = 'eula=true\n'
+        new File(taskDir, 'server.properties').text = """# Generated for the headless AI tournament.
+server-port=${25566 + taskShard}
 level-name=world
 level-type=minecraft:flat
 generator-settings={"layers":[{"block":"minecraft:bedrock","height":1}],"biome":"minecraft:the_void"}
@@ -162,9 +194,9 @@ view-distance=6
 simulation-distance=6
 max-players=20
 motd=AlexAI Tournament
-'''
+"""
         // A different level type cannot be applied to an existing world.
-        new File(tournamentDir, 'world').deleteDir()
+        new File(taskDir, 'world').deleteDir()
     }
 }
 

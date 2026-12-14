@@ -45,7 +45,10 @@ final class PlaySetup {
     PlaySetup(MinecraftServer server, ServerLevel level) {
         this.server = server;
         this.level = level;
-        this.arenas = ArenaBuilder.build(level, Integer.getInteger("alexai.play.arenas", 16));
+        var maps = ArenaBuilder.build(level, Integer.getInteger("alexai.play.arenas", 16));
+        String map = System.getProperty("alexai.play.map", "").trim();
+        this.arenas = maps.stream().filter(a -> map.isEmpty() || a.name().equalsIgnoreCase(map)).toList();
+        if (arenas.isEmpty()) throw new IllegalArgumentException("Unknown play map: " + map);
         // Duels are repeatable; a death should not cost the player their kit.
         level.getGameRules().set(GameRules.KEEP_INVENTORY, true, server);
         level.getGameRules().set(GameRules.RANDOM_TICK_SPEED, 3, server);
@@ -237,8 +240,9 @@ final class PlaySetup {
     /** Ranger ids are used as-is; melee opponents use the {@code melee[:profile]} form. */
     private static String normalize(String spec) {
         String id = spec.trim().toLowerCase(java.util.Locale.ROOT);
-        if (id.equals("melee") || id.equals("melee:rush") || id.equals("melee:cover")) {
-            return id.equals("melee") ? "melee:rush" : id;
+        if (id.equals("melee")) return "melee:" + MeleeProfile.DEFAULT.id();
+        for (MeleeProfile profile : MeleeProfile.values()) {
+            if (id.equals("melee:" + profile.id())) return id;
         }
         for (RangerProfile profile : RangerProfile.values()) {
             if (profile.id().equals(id)) return id;
@@ -252,7 +256,7 @@ final class PlaySetup {
             if (!profile.referenceOnly()) ids.add(profile.id());
         }
         ids.add("melee");
-        ids.add("melee:cover");
+        for (MeleeProfile profile : MeleeProfile.values()) ids.add("melee:" + profile.id());
         return ids;
     }
 

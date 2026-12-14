@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:edge_rotate",
+  "environment": "alexai:edge_rotate",
+  "structure": "alexai:field",
+  "max_ticks": 260
+}

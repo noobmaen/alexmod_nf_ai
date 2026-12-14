@@ -11,10 +11,10 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
-/** Builds a 3x3 grid of 50%-larger arenas with optional multi-block relief. */
+/** Builds the arena grid with optional relief, layered cover and a town. */
 final class ArenaBuilder {
     private static final String[] LAYOUT_NAMES =
-            {"canopy", "pillars", "pit", "ruins", "procedural", "plains", "hills", "maze"};
+            {"canopy", "pillars", "pit", "ruins", "procedural", "plains", "hills", "maze", "town"};
     private static final int CANOPY = 0;
     private static final int PILLARS = 1;
     private static final int PIT = 2;
@@ -23,9 +23,10 @@ final class ArenaBuilder {
     private static final int PLAINS = 5;
     private static final int HILLS = 6;
     private static final int MAZE = 7;
+    private static final int TOWN = 8;
     /** No fully flat control map: every arena has terrain, obstacles or trees. */
     private static final int[] SEQUENCE = {
-            MAZE, HILLS, PROCEDURAL, PLAINS, RUINS, MAZE, HILLS, PROCEDURAL,
+            MAZE, HILLS, PROCEDURAL, PLAINS, RUINS, MAZE, HILLS, TOWN,
             PLAINS, RUINS, CANOPY, CANOPY, PILLARS, PIT, MAZE, HILLS
     };
     private static final int SIZE = 66;
@@ -41,6 +42,9 @@ final class ArenaBuilder {
     private static final BlockState WALL = Blocks.STONE_BRICKS.defaultBlockState();
     private static final BlockState SAND = Blocks.SAND.defaultBlockState();
     private static final BlockState WATER = Blocks.WATER.defaultBlockState();
+    private static final BlockState COBBLE = Blocks.COBBLESTONE.defaultBlockState();
+    private static final BlockState PLANKS = Blocks.OAK_PLANKS.defaultBlockState();
+    private static final BlockState LOG = Blocks.OAK_LOG.defaultBlockState();
 
     private ArenaBuilder() {}
 
@@ -61,11 +65,12 @@ final class ArenaBuilder {
         return arenas;
     }
 
-    /** 0 flat, 1 gentle one-block relief, 2 multi-block hills and valleys. */
+    /** 0 flat, 1 one-block ripple, 2 hills/valleys with a cliff, 3 rolling woodland. */
     private static int relief(int layout) {
         return switch (layout) {
-            case RUINS, PROCEDURAL, PLAINS -> 1;
+            case CANOPY -> 3;
             case HILLS -> 2;
+            case PILLARS, RUINS, PROCEDURAL, PLAINS -> 1;
             default -> 0;
         };
     }
@@ -125,26 +130,29 @@ final class ArenaBuilder {
         }
         switch (layout) {
             case CANOPY -> trees(level, arena, random, relief, seedIndex, 150, 4);
-            case PILLARS -> pillars(level, arena, random, relief, 26, seedIndex);
+            case PILLARS -> {
+                pillars(level, arena, random, relief, 26, seedIndex);
+                layeredPlatforms(level, arena, random, relief, seedIndex);
+            }
             case PIT -> ravines(level, arena, random);
-            case RUINS -> ruins(level, arena, random, relief, true, seedIndex);
+            case RUINS -> ruins(level, arena, random, relief, seedIndex);
             case PROCEDURAL -> {
                 pillars(level, arena, random, relief, 14, seedIndex);
-                ruins(level, arena, random, relief, false, seedIndex);
+                ruins(level, arena, random, relief, seedIndex);
                 trees(level, arena, random, relief, seedIndex, 26, 5);
             }
             case PLAINS -> trees(level, arena, random, relief, seedIndex, 26, 5);
             case HILLS -> pillars(level, arena, random, relief, 8, seedIndex);
             case MAZE -> maze(level, arena, random);
+            case TOWN -> town(level, arena, random, relief, seedIndex);
             default -> { }
         }
+        // Guarantee opening sight between the spawns: a one-block-wide,
+        // two-block-tall passage at spawn foot height through anything grown
+        // or built on the centre line. Spawn pockets remain flat and clear.
+        spawnPlatforms(level, arena, relief, seedIndex);
     }
 
-    /**
-     * Carve up to two open ponds, each at least 10x10 with two water layers.
-     * A solid sand bank at water level keeps the pool from leaking into lower
-     * terrain, and the spawn lane/pockets are excluded by {@link #padClear}.
-     */
     private static void ponds(ServerLevel level, Arena arena, RandomSource random) {
         BlockPos min = arena.min();
         int base = min.getY();
@@ -195,14 +203,14 @@ final class ArenaBuilder {
         int walls = 0;
         for (int x = min.getX() + 7; x < maxX - 3; x += 9) {
             for (int z = min.getZ() + 3; z <= maxZ - 3; z++) {
-                if (nearSpawn(arena, x, z) || random.nextInt(10) < 2) continue;
+                if (spawnPocket(arena, x, z) || random.nextInt(10) < 2) continue;
                 for (int y = 0; y < 3; y++) level.setBlock(new BlockPos(x, base + y, z), WALL, 2);
                 walls++;
             }
         }
         for (int z = min.getZ() + 7; z < maxZ - 3; z += 9) {
             for (int x = min.getX() + 3; x <= maxX - 3; x++) {
-                if (nearSpawn(arena, x, z) || random.nextInt(10) < 2) continue;
+                if (spawnPocket(arena, x, z) || random.nextInt(10) < 2) continue;
                 for (int y = 0; y < 3; y++) level.setBlock(new BlockPos(x, base + y, z), WALL, 2);
                 walls++;
             }
@@ -210,14 +218,14 @@ final class ArenaBuilder {
         int stairs = 0;
         for (int x = min.getX() + 7; x < maxX - 3; x += 9) {
             for (int z : new int[]{min.getZ() + 12, min.getZ() + 34, min.getZ() + 54}) {
-                if (nearSpawn(arena, x, z) || nearSpawn(arena, x + 2, z + 2)) continue;
+                if (spawnPocket(arena, x, z) || spawnPocket(arena, x + 2, z + 2)) continue;
                 if (!level.getBlockState(new BlockPos(x, base, z)).is(Blocks.STONE_BRICKS)) continue;
                 stairs += stairToTop(level, x, z, base, false);
             }
         }
         for (int z = min.getZ() + 7; z < maxZ - 3; z += 9) {
             for (int x : new int[]{min.getX() + 12, min.getX() + 34, min.getX() + 54}) {
-                if (nearSpawn(arena, x, z) || nearSpawn(arena, x + 2, z + 2)) continue;
+                if (spawnPocket(arena, x, z) || spawnPocket(arena, x + 2, z + 2)) continue;
                 if (!level.getBlockState(new BlockPos(x, base, z)).is(Blocks.STONE_BRICKS)) continue;
                 stairs += stairToTop(level, x, z, base, true);
             }
@@ -296,36 +304,33 @@ final class ArenaBuilder {
      */
     private static int surfaceY(Arena arena, int x, int z, int relief, int seed) {
         int flat = arena.min().getY() - 1;
-        if (relief == 0 || nearSpawn(arena, x, z)) return flat;
+        if (relief == 0) return flat;
         double dx = x - (arena.min().getX() + arena.size() / 2.0);
         double dz = z - (arena.min().getZ() + arena.size() / 2.0);
-        // Seeded value noise: each arena gets a different hill field instead of
-        // one fixed sine pattern shared by every copy.
         double height = (noise(x, z, seed, 24.0) - 0.5) * 5.2
                 + (noise(x, z, seed + 101, 10.0) - 0.5) * 2.4;
         if (relief == 1) {
             return flat + Math.max(-1, Math.min(1, (int) Math.round(height * 0.65)));
         }
-        // A cliff with a ramp at one end, but its side, position and height vary
-        // per seed so the map is not systematically lopsided.
+        if (relief == 3) {
+            double roll = (noise(x, z, seed + 23, 30.0) - 0.5) * 6.8
+                    + (noise(x, z, seed + 61, 13.0) - 0.5) * 2.4;
+            return flat + Math.max(-3, Math.min(3, (int) Math.round(roll * 0.8)));
+        }
         boolean north = (seed & 1) == 0;
         double towardsRidge = north ? dz : -dz;
         double step = 2.6 + (seed % 3) * 0.7;
         double shelf = step / (1.0 + Math.exp((towardsRidge + 12) * 3.0));
         boolean eastRamp = (seed & 2) != 0;
         if (eastRamp ? dx > 8 : dx < -8) {
-            // Only one end is a walkable ramp; the rest keeps a sharp face.
             double ramp = eastRamp ? (dx - 8) / 24.0 : (-dx - 8) / 24.0;
             shelf *= Math.clamp(ramp, 0, 1);
         }
         height += shelf;
-        // Ease both spawns into flat ground so one side is not in a pit while
-        // the other sits on a plateau.
         height *= spawnBlend(arena, x, z);
         return flat + Math.max(-2, Math.min(4, (int) Math.round(height)));
     }
 
-    /** 0 at the spawn pockets, 1 beyond the blend radius. */
     private static double spawnBlend(Arena arena, int x, int z) {
         double blend = 1;
         for (Vec3 spawn : new Vec3[]{arena.spawnA(), arena.spawnB()}) {
@@ -361,6 +366,401 @@ final class ArenaBuilder {
         return (h & 0x7fffffff) / (double) 0x7fffffff;
     }
 
+    // ---------------------------------------------------------------- town
+    /** Two rows of houses around a central street, with roof bridges. */
+    private static void town(ServerLevel level, Arena arena, RandomSource random, int relief, int seed) {
+        int minX = arena.min().getX();
+        int minZ = arena.min().getZ();
+        int center = arena.center().getZ();
+        int ground = maxGround(level, arena, minX + 2, minZ + 2, 62, 62, relief, seed);
+        List<int[]> north = new ArrayList<>();
+        List<int[]> south = new ArrayList<>();
+        if (random.nextInt(6) != 0) north.add(lot(level, arena, random, minX + 2, minX + 16,
+                minZ + 2, minZ + 22, 3, 10, 15, 12, 20, ground, true, relief, seed));
+        int[] northCentral = lot(level, arena, random, minX + 18, minX + 47, minZ + 2, center - 3,
+                3, 26, 30, 20, 29, ground, true, relief, seed);
+        north.add(northCentral);
+        if (random.nextInt(6) != 0) north.add(lot(level, arena, random, minX + 50, minX + 63,
+                minZ + 2, minZ + 22, 2, 10, 15, 12, 20, ground, true, relief, seed));
+        if (random.nextInt(6) != 0) south.add(lot(level, arena, random, minX + 2, minX + 16,
+                center + 9, minZ + 61, 1, 10, 15, 12, 20, ground, false, relief, seed));
+        int[] southCentral = lot(level, arena, random, minX + 18, minX + 47, center + 3, minZ + 62,
+                3, 26, 30, 20, 29, ground, false, relief, seed);
+        south.add(southCentral);
+        if (random.nextInt(6) != 0) south.add(lot(level, arena, random, minX + 50, minX + 63,
+                center + 9, minZ + 61, 3, 10, 15, 12, 20, ground, false, relief, seed));
+        int bridges = 0;
+        for (List<int[]> row : List.of(north, south)) {
+            for (int i = 1; i < row.size(); i++) {
+                if (roofBridge(level, row.get(i - 1), row.get(i), true)) bridges++;
+            }
+        }
+        if (roofBridge(level, northCentral, southCentral, false)) bridges++;
+        StringBuilder sizes = new StringBuilder();
+        for (int[] h : north) sizes.append(sizes.length() == 0 ? "" : " ").append(h[2]).append('x').append(h[3]).append('/').append(h[4]);
+        for (int[] h : south) sizes.append(sizes.length() == 0 ? "" : " ").append(h[2]).append('x').append(h[3]).append('/').append(h[4]);
+        System.out.println("[alexai-tournament] " + arena.name() + " town houses="
+                + (north.size() + south.size()) + " roofs=" + sizes + " bridges=" + bridges);
+    }
+
+    private static int[] lot(ServerLevel level, Arena arena, RandomSource random,
+                             int x0, int x1, int z0, int z1, int storeys,
+                             int minW, int maxW, int minD, int maxD,
+                             int ground, boolean facesSouth, int relief, int seed) {
+        int lotW = x1 - x0 + 1;
+        int lotD = z1 - z0 + 1;
+        int w = Math.min(lotW, minW + random.nextInt(Math.max(1, maxW - minW + 1)));
+        int d = Math.min(lotD, minD + random.nextInt(Math.max(1, maxD - minD + 1)));
+        if (Math.abs(w - d) < 3) {
+            if (w + 3 <= Math.min(lotW, maxW)) w += 3;
+            else if (d + 3 <= Math.min(lotD, maxD)) d += 3;
+            else if (w - 3 >= minW) w -= 3;
+            else if (d - 3 >= minD) d -= 3;
+        }
+        int x = x0 + random.nextInt(Math.max(1, lotW - w + 1));
+        int z = z0 + random.nextInt(Math.max(1, lotD - d + 1));
+        if (!townCellFree(arena, x, z, w, d)) {
+            x = x0;
+            z = z0;
+        }
+        return house(level, arena, random, x, z, w, d, storeys, ground, facesSouth, relief, seed);
+    }
+
+    private static boolean townCellFree(Arena arena, int x, int z, int w, int d) {
+        int minX = arena.min().getX(), minZ = arena.min().getZ();
+        if (x < minX + 2 || z < minZ + 2 || x + w > minX + arena.size() - 2
+                || z + d > minZ + arena.size() - 2) return false;
+        if (z <= arena.center().getZ() + 2 && z + d - 1 >= arena.center().getZ() - 2) return false;
+        for (int px = x; px < x + w; px++) {
+            for (int pz = z; pz < z + d; pz++) {
+                if (spawnPocket(arena, px, pz)) return false;
+            }
+        }
+        return true;
+    }
+
+    private static int[] house(ServerLevel level, Arena arena, RandomSource random, int x, int z,
+                               int w, int d, int storeys, int ground, boolean facesSouth,
+                               int relief, int seed) {
+        int base = ground + 1;
+        int roof = base + 4 * storeys - 1;
+        for (int dx = 0; dx < w; dx++) {
+            for (int dz = 0; dz < d; dz++) {
+                for (int y = surfaceY(arena, x + dx, z + dz, relief, seed); y <= ground; y++) {
+                    level.setBlock(new BlockPos(x + dx, y, z + dz), COBBLE, 2);
+                }
+            }
+        }
+        int doorX = x + w / 2;
+        for (int story = 0; story < storeys; story++) {
+            int feet = base + 4 * story;
+            for (int dx = 0; dx < w; dx++) {
+                for (int dz = 0; dz < d; dz++) {
+                    boolean edge = dx == 0 || dz == 0 || dx == w - 1 || dz == d - 1;
+                    if (!edge) continue;
+                    boolean corner = (dx == 0 || dx == w - 1) && (dz == 0 || dz == d - 1);
+                    boolean door = story == 0 && dx == doorX - x && dz == (facesSouth ? d - 1 : 0);
+                    boolean window = !corner && !door && ((dx + dz + story) % 3 == 0);
+                    // Most openings are two blocks tall so they can be walked
+                    // through; a quarter keep a sill for a plain window.
+                    boolean tall = window && ((dx * 3 + dz * 5 + story) & 3) != 0;
+                    for (int y = feet; y <= feet + 2; y++) {
+                        if (door && y <= feet + 1) continue;
+                        if (tall && y <= feet + 1) continue;
+                        if (window && !tall && y == feet + 1) continue;
+                        level.setBlock(new BlockPos(x + dx, y, z + dz), corner ? LOG : PLANKS, 2);
+                    }
+                }
+            }
+            for (int i = 0; i < 4; i++) {
+                for (int dx = 1; dx <= 2 && dx < w - 1; dx++) {
+                    level.setBlock(new BlockPos(x + dx, feet + i, z + 1 + i), PLANKS, 2);
+                }
+            }
+            if (w >= 18) {
+                int px = x + w / 2;
+                for (int dz = 1; dz < d - 1; dz++) {
+                    if (Math.abs(dz - d / 2) <= 1) continue;
+                    for (int y = feet; y <= feet + 2; y++) {
+                        level.setBlock(new BlockPos(px, y, z + dz), PLANKS, 2);
+                    }
+                }
+            }
+            if (d >= 18) {
+                int pz = z + d / 2;
+                for (int dx = 1; dx < w - 1; dx++) {
+                    if (Math.abs(dx - w / 2) <= 1) continue;
+                    for (int y = feet; y <= feet + 2; y++) {
+                        level.setBlock(new BlockPos(x + dx, y, pz), PLANKS, 2);
+                    }
+                }
+            }
+            for (int dx = 0; dx < w; dx++) {
+                for (int dz = 0; dz < d; dz++) {
+                    if (dx >= 1 && dx <= 2 && dz >= 2 && dz <= 4) continue;
+                    level.setBlock(new BlockPos(x + dx, feet + 3, z + dz), PLANKS, 2);
+                }
+            }
+        }
+        for (int dx = 0; dx < w; dx++) {
+            for (int dz = 0; dz < d; dz++) {
+                boolean edge = dx == 0 || dz == 0 || dx == w - 1 || dz == d - 1;
+                if (!edge) continue;
+                boolean corner = (dx == 0 || dx == w - 1) && (dz == 0 || dz == d - 1);
+                if (!corner && (dx + dz) % 3 == 0) continue;
+                level.setBlock(new BlockPos(x + dx, roof + 1, z + dz), WALL, 2);
+                if (corner) level.setBlock(new BlockPos(x + dx, roof + 2, z + dz), WALL, 2);
+            }
+        }
+        for (int dx = 1; dx <= 2 && dx < w - 1; dx++) {
+            for (int dz = 2; dz <= 4 && dz < d - 1; dz++) {
+                level.setBlock(new BlockPos(x + dx, roof, z + dz), AIR, 2);
+            }
+        }
+        return new int[]{x, z, w, d, storeys, roof};
+    }
+
+    private static boolean roofBridge(ServerLevel level, int[] a, int[] b, boolean alongX) {
+        if (a[5] != b[5]) return false;
+        int roof = a[5];
+        if (alongX) {
+            int from = a[0] + a[2];
+            int to = b[0] - 1;
+            int z0 = Math.max(a[1], b[1]);
+            int z1 = Math.min(a[1] + a[3], b[1] + b[3]) - 1;
+            if (to < from || to - from > 10 || z1 - z0 < 1) return false;
+            int z = z0 + (z1 - z0 - 1) / 2;
+            for (int x = from; x <= to; x++) {
+                for (int dz = 0; dz <= 1; dz++) {
+                    level.setBlock(new BlockPos(x, roof, z + dz), PLANKS, 2);
+                }
+            }
+            for (int dz = 0; dz <= 1; dz++) {
+                level.setBlock(new BlockPos(from - 1, roof + 1, z + dz), AIR, 2);
+                level.setBlock(new BlockPos(to + 1, roof + 1, z + dz), AIR, 2);
+            }
+            return true;
+        }
+        int from = a[1] + a[3];
+        int to = b[1] - 1;
+        int x0 = Math.max(a[0], b[0]);
+        int x1 = Math.min(a[0] + a[2], b[0] + b[2]) - 1;
+        if (to < from || to - from > 20 || x1 - x0 < 1) return false;
+        int x = x0 + (x1 - x0 - 1) / 2;
+        for (int z = from; z <= to; z++) {
+            for (int dx = 0; dx <= 1; dx++) {
+                level.setBlock(new BlockPos(x + dx, roof, z), PLANKS, 2);
+            }
+        }
+        for (int dx = 0; dx <= 1; dx++) {
+            level.setBlock(new BlockPos(x + dx, roof + 1, from - 1), AIR, 2);
+            level.setBlock(new BlockPos(x + dx, roof + 1, to + 1), AIR, 2);
+        }
+        return true;
+    }
+
+    // -------------------------------------------------------- pillar terraces
+    private static void layeredPlatforms(ServerLevel level, Arena arena, RandomSource random,
+                                         int relief, int seed) {
+        int[][] sites = {{16, 42}, {34, 8}};
+        int built = 0;
+        int levels = 0;
+        for (int[] site : sites) {
+            int x = arena.min().getX() + site[0];
+            int z = arena.min().getZ() + site[1];
+            int w = 13;
+            int d = 13;
+            if (!platformClear(level, arena, x, z, w, d, groundStairRise())) continue;
+            int ground = maxGround(level, arena, x, z, w, d, relief, seed);
+            int decks = 1 + random.nextInt(3);
+            int deck = ground + 5;
+            deckFloor(level, x, z, w, d, deck);
+            deckSupports(level, arena, x, z, w, d, ground, deck, relief, seed);
+            groundStairs(level, arena, x, z, w, d, ground, deck);
+            int px = x, pz = z, pw = w, pd = d, py = deck;
+            for (int f = 1; f < decks; f++) {
+                int nx = px + 2, nz = pz + 2, nw = pw - 4, nd = pd - 4, ny = py + 2;
+                if (nw < 5) break;
+                rimStairs(level, nx, nz, nw, nd, py, ny);
+                deckFloor(level, nx, nz, nw, nd, ny);
+                px = nx; pz = nz; pw = nw; pd = nd; py = ny;
+            }
+            built++;
+            levels += decks;
+        }
+        System.out.println("[alexai-tournament] " + arena.name() + " terraces=" + built
+                + " levels=" + levels);
+    }
+
+    private static int groundStairRise() {
+        return 5;
+    }
+
+    private static boolean platformClear(ServerLevel level, Arena arena, int x, int z, int w, int d, int rise) {
+        int minX = arena.min().getX(), minZ = arena.min().getZ();
+        if (x - 1 < minX || z - 1 < minZ || x + w + rise >= minX + arena.size()
+                || z + d + 2 >= minZ + arena.size()) return false;
+        for (int dx = -1; dx <= w + rise; dx++) {
+            for (int dz = -1; dz <= d + 1; dz++) {
+                int px = x + dx, pz = z + dz;
+                if (spawnPocket(arena, px, pz)) return false;
+                if (pz >= arena.center().getZ() - 2 && pz <= arena.center().getZ() + 2) return false;
+                for (int y = arena.min().getY() - 3; y <= arena.min().getY() + 2; y++) {
+                    if (level.getBlockState(new BlockPos(px, y, pz)).is(Blocks.WATER)) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static int maxGround(ServerLevel level, Arena arena, int x, int z, int w, int d, int relief, int seed) {
+        int high = arena.min().getY() - 2;
+        for (int dx = 0; dx < w; dx++) {
+            for (int dz = 0; dz < d; dz++) {
+                high = Math.max(high, surfaceY(arena, x + dx, z + dz, relief, seed));
+            }
+        }
+        return high;
+    }
+
+    private static void deckFloor(ServerLevel level, int x, int z, int w, int d, int y) {
+        for (int dx = 0; dx < w; dx++) {
+            for (int dz = 0; dz < d; dz++) {
+                level.setBlock(new BlockPos(x + dx, y, z + dz), STONE, 2);
+                boolean edge = dx == 0 || dz == 0 || dx == w - 1 || dz == d - 1;
+                boolean corner = (dx == 0 || dx == w - 1) && (dz == 0 || dz == d - 1);
+                if (edge && (corner || (dx + dz) % 3 != 0)) {
+                    level.setBlock(new BlockPos(x + dx, y + 1, z + dz), WALL, 2);
+                }
+            }
+        }
+    }
+
+    private static void deckSupports(ServerLevel level, Arena arena, int x, int z, int w, int d,
+                                     int ground, int deck, int relief, int seed) {
+        for (int dx = 0; dx < w; dx += 4) {
+            for (int dz = 0; dz < d; dz += 4) {
+                int px = x + dx, pz = z + dz;
+                int surface = surfaceY(arena, px, pz, relief, seed);
+                for (int y = surface + 1; y < deck; y++) {
+                    level.setBlock(new BlockPos(px, y, pz), WALL, 2);
+                }
+            }
+        }
+    }
+
+    private static void groundStairs(ServerLevel level, Arena arena, int x, int z, int w, int d,
+                                     int ground, int deck) {
+        int edge = x + w;
+        int zc = z + d / 2 - 1;
+        int rise = deck - ground;
+        for (int i = 0; i < rise; i++) {
+            int sx = edge + (rise - 1 - i);
+            int sy = ground + 1 + i;
+            for (int dz = 0; dz <= 1; dz++) {
+                level.setBlock(new BlockPos(sx, sy, zc + dz), STONE, 2);
+            }
+        }
+        for (int y = deck + 1; y <= deck + 2; y++) {
+            for (int dz = 0; dz <= 1; dz++) {
+                level.setBlock(new BlockPos(edge - 1, y, zc + dz), AIR, 2);
+            }
+        }
+    }
+
+    private static void rimStairs(ServerLevel level, int x, int z, int w, int d,
+                                  int lower, int upper) {
+        int edge = x + w;
+        int zc = z + 2;
+        int rise = upper - lower;
+        for (int i = 0; i < rise; i++) {
+            int sx = edge + (rise - 1 - i);
+            int sy = lower + 1 + i;
+            for (int dz = 0; dz <= 1; dz++) {
+                level.setBlock(new BlockPos(sx, sy, zc + dz), STONE, 2);
+            }
+        }
+        for (int y = upper + 1; y <= upper + 2; y++) {
+            for (int dz = 0; dz <= 1; dz++) {
+                level.setBlock(new BlockPos(edge - 1, y, zc + dz), AIR, 2);
+            }
+        }
+    }
+
+    // ------------------------------------------------------- spawn platforms
+    private static void spawnPlatforms(ServerLevel level, Arena arena, int relief, int seed) {
+        platform(level, arena, arena.spawnA(), relief, seed);
+        platform(level, arena, arena.spawnB(), relief, seed);
+        System.out.println("[alexai-tournament] " + arena.name() + " spawnPlatforms=2");
+    }
+
+    private static void platform(ServerLevel level, Arena arena, Vec3 spawn, int relief, int seed) {
+        int cx = (int) Math.floor(spawn.x);
+        int cz = (int) Math.floor(spawn.z);
+        int deck = (int) Math.floor(spawn.y) - 1;
+        int ground = arena.min().getY();
+        int dir = spawn.x < arena.center().getX() + 0.5 ? 1 : -1;
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                for (int y = deck + 1; y <= deck + 4; y++) air(level, cx + dx, y, cz + dz);
+                level.setBlock(new BlockPos(cx + dx, deck, cz + dz), WALL, 2);
+            }
+        }
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                for (int y = ground - 2; y < deck; y++) air(level, cx + dx, y, cz + dz);
+            }
+        }
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int y = ground - 2; y < deck; y++) {
+                    level.setBlock(new BlockPos(cx + dx, y, cz + dz), WALL, 2);
+                }
+            }
+        }
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                if (Math.abs(dx) != 3 && Math.abs(dz) != 3) continue;
+                for (int y = ground + 2; y < deck; y++) {
+                    level.setBlock(new BlockPos(cx + dx, y, cz + dz), WALL, 2);
+                }
+            }
+        }
+        int[][] ring = {{-2, 0}, {-2, 1}, {-2, 2}, {-1, 2}, {0, 2}, {1, 2}, {2, 2}, {2, 1},
+                {2, 0}, {2, -1}, {2, -2}, {1, -2}, {0, -2}, {-1, -2}, {-2, -2}, {-2, -1}};
+        for (int i = 0; i <= 10; i++) {
+            int rx = ring[i][0] * dir;
+            int rz = ring[i][1];
+            level.setBlock(new BlockPos(cx + rx, deck - 1 - i, cz + rz), STONE, 2);
+        }
+        int outer = -2 * dir;
+        int inner = outer + (outer > 0 ? -1 : 1);
+        for (int x : new int[]{outer, inner}) {
+            for (int dz = 0; dz <= 1; dz++) air(level, cx + x, deck, cz + dz);
+        }
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                if (Math.abs(dx) != 4 && Math.abs(dz) != 4) continue;
+                boolean gap = dx == 4 * dir && dz >= 0 && dz <= 1;
+                if (!gap) level.setBlock(new BlockPos(cx + dx, deck + 1, cz + dz), WALL, 2);
+            }
+        }
+        for (int i = 0; i <= 10; i++) {
+            int x = cx + dir * (5 + i);
+            int y = deck - 1 - i;
+            for (int dz = 0; dz <= 1; dz++) {
+                for (int sy = ground - 2; sy <= y; sy++) {
+                    level.setBlock(new BlockPos(x, sy, cz + dz), STONE, 2);
+                }
+                for (int sy = y + 1; sy <= y + 3; sy++) air(level, x, sy, cz + dz);
+            }
+        }
+    }
+
+    private static void air(ServerLevel level, int x, int y, int z) {
+        level.setBlock(new BlockPos(x, y, z), AIR, 2);
+    }
+
     /**
      * Mixed forest rooted on the actual surface: spruce, oak and large fancy oak.
      * The canopy layout gets many attempts, so trees crowd together.
@@ -378,7 +778,7 @@ final class ArenaBuilder {
         for (int i = 0; i < attempts; i++) {
             int x = min.getX() + 5 + random.nextInt(arena.size() - 10);
             int z = min.getZ() + 5 + random.nextInt(arena.size() - 10);
-            if (nearSpawn(arena, x, z)) continue;
+            if (spawnPocket(arena, x, z)) continue;
             int surface = surfaceY(arena, x, z, relief, seed);
             BlockPos origin = new BlockPos(x, surface + 1, z);
             if (!level.getBlockState(origin.below()).is(Blocks.GRASS_BLOCK)
@@ -418,7 +818,7 @@ final class ArenaBuilder {
             int height = 6 + random.nextInt(7);
             int x = min.getX() + 5 + random.nextInt(arena.size() - 10 - width);
             int z = min.getZ() + 5 + random.nextInt(arena.size() - 10 - width);
-            if (nearSpawn(arena, x, z) || nearSpawn(arena, x + width - 1, z + width - 1)) continue;
+            if (spawnPocket(arena, x, z) || spawnPocket(arena, x + width - 1, z + width - 1)) continue;
             // Pillars may merge into larger masses; that is intentional.
             buildPillar(level, arena, random, relief, seed, x, z, width, height, min, maxX, maxZ);
             made++;
@@ -448,7 +848,7 @@ final class ArenaBuilder {
         for (int k = 1; k <= steps; k++) {
             int sx = side == 0 ? x - k : side == 1 ? x + width - 1 + k : x + width / 2;
             int sz = side == 2 ? z - k : side == 3 ? z + width - 1 + k : z + width / 2;
-            if (sx <= min.getX() || sx >= maxX || sz <= min.getZ() || sz >= maxZ || nearSpawn(arena, sx, sz)) return;
+            if (sx <= min.getX() || sx >= maxX || sz <= min.getZ() || sz >= maxZ || spawnPocket(arena, sx, sz)) return;
             int ground = surfaceY(arena, sx, sz, relief, seed);
             if (level.getBlockState(new BlockPos(sx, ground, sz)).is(Blocks.WATER)) return;
             int tall = steps - k + 1;
@@ -487,7 +887,7 @@ final class ArenaBuilder {
             for (int w = -halfWidth; w <= halfWidth; w++) {
                 int px = horizontal ? x : x + w;
                 int pz = horizontal ? z + w : z;
-                if (nearSpawn(arena, px, pz)) continue;
+                if (spawnPocket(arena, px, pz)) continue;
                 for (int d = 0; d < depth; d++) {
                     level.setBlock(new BlockPos(px, base - 1 - d, pz), AIR, 2);
                 }
@@ -496,12 +896,12 @@ final class ArenaBuilder {
         }
     }
 
-    private static void ruins(ServerLevel level, Arena arena, RandomSource random, int relief, boolean crossLane, int seed) {
+    private static void ruins(ServerLevel level, Arena arena, RandomSource random, int relief, int seed) {
         BlockPos min = arena.min();
         for (int i = 0; i < 20; i++) {
             int x = min.getX() + 4 + random.nextInt(arena.size() - 8);
             int z = min.getZ() + 4 + random.nextInt(arena.size() - 8);
-            if (nearSpawn(arena, x, z)) continue;
+            if (spawnPocket(arena, x, z)) continue;
             boolean alongX = random.nextBoolean();
             int length = 3 + random.nextInt(5);
             int height = 1 + random.nextInt(3);
@@ -510,7 +910,7 @@ final class ArenaBuilder {
                 int pz = alongX ? z : z + step;
                 if (px >= min.getX() + arena.size() || pz >= min.getZ() + arena.size()) break;
                 // Ruins deliberately allow walls across the opening sightline.
-                if (crossLane ? spawnPocket(arena, px, pz) : nearSpawn(arena, px, pz)) break;
+                if (spawnPocket(arena, px, pz)) break;
                 int base = surfaceY(arena, px, pz, relief, seed) + 1;
                 if (level.getBlockState(new BlockPos(px, base - 1, pz)).is(Blocks.WATER)) continue;
                 for (int y = 0; y < height; y++) level.setBlock(new BlockPos(px, base + y, pz), STONE, 2);
@@ -521,14 +921,10 @@ final class ArenaBuilder {
     private static boolean padClear(Arena arena, int x, int z, int radius) {
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
-                if (nearSpawn(arena, x + dx, z + dz)) return false;
+                if (spawnPocket(arena, x + dx, z + dz)) return false;
             }
         }
         return true;
-    }
-
-    private static boolean nearSpawn(Arena arena, int x, int z) {
-        return Math.abs(z - arena.center().getZ()) <= 3 || spawnPocket(arena, x, z);
     }
 
     private static boolean spawnPocket(Arena arena, int x, int z) {

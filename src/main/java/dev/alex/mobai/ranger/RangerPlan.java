@@ -353,6 +353,7 @@ final class RangerPlan {
     }
 
     static boolean sheltered(ServerLevel level, Ranger mob, Vec3 feet, Vec3 danger) {
+        if (mob.profile().peeks()) return mob.terrain.sheltered(level, mob, danger, feet);
         return screened(level, mob, feet.add(0, mob.getEyeHeight(), 0), danger)
                 && screened(level, mob, feet.add(0, 0.9, 0), danger)
                 && screened(level, mob, feet.add(0, 0.25, 0), danger);
