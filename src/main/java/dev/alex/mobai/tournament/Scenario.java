@@ -14,6 +14,16 @@ record Scenario(String id, float rangerHealth, float opponentHealth, int rangerF
                 String opponent, List<String> arenas, double shrink) {
     static List<Scenario> all() {
         return List.of(
+                new Scenario("covered_rush", 1, 1, 20, 20, "melee:rush", List.of(), 0),
+                new Scenario("zigzag_rush", 1, 1, 20, 20, "melee:rush", List.of(), 0),
+                new Scenario("armored_rush", 1, 1, 20, 20, "melee:rush", List.of(), 0.55),
+                new Scenario("weapon_switch", 1, 1, 20, 20, "melee:rush", List.of(), 0.55),
+                new Scenario("spiral_rush", 1, 1, 20, 20, "melee:rush", List.of(), 0),
+                new Scenario("wounded_rusher", 1, 0.45F, 20, 20, "melee:rush", List.of(), 0.65),
+                new Scenario("locked_angle", 1, 1, 20, 20, "bench_locked", List.of(), 0),
+                new Scenario("layered_aperture", 1, 1, 20, 20, "bench_locked", List.of(), 0),
+                new Scenario("wounded_camper", 1, 0.3F, 20, 20, "bench_locked", List.of(), 0),
+                new Scenario("recovering_retreat", 1, 0.3F, 20, 20, "bench_sustain", List.of(), 0.55),
                 new Scenario("equal_open", 1.0F, 1.0F, 20, 20,
                         "bench_erratic", List.of("plains", "pit", "hills"), 0.0),
                 new Scenario("equal_forest", 1.0F, 1.0F, 20, 20,

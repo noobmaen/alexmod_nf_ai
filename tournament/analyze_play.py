@@ -11,6 +11,7 @@ same spots.
 import argparse
 import json
 import math
+import statistics
 from collections import defaultdict
 from pathlib import Path
 
@@ -36,7 +37,7 @@ def angle_between(a, b):
     return math.degrees(math.acos(cosine))
 
 
-def player_stats(samples):
+def player_stats(samples, aim_rates=None):
     samples = sorted(samples, key=lambda sample: sample["t"])
     moved = 0
     steps = 0
@@ -52,7 +53,9 @@ def player_stats(samples):
     for sample in samples:
         p = sample["p"]
         pos, yaw, pitch = p[0:3], p[3], p[4]
-        using = bool(p[7])
+        # Older traces did not identify held items. Retain the item-use proxy
+        # for those sessions; exclude food and other uses when known.
+        using = bool(p[7]) and sample.get("playerItem", "minecraft:bow") in ("minecraft:bow", "bow")
         if previous is not None:
             step = distance(pos, previous["pos"])
             steps += 1
@@ -64,15 +67,20 @@ def player_stats(samples):
                 previous_move = move
             else:
                 stationary_hits[(round(pos[0] / 1.5), round(pos[2] / 1.5))] += 1
-            if abs(yaw - previous["yaw"]) < 3 and abs(pitch - previous["pitch"]) < 3:
+            dyaw = (yaw - previous["yaw"] + 180) % 360 - 180
+            dpitch = pitch - previous["pitch"]
+            if abs(dyaw) < 3 and abs(dpitch) < 3:
                 settled += 1
+            elapsed = sample["t"] - previous["t"]
+            if aim_rates is not None and using and previous["using"] and elapsed > 0:
+                aim_rates.append(math.hypot(dyaw, dpitch) / elapsed)
             aim_samples += 1
         if using and draw_start is None:
             draw_start = sample["t"]
         elif not using and draw_start is not None:
             draws.append(sample["t"] - draw_start)
             draw_start = None
-        previous = {"pos": pos, "yaw": yaw, "pitch": pitch}
+        previous = {"pos": pos, "yaw": yaw, "pitch": pitch, "using": using, "t": sample["t"]}
     revisits = sum(1 for count in stationary_hits.values() if count >= 20)
     return {
         "ticks": len(samples),
@@ -83,6 +91,12 @@ def player_stats(samples):
         "mean_draw": sum(draws) / len(draws) if draws else 0.0,
         "stationary_spots": revisits,
     }
+
+
+def metric_means(rows):
+    observed = [row["metrics"] for row in rows if row.get("metrics")]
+    return {key: statistics.mean(m[key] for m in observed if key in m)
+            for key in sorted({key for m in observed for key in m})}
 
 
 def main():
@@ -98,8 +112,12 @@ def main():
         by_round[sample["round"]].append(sample)
 
     per_round = {}
+    aim_rates = []
+    by_profile = defaultdict(list)
     for row in rounds:
-        stats = player_stats(by_round.get(row["round"], []))
+        stats = player_stats(by_round.get(row["round"], []), aim_rates)
+        if row.get("result") in ("player", "ranger", "draw"):
+            by_profile[row.get("profile", "")].append(row)
         per_round[row["round"]] = {
             "profile": row.get("profile", ""),
             "arena": row.get("arena", ""),
@@ -113,6 +131,7 @@ def main():
                 "pressure": row.get("pressureTicks", 0),
                 "finish": row.get("finishTicks", 0),
                 "recover": row.get("recoverTicks", 0),
+                "metrics": row.get("metrics", {}),
             },
         }
 
@@ -125,6 +144,8 @@ def main():
         "player_settled_aim": sum(r["player"]["settled_aim_fraction"] for r in per_round.values()) / total if total else 0,
         "player_reversals": sum(r["player"]["reversals"] for r in per_round.values()) / total if total else 0,
         "player_mean_draw": sum(draws) / len(draws) if draws else 0,
+        "player_aim_median": statistics.median(aim_rates) if aim_rates else None,
+        "player_aim_p90": statistics.quantiles(aim_rates, n=10)[8] if len(aim_rates) >= 2 else None,
         "player_stationary_spots": sum(r["player"]["stationary_spots"] for r in per_round.values()),
         "ranger_repeat": sum(r["ranger"]["repeat"] for r in per_round.values()),
         "ranger_max_streak": max((r["ranger"]["streak"] for r in per_round.values()), default=0),
@@ -132,6 +153,12 @@ def main():
         "ranger_relocations": sum(r["ranger"]["relocations"] for r in per_round.values()),
         "ranger_pressure_ticks": sum(r["ranger"]["pressure"] for r in per_round.values()),
         "ranger_finish_ticks": sum(r["ranger"]["finish"] for r in per_round.values()),
+        "ranger_metrics": metric_means([r for rows in by_profile.values() for r in rows]),
+        "profiles": {profile: {"rounds": len(rows),
+                               "ranger_wins": sum(r["result"] == "ranger" for r in rows),
+                               "draws": sum(r["result"] == "draw" for r in rows),
+                               "metrics": metric_means(rows)}
+                     for profile, rows in sorted(by_profile.items())},
     }
 
     if args.json:
@@ -145,12 +172,23 @@ def main():
           f"direction reversals/round={summary['player_reversals']:.1f} "
           f"mean draw={summary['player_mean_draw']:.1f} ticks")
     print(f"player stationary spots (>=20 samples)={summary['player_stationary_spots']}")
+    if summary["player_aim_p90"] is not None:
+        print(f"draw aim (degrees/tick): median={summary['player_aim_median']:.2f} "
+              f"p90={summary['player_aim_p90']:.2f}")
     print(f"ranger repeated peeks={summary['ranger_repeat']} "
           f"longest streak={summary['ranger_max_streak']} "
           f"punished repeats={summary['ranger_punished']} "
           f"relocations={summary['ranger_relocations']}")
     print(f"ranger stance ticks pressure={summary['ranger_pressure_ticks']} "
           f"finish={summary['ranger_finish_ticks']}")
+    if summary["ranger_metrics"]:
+        print("ranger W-L-D and means per round (drought in ticks)")
+        for profile, values in summary["profiles"].items():
+            wins, draws = values["ranger_wins"], values["draws"]
+            metrics = values["metrics"]
+            keys = ("escapes", "repeatedLaneHits", "laneShots", "initiativeShots", "longestLeadDrought", "apertureShots")
+            print(f"{profile:24} {wins}-{values['rounds'] - wins - draws}-{draws} "
+                  + " ".join(f"{k}={metrics[k]:.2f}" for k in keys if k in metrics))
 
 
 if __name__ == "__main__":

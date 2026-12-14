@@ -30,9 +30,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.item.ItemStack;
@@ -197,8 +199,9 @@ final class TournamentRunner {
             if (pool.isEmpty()) throw new IllegalArgumentException("No arenas for scenario " + pairing.scenario().id());
             for (int r = 0; r < roundsPerPairing; r++) {
                 // Two consecutive rematches share an arena with opposite corners, so every
-                // arena visit is side-balanced. The starting arena rotates per pairing.
-                Arena arena = pool.get(((r / 2) + pairingIndex) % pool.size());
+                // arena visit is side-balanced. Scenario candidates share the same rotation.
+                int offset = pairing.scenario() == null ? pairingIndex : scenarioSpecs.indexOf(pairing.scenario());
+                Arena arena = pool.get(((r / 2) + offset) % pool.size());
                 boolean swapped = (r & 1) == 1;
                 Contender left = swapped ? pairing.right() : pairing.left();
                 Contender right = swapped ? pairing.left() : pairing.right();
@@ -355,6 +358,11 @@ final class TournamentRunner {
         private final Mob b;
         private final long start;
         private final boolean blockedStart;
+        private AngleFixture fixture;
+        private Mob deckGuard;
+        private PlatformRush rush;
+        private final float startA;
+        private final float startB;
         private int firstContact = -1;
         private final BufferedWriter out;
         private Vec3 lastA;
@@ -376,7 +384,8 @@ final class TournamentRunner {
             this.arena = spec.arena();
             // The queue already swaps contenders. Keep the physical sides fixed.
             // Vary the start along the deck. Trees can still obstruct first contact.
-            RandomSource placement = RandomSource.create(spec.boutId() * 0x9E3779B9L + 17L);
+            int seed = spec.scenario() == null ? spec.boutId() : (spec.round() - 1) % roundsPerPairing;
+            RandomSource placement = RandomSource.create(seed * 0x9E3779B9L + 17L);
             this.a = spawn(arena, inward(arena.spawnA(), 1 + placement.nextInt(2), 1),
                     spec.left(), spec.boutId());
             this.b = spawn(arena, inward(arena.spawnB(), 1 + placement.nextInt(2), -1),
@@ -386,6 +395,8 @@ final class TournamentRunner {
                 System.out.println("[alexai-tournament] evicted " + evicted + " foreign duelists from " + spec.arena().name());
             }
             if (spec.scenario() != null) applyScenario(spec.scenario(), spec.candidate());
+            startA = a.getHealth();
+            startB = b.getHealth();
             face(a, b);
             face(b, a);
             blockedStart = !PositionQuery.clearSight(level, (PathfinderMob) a, a.getEyePosition(), b.getEyePosition());
@@ -417,6 +428,44 @@ final class TournamentRunner {
          */
         private void applyScenario(Scenario scenario, Contender candidate) {
             boolean leftCandidate = candidate != null && candidate.equals(spec.left());
+            Mob guard = leftCandidate ? a : b;
+            Mob other = leftCandidate ? b : a;
+            if (scenario.opponent().equals("melee:rush") || scenario.opponent().equals("bench_locked")) {
+                other.getAttribute(Attributes.MAX_HEALTH).setBaseValue(20);
+                other.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+                other.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+                other.setItemSlot(EquipmentSlot.LEGS, new ItemStack(Items.IRON_LEGGINGS));
+                other.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.IRON_BOOTS));
+            }
+            if (other instanceof Melee melee && scenario.opponent().equals("melee:rush")) {
+                BlockPos opening = null;
+                if (scenario.id().equals("spiral_rush")) {
+                    int dir = leftCandidate ? 1 : -1;
+                    BlockPos deck = BlockPos.containing(leftCandidate ? arena.spawnA() : arena.spawnB());
+                    opening = deck;
+                    guard.snapTo(Vec3.atBottomCenterOf(deck.offset(dir, 0, -2)));
+                    melee.snapTo(Vec3.atBottomCenterOf(deck.offset(-2 * dir, -3, 2)));
+                    // The defender is already holding the deck. Don't let
+                    // pre-contact surveying take it down the opposite stairs.
+                    deckGuard = guard;
+                    guard.setNoAi(true);
+                }
+                boolean covered = scenario.id().equals("covered_rush");
+                if (covered || scenario.id().equals("zigzag_rush")) {
+                    BlockPos deck = BlockPos.containing(leftCandidate ? arena.spawnA() : arena.spawnB());
+                    guard.snapTo(Vec3.atBottomCenterOf(deck));
+                    melee.snapTo(leftCandidate ? arena.spawnB() : arena.spawnA());
+                    deckGuard = guard;
+                    guard.setNoAi(true);
+                    int seed = ((spec.round() - 1) % roundsPerPairing) / 2;
+                    rush = new PlatformRush(level, melee, guard, deck, leftCandidate ? 1 : -1, seed, covered);
+                    melee.setRushRoute(rush);
+                }
+                melee.armoredRush(scenario.id().equals("weapon_switch"), opening);
+            }
+            if (scenario.opponent().equals("bench_locked")) {
+                fixture = new AngleFixture(level, arena, guard, other, leftCandidate, scenario.id().equals("layered_aperture"));
+            }
             float healthA = leftCandidate ? scenario.rangerHealth() : scenario.opponentHealth();
             float healthB = leftCandidate ? scenario.opponentHealth() : scenario.rangerHealth();
             int foodA = leftCandidate ? scenario.rangerFood() : scenario.opponentFood();
@@ -426,11 +475,35 @@ final class TournamentRunner {
             if (scenario.shrink() > 0) {
                 Vec3 pa = closer(a, a.position(), scenario.shrink());
                 Vec3 pb = closer(b, b.position(), scenario.shrink());
+                if (other instanceof Melee || scenario.id().equals("recovering_retreat")) {
+                    // A rush or retreat needs a visible start, not a random pair of
+                    // inaccessible rooftops. Search parallel ground lanes.
+                    for (int i = 0; i < 21; i++) {
+                        int dz = (i % 2 == 0 ? 1 : -1) * ((i + 1) / 2);
+                        Vec3 from = ground(a, pa, dz);
+                        Vec3 to = ground(b, pb, dz);
+                        if (from != null && to != null && PositionQuery.clearSight(level, (PathfinderMob) a,
+                                from.add(0, a.getEyeHeight(), 0), to.add(0, b.getEyeHeight(), 0))) {
+                            pa = from;
+                            pb = to;
+                            break;
+                        }
+                    }
+                }
                 a.snapTo(pa.x, pa.y, pa.z);
                 b.snapTo(pb.x, pb.y, pb.z);
                 a.setDeltaMovement(Vec3.ZERO);
                 b.setDeltaMovement(Vec3.ZERO);
             }
+        }
+
+        private Vec3 ground(Mob mob, Vec3 point, int dz) {
+            BlockPos base = BlockPos.containing(point.x, arena.min().getY(), point.z + dz);
+            for (int dy : new int[]{0, 1, -1, 2, -2, 3, -3}) {
+                BlockPos pos = base.above(dy);
+                if (PositionQuery.canStand(level, (PathfinderMob) mob, pos)) return Vec3.atBottomCenterOf(pos);
+            }
+            return null;
         }
 
         private void startHealth(Mob mob, float fraction, int food) {
@@ -454,6 +527,11 @@ final class TournamentRunner {
         }
 
         private boolean tick(long now) {
+            if (rush != null) rush.sample();
+            if (deckGuard != null && (now - start >= 40 || rush == null && deckGuard.hasLineOfSight(deckGuard == a ? b : a))) {
+                deckGuard.setNoAi(false);
+                deckGuard = null;
+            }
             if (firstContact < 0 && (a.getTarget() == b || b.getTarget() == a)) firstContact = (int) (now - start);
             if (a.isRemoved() || b.isRemoved() || !a.isAlive() || !b.isAlive()
                     || !arena.contains(a.position()) || !arena.contains(b.position()) || now - start >= maxTicks) {
@@ -490,6 +568,8 @@ final class TournamentRunner {
                 if (!movedB) blindIdleB++;
             }
             distanceSum += a.distanceTo(b);
+            lastA = positionA;
+            lastB = positionB;
             if (out == null) return;
             try {
                 out.write(String.format(Locale.ROOT,
@@ -499,8 +579,6 @@ final class TournamentRunner {
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
-            lastA = positionA;
-            lastB = positionB;
         }
 
         private void finish(long now) {
@@ -518,7 +596,7 @@ final class TournamentRunner {
             String reason = aDead || bDead ? "death" : (aOut || bOut) ? "left" : "timeout";
 
             Result result = new Result(spec.round(), arena.name(), spec.left().id(), spec.right().id(), winner, ticks,
-                    a.getMaxHealth() + healed(a) - a.getHealth(), b.getMaxHealth() + healed(b) - b.getHealth(),
+                    startA + healed(a) - a.getHealth(), startB + healed(b) - b.getHealth(),
                     shots(a), shots(b), samples == 0 ? 0.0 : distanceSum / samples,
                     visibleA, visibleB, idleA, idleB, samples, reason,
                     blindA, blindB, blindIdleA, blindIdleB,
@@ -550,9 +628,10 @@ final class TournamentRunner {
                     a instanceof Ranger ra ? ra.recoverTicks : 0, b instanceof Ranger rb ? rb.recoverTicks : 0,
                     a instanceof Ranger ra && ra.targetRecovered, b instanceof Ranger rb && rb.targetRecovered);
             results.add(result);
-            writeBout(result);
+            writeBout(result, a, b, rush);
             if (a != null) a.discard();
             if (b != null) b.discard();
+            if (fixture != null) fixture.restore();
             var box = arena.bounds().inflate(4);
             for (AbstractArrow arrow : level.getEntitiesOfClass(AbstractArrow.class, box)) arrow.discard();
             for (ItemEntity item : level.getEntitiesOfClass(ItemEntity.class, box)) item.discard();
@@ -664,7 +743,7 @@ final class TournamentRunner {
         from.setYBodyRot(yaw);
     }
 
-    private void writeBout(Result r) {
+    private void writeBout(Result r, Mob a, Mob b, PlatformRush rush) {
         try {
             boutsOut.write(String.format(Locale.ROOT,
                     "{\"round\":%d,\"arena\":\"%s\",\"left\":\"%s\",\"right\":\"%s\",\"winner\":\"%s\",\"ticks\":%d,"
@@ -693,7 +772,7 @@ final class TournamentRunner {
                             + "\"finishTicksLeft\":%d,\"finishTicksRight\":%d,"
                             + "\"recoverTicksLeft\":%d,\"recoverTicksRight\":%d,"
                             + "\"recoveredLeft\":%b,\"recoveredRight\":%b,"
-                            + "\"reason\":\"%s\"}\n",
+                            + "\"metricsLeft\":%s,\"metricsRight\":%s,\"reason\":\"%s\"%s}\n",
                     r.round(), r.arena(), r.left(), r.right(), r.winner(), r.ticks(),
                     r.damageToLeft(), r.damageToRight(), r.shotsLeft(), r.shotsRight(),
                     r.meanDistance(), r.samples(), r.visibleLeft(), r.visibleRight(), r.idleLeft(), r.idleRight(),
@@ -715,7 +794,7 @@ final class TournamentRunner {
                     r.finishTicksLeft(), r.finishTicksRight(),
                     r.recoverTicksLeft(), r.recoverTicksRight(),
                     r.recoveredLeft(), r.recoveredRight(),
-                    r.reason()));
+                    MatchMetrics.json(a), MatchMetrics.json(b), r.reason(), rush == null ? "" : rush.telemetry()));
             boutsOut.flush();
         } catch (IOException e) {
             throw new UncheckedIOException(e);

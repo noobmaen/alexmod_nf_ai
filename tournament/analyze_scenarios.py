@@ -5,10 +5,14 @@ Draws count as half a win. The difference against a reference candidate is
 reported with an approximate z score, treating bouts as independent. The
 candidates do not play each other; they play the same scenario opponents, so
 the comparison is a common-opponent comparison.
+
+Use --paired with matched schedules to estimate uncertainty across rematches
+on the tested maps. This does not measure generalisation to other opponents.
 """
 import argparse
 import json
 import math
+import statistics
 from collections import defaultdict
 from pathlib import Path
 
@@ -24,13 +28,23 @@ def load_bouts(path):
     return path, bouts
 
 
+def score(row):
+    return 1.0 if row["winner"] == row["candidate"] else 0.5 if row["winner"] == "draw" else 0.0
+
+
 def cell_stats(rows, candidate):
     n = len(rows)
     if n == 0:
-        return {"n": 0, "w": 0, "d": 0, "l": 0, "score": 0.0, "var": 0.0, "ticks": 0.0}
-    x = [1.0 if r["winner"] == candidate else 0.5 if r["winner"] == "draw" else 0.0 for r in rows]
+        return {"n": 0, "w": 0, "d": 0, "l": 0, "score": 0.0, "var": 0.0, "ticks": 0.0,
+                "metrics": {}, "plan_us_tick": 0.0, "no_contact": 0}
+    x = [score(r) for r in rows]
     mean = sum(x) / n
     variance = sum((v - mean) ** 2 for v in x) / max(1, n - 1)
+    sides = ["Left" if r["left"] == candidate else "Right" for r in rows]
+    metrics = [r.get("metrics" + side, {}) for r, side in zip(rows, sides)]
+    averages = {key: sum(m.get(key, 0) for m in metrics) / n
+                for key in sorted({k for m in metrics for k in m})}
+    micros = sum(r.get("planNanos" + side, 0) for r, side in zip(rows, sides)) / 1000
     return {
         "n": n,
         "w": sum(1 for r in rows if r["winner"] == candidate),
@@ -39,6 +53,9 @@ def cell_stats(rows, candidate):
         "score": mean,
         "var": variance,
         "ticks": sum(r["ticks"] for r in rows) / n,
+        "metrics": averages,
+        "plan_us_tick": micros / max(1, sum(r["ticks"] for r in rows)),
+        "no_contact": sum(r.get("firstContact", 0) < 0 for r in rows),
     }
 
 
@@ -50,14 +67,46 @@ def zscore(a, b):
     return diff / se if se > 0 else 0.0
 
 
+def paired_comparison(grouped, scenarios, candidate, reference):
+    """Keep both spawn sides together and the scenario weights fixed."""
+    differences = []
+    variance = 0.0
+    for scenario in scenarios:
+        def schedule(profile):
+            rows = sorted(grouped[scenario, profile], key=lambda r: r["round"])
+            return [(r["arena"], r["left"] == profile, score(r)) for r in rows]
+
+        a, b = schedule(candidate), schedule(reference)
+        if (len(a) != len(b) or len(a) < 4 or len(a) % 2
+                or any(x[:2] != y[:2] for x, y in zip(a, b))
+                or any(x[0] != y[0] or x[1] == y[1] for x, y in zip(a[::2], a[1::2]))):
+            raise SystemExit(f"{scenario}: need matching maps and complete opposite-side pairs for {candidate} and {reference}")
+        delta = [x[2] - y[2] for x, y in zip(a, b)]
+        pairs = [(x + y) / 2 for x, y in zip(delta[::2], delta[1::2])]
+        variance += len(pairs) * statistics.variance(pairs)
+        differences.extend(pairs)
+    mean = statistics.mean(differences)
+    margin = 1.96 * math.sqrt(variance) / len(differences)
+    return {"pairs": len(differences), "delta": mean,
+            "ci95": [mean - margin, mean + margin] if margin > 0 else None}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
     parser.add_argument("--reference", default="edge_rotate_bound")
+    parser.add_argument("--paired", action="store_true", help="compare matched opposite-side rematches")
+    parser.add_argument("--scenarios", help="restrict to a comma-separated scenario list")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     path, bouts = load_bouts(args.run)
     rows = [r for r in bouts if r.get("scenario") and r.get("candidate")]
+    if args.scenarios:
+        selected = {name.strip() for name in args.scenarios.split(",")}
+        missing = selected - {r["scenario"] for r in rows}
+        if missing:
+            parser.error("unknown scenarios: " + ", ".join(sorted(missing)))
+        rows = [r for r in rows if r["scenario"] in selected]
     if not rows:
         raise SystemExit(f"no scenario bouts in {path}")
     grouped = defaultdict(list)
@@ -74,6 +123,12 @@ def main():
             table[scenario][candidate] = cell_stats(grouped[(scenario, candidate)], candidate)
 
     overall = {c: cell_stats([r for r in rows if r["candidate"] == c], c) for c in candidates}
+    if args.paired:
+        for candidate in candidates:
+            if candidate != reference:
+                overall[candidate]["paired"] = paired_comparison(grouped, scenarios, candidate, reference)
+                for scenario in scenarios:
+                    table[scenario][candidate]["paired"] = paired_comparison(grouped, [scenario], candidate, reference)
 
     if args.json:
         print(json.dumps({
@@ -91,13 +146,27 @@ def main():
             line += f"{100 * cell['score']:12.1f}%"
         print(line)
     print()
-    print(f"{'candidate':22}{'score':>8}{'n':>6}{'diff vs ref':>13}{'z':>8}")
+    uncertainty = "   paired 95% CI (pp)" if args.paired else ""
+    print(f"{'candidate':22}{'score':>8}{'n':>6}{'diff vs ref':>13}{uncertainty}")
     for candidate in candidates:
         cell = overall[candidate]
         ref = overall[reference]
         diff = 100 * (cell["score"] - ref["score"])
-        print(f"{candidate:22}{100 * cell['score']:7.1f}%{cell['n']:6d}{diff:+12.2f}pp{zscore(cell, ref):+8.2f}")
+        print(f"{candidate:22}{100 * cell['score']:7.1f}%{cell['n']:6d}{diff:+12.2f}pp"
+              + uncertainty_text(cell, ref, args.paired))
     print()
+    if any(cell["metrics"] for cell in overall.values()):
+        print("## Candidate means per bout (drought in ticks, planning in us/tick, noContact is a count)")
+        print(f"{'candidate':24}" + "".join(f"{key:>10}" for key in
+              ("escapes", "contactHP", "laneMoves", "repeatHit", "leadShots", "drought", "healedOpp",
+               "apShots", "plan", "noContact")))
+        for candidate, cell in overall.items():
+            m = cell["metrics"]
+            values = [m.get(k, 0) for k in ("escapes", "contactDamage", "laneChanges", "repeatedLaneHits",
+                                            "leadShots", "longestLeadDrought", "recoveredDuringLead", "apertureShots")]
+            print(f"{candidate:24}" + "".join(f"{v:10.2f}" for v in values)
+                  + f"{cell['plan_us_tick']:10.1f}{cell['no_contact']:10d}")
+        print()
     print(f"## Differences vs {reference} by scenario")
     for scenario in scenarios:
         ref = table[scenario][reference]
@@ -107,8 +176,18 @@ def main():
                 continue
             cell = table[scenario][candidate]
             parts.append(f"{candidate.replace('edge_rotate_', '')} "
-                         f"{100 * (cell['score'] - ref['score']):+.1f}pp (z={zscore(cell, ref):+.2f})")
+                         f"{100 * (cell['score'] - ref['score']):+.1f}pp"
+                         + uncertainty_text(cell, ref, args.paired))
         print(f"{scenario:22} " + "; ".join(parts))
+
+
+def uncertainty_text(cell, ref, paired):
+    if not paired:
+        return f" (z={zscore(cell, ref):+.2f})"
+    if cell is ref:
+        return ""
+    ci = cell["paired"]["ci95"]
+    return f"   [{100 * ci[0]:+.1f}, {100 * ci[1]:+.1f}]" if ci else "   (no variation)"
 
 
 if __name__ == "__main__":

@@ -133,6 +133,7 @@ neoForge {
             systemProperty 'alexai.play.ticks', (project.findProperty('playTicks') ?: '2400').toString()
             systemProperty 'alexai.play.arenas', (project.findProperty('arenas') ?: '16').toString()
             systemProperty 'alexai.play.map', (project.findProperty('playMap') ?: '').toString()
+            systemProperty 'alexai.play.blind', (project.findProperty('blind') ?: 'false').toString()
             if (project.hasProperty('profiles')) systemProperty 'alexai.play.profiles', project.property('profiles').toString()
         }
 

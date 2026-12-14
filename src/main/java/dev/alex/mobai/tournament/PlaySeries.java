@@ -13,7 +13,8 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;import java.util.LinkedHashMap;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -51,6 +52,7 @@ final class PlaySeries {
     private final BufferedWriter out;
     private final BufferedWriter trace;
     private final int maxTicks;
+    private final boolean blind = Boolean.getBoolean("alexai.play.blind");
     private final java.util.function.Consumer<ServerPlayer> refresh;
     private int index;
     private Mob current;
@@ -216,7 +218,7 @@ final class PlaySeries {
         if (mob instanceof Ranger ranger) ranger.enableArenaSurvey();
         mob.setPersistenceRequired();
         mob.setHealth(mob.getMaxHealth());
-        mob.setCustomName(Component.literal(label(spec)).withStyle(spec.startsWith("melee")
+        mob.setCustomName(Component.literal(blind ? "Opponent" : label(spec)).withStyle(spec.startsWith("melee")
                 ? ChatFormatting.RED : ChatFormatting.AQUA));
         mob.setCustomNameVisible(true);
         mob.setNoAi(true);
@@ -230,7 +232,7 @@ final class PlaySeries {
         nextRound = 0;
         index++;
         player.sendSystemMessage(Component.literal("Round " + index + "/" + order.size() + " in "
-                + arena.name() + " vs " + spec).withStyle(ChatFormatting.GOLD));
+                + arena.name() + (blind ? "" : " vs " + spec)).withStyle(ChatFormatting.GOLD));
         updateBoard();
     }
 
@@ -252,12 +254,15 @@ final class PlaySeries {
         try {
             trace.write(String.format(Locale.ROOT,
                     "{\"round\":%d,\"t\":%d,\"p\":[%.2f,%.2f,%.2f,%.1f,%.1f,%.1f,%d,%b,%b],"
-                            + "\"r\":[%.2f,%.2f,%.2f,%.1f,%b,%d]}\n",
+                            + "\"r\":[%.2f,%.2f,%.2f,%.1f,%b,%d],\"visible\":%b,\"maneuver\":\"%s\","
+                            + "\"playerItem\":\"%s\",\"opponentItem\":\"%s\"}\n",
                     index, now - start, pos.x, pos.y, pos.z, player.getYRot(), player.getXRot(),
                     player.getHealth(), player.getFoodData().getFoodLevel(),
                     player.isUsingItem(), player.isSprinting(),
                     current.getX(), current.getY(), current.getZ(), current.getHealth(),
-                    current.isUsingItem(), current instanceof Ranger ranger ? ranger.arrowsFired : 0));
+                    current.isUsingItem(), current instanceof Ranger ranger ? ranger.arrowsFired : 0,
+                    visible, current instanceof Ranger ranger ? ranger.maneuver() : "normal",
+                    player.getMainHandItem().getItem(), current.getMainHandItem().getItem()));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -294,7 +299,7 @@ final class PlaySeries {
                             + "\"spotRepeat\":%d,\"spotStreak\":%d,\"spots\":%d,\"punished\":%d,"
                             + "\"relocations\":%d,\"relocationFails\":%d,"
                             + "\"pressureTicks\":%d,\"finishTicks\":%d,\"recoverTicks\":%d,"
-                            + "\"targetRecovered\":%b}\n",
+                            + "\"targetRecovered\":%b,\"metrics\":%s}\n",
                     index, arena == null ? "" : arena.name(), spec, result, reason, ticks,
                     Math.max(0, player.getHealth()), health, shots,
                     current instanceof Ranger ranger ? ranger.getFoodData().getFoodLevel() : -1,
@@ -316,7 +321,7 @@ final class PlaySeries {
                     current instanceof Ranger ranger ? ranger.pressureTicks : 0,
                     current instanceof Ranger ranger ? ranger.finishTicks : 0,
                     current instanceof Ranger ranger ? ranger.recoverTicks : 0,
-                    current instanceof Ranger ranger && ranger.targetRecovered));
+                    current instanceof Ranger ranger && ranger.targetRecovered, MatchMetrics.json(current)));
             out.flush();
             trace.flush();
         } catch (IOException e) {
@@ -324,7 +329,7 @@ final class PlaySeries {
         }
         if (current != null) current.discard();
         current = null;
-        System.out.println("[alexai-play] round " + index + " " + spec + ": " + result + " (" + reason + ")");
+        System.out.println("[alexai-play] round " + index + (blind ? "" : " " + spec) + ": " + result + " (" + reason + ")");
         if (index >= order.size()) {
             finish();
             return;
@@ -334,7 +339,7 @@ final class PlaySeries {
         player.sendSystemMessage(Component.literal(result.equals("player") ? "Win" : result.equals("draw")
                 ? "Draw" : "Loss").withStyle(result.equals("player") ? ChatFormatting.GREEN
                 : result.equals("draw") ? ChatFormatting.YELLOW : ChatFormatting.RED)
-                .append(Component.literal(" vs " + spec + " (" + reason + ")").withStyle(ChatFormatting.GRAY)));
+                .append(Component.literal((blind ? "" : " vs " + spec) + " (" + reason + ")").withStyle(ChatFormatting.GRAY)));
         if (!player.isAlive() && index < order.size()) {
             player.sendSystemMessage(Component.literal("Click respawn; the next round starts 3s after you are back.")
                     .withStyle(ChatFormatting.GRAY));
@@ -378,7 +383,7 @@ final class PlaySeries {
         List<String> lines = new ArrayList<>();
         lines.add("Round " + Math.min(index, order.size()) + "/" + order.size());
         lines.add(arena == null ? "-" : arena.name());
-        lines.add(index > 0 && index <= order.size() ? "vs " + order.get(index - 1) : " ");
+        if (!blind) lines.add(index > 0 && index <= order.size() ? "vs " + order.get(index - 1) : " ");
         lines.add(" ");
         lines.add("Player " + playerWins);
         lines.add("Bots " + rangerWins);
