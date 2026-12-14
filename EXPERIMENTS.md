@@ -194,3 +194,24 @@ the stated reference.
   `hp_disadvantage` (61.3% vs tenacious 52.7%) but lost `known_peek`,
   `retreat_bait` and `feigned_weakness`.
 - Decision: keep bulwark as experimental control; tenacious remains default.
+
+## 2026-12-14 21:06 — head-to-head round-robin of recent profiles
+
+- Run: `pilot-20261214-head2head-shards8`, 7 ranger profiles, 21 pairings,
+  256 rounds/pairing, all 16 arenas, 5,376 bouts.
+- Profiles: bound, strike, anchor, tenacious, steadfast, vigil, bulwark.
+- Context: 1,699 timeouts (31.6% draws; 1,704 draws total) and 336 bouts with
+  no first contact; direct mirror matches are much drawier than scenario runs.
+- Overall score by profile: vigil 52.4%, anchor 50.8%, steadfast 50.8%, bound
+  50.6%, strike 49.1%, tenacious 48.4%, bulwark 47.8%. Versus tenacious
+  (Bradley-Terry, inverse-variance): vigil +3.5pp (95% CI +0.3 to +6.7),
+  steadfast +1.4pp (−1.9 to +4.6), anchor +1.2pp (−2.0 to +4.4), strike
+  +0.8pp (−2.4 to +4.0), bulwark +0.4pp (−2.8 to +3.6), bound +2.1pp
+  (−1.1 to +5.3).
+- Selected direct pair scores (row vs column): anchor beat tenacious 54.3%
+  (99–80–77) but lost to vigil 46.7%; vigil beat tenacious 53.1%
+  (98–78–80), strike 52.7%, anchor 53.3% and bulwark 53.5%; tenacious beat
+  strike 50.2% and bulwark 53.3% but lost to anchor/steadfast/vigil.
+- Decision: head-to-head is close and draw-heavy; vigil's edge is borderline
+  and does not outweigh its scenario-suite tie, so tenacious remains the
+  default. No profile change.
