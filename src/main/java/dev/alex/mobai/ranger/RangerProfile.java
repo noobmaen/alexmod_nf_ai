@@ -40,9 +40,14 @@ public enum RangerProfile {
     /** Jink, but a fully drawn bow releases before sidestepping an incoming arrow. */
     KITER_DUEL("kiter_duel", false, true, false, false, false, true, true, true, true, 23, true),
     /** Jink plus a low-health close-out: cut the range to finish a wounded opponent. */
-    KITER_FINISH("kiter_finish", false, true, false, false, false, true, true, true, true, 23);
+    KITER_FINISH("kiter_finish", false, true, false, false, false, true, true, true, true, 23),
+    UTILITY("utility"),
+    PLANNER("planner"),
+    PLANNER_TEMPO("planner_tempo"),
+    PLANNER_GLOBAL("planner_global"),
+    HYBRID("hybrid");
 
-    public static final RangerProfile DEFAULT = KITER_FINISH;
+    public static final RangerProfile DEFAULT = PLANNER_TEMPO;
 
     private final String id;
     private final boolean holdsCover;
@@ -56,6 +61,19 @@ public enum RangerProfile {
     private final boolean jinks;
     private final boolean shootFirst;
     private final double optimalRange;
+
+    /** Tactical experiments share the finisher's equipment and basic movement. */
+    RangerProfile(String id) {
+        this(id, false, true, false, false, false, true, true, true, true, 23);
+    }
+
+    public boolean tactical() {
+        return this == UTILITY || this == PLANNER || tempo() || this == HYBRID;
+    }
+
+    public boolean tempo() {
+        return this == PLANNER_TEMPO || this == PLANNER_GLOBAL;
+    }
 
     RangerProfile(String id, boolean holdsCover, boolean searches, boolean mutualCover,
                   boolean verticalLead, boolean punch, boolean shelterAware, boolean dodges,
@@ -150,7 +168,7 @@ public enum RangerProfile {
 
     /** Close the distance once the opponent is clearly wounded, instead of kiting forever. */
     public boolean finishes() {
-        return this == KITER_FINISH || this == KITER_DUEL;
+        return this == KITER_FINISH || this == KITER_DUEL || tactical();
     }
 
     /** Preferred horizontal fighting distance. */

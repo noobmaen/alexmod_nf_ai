@@ -1,10 +1,11 @@
 package dev.alex.mobai.ranger;
 
+import dev.alex.mobai.ai.BoutSurvey;
+import dev.alex.mobai.ai.CombatInventory;
 import dev.alex.mobai.ai.Duelist;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
@@ -22,14 +23,18 @@ public final class Ranger extends Monster implements Duelist {
     static final int SIGHT = 112;
     private static final float WALK_SPEED = 0.1F;
     private RangerProfile profile = RangerProfile.DEFAULT;
+    private final CombatInventory inventory = new CombatInventory(this);
     private int bout;
     /** Counted for tournament telemetry; never read by the AI. */
     public int arrowsFired;
+    public int meleeHits;
+    public long planNanos;
 
     public Ranger(EntityType<? extends Ranger> type, Level level) {
         super(type, level);
         moveControl = new RangerMoveControl(this);
-        setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        inventory.set(0, new ItemStack(Items.BOW));
+        inventory.set(1, new ItemStack(Items.IRON_SWORD));
         getNavigation().setMaxVisitedNodesMultiplier(0.2F);
         applyEquipment();
     }
@@ -38,17 +43,17 @@ public final class Ranger extends Monster implements Duelist {
         return profile;
     }
 
+    @Override public CombatInventory inventory() { return inventory; }
+
     public void setProfile(RangerProfile profile) {
         this.profile = profile == null ? RangerProfile.DEFAULT : profile;
         applyEquipment();
     }
 
     private void applyEquipment() {
-        ItemStack bow = getMainHandItem();
-        if (!bow.is(Items.BOW)) {
-            bow = new ItemStack(Items.BOW);
-            setItemSlot(EquipmentSlot.MAINHAND, bow);
-        }
+        int slot = inventory.find(Items.BOW);
+        if (slot < 0) return;
+        ItemStack bow = inventory.get(slot);
         if (!profile.punch()) {
             bow.remove(DataComponents.ENCHANTMENTS);
             return;
@@ -97,6 +102,7 @@ public final class Ranger extends Monster implements Duelist {
     @Override
     protected void addAdditionalSaveData(ValueOutput output) {
         super.addAdditionalSaveData(output);
+        inventory.save(output);
         output.putBoolean("RangerPlayerMovement", true);
         output.putString("RangerProfile", profile.id());
         if (bout != 0) output.putInt("RangerBout", bout);
@@ -112,14 +118,16 @@ public final class Ranger extends Monster implements Duelist {
         if (!input.getBooleanOr("RangerPlayerMovement", false) && getAttributeBaseValue(Attributes.MOVEMENT_SPEED) == 0.30) {
             getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(WALK_SPEED);
         }
-        // A sparse /summon tag clears the constructor's equipment.
-        if (input.child("equipment").isEmpty()) setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        inventory.load(input, Items.BOW, Items.IRON_SWORD);
+        applyEquipment();
     }
 
     @Override
     protected void registerGoals() {
         goalSelector.addGoal(0, new FloatGoal(this));
         goalSelector.addGoal(1, new RangerGoal(this));
+        goalSelector.addGoal(2, new BoutSurvey(this, level -> profile == RangerProfile.PLANNER_GLOBAL
+                ? RegionPlan.opening(level, this) : null));
         goalSelector.addGoal(2, new RandomLookAroundGoal(this));
     }
 }

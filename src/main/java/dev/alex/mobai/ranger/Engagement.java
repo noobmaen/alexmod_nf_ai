@@ -115,7 +115,9 @@ final class Engagement {
         // Duels keep hunting around the last known position; only real damage breaks them off.
         if (mob.bout() != 0) return;
         // Normal play eventually gives up and returns home rather than searching forever.
-        if (sight.unseen >= 300 || stalled >= 240) {
+        // A sweep can deliberately take a wide detour away from the last sighting.
+        boolean sweep = mob.profile() == RangerProfile.PLANNER_GLOBAL;
+        if (sight.unseen >= (sweep ? 900 : 300) || stalled >= (sweep ? 900 : 240)) {
             leave(mob, sight.lastSeen, Intent.RETURN);
         }
     }

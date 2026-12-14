@@ -84,11 +84,25 @@ neoForge {
             systemProperty 'alexai.tournament.ticks', (project.findProperty('ticks') ?: '800').toString()
             systemProperty 'alexai.tournament.concurrent', (project.findProperty('concurrent') ?: '16').toString()
             systemProperty 'alexai.tournament.arenas', (project.findProperty('arenas') ?: '16').toString()
-            systemProperty 'alexai.tournament.profiles', (project.findProperty('profiles') ?: 'legacy,legacy_aim,evasive,guard_mutual,kiter_search,kiter_shelter').toString()
+            systemProperty 'alexai.tournament.profiles', (project.findProperty('profiles') ?: 'kiter_finish,kiter_duel,utility,planner,planner_tempo,planner_global,hybrid').toString()
             systemProperty 'alexai.tournament.mode', (project.findProperty('mode') ?: 'ranger').toString()
             systemProperty 'alexai.tournament.melee', (project.findProperty('melee') ?: 'rush,cover').toString()
+            systemProperty 'alexai.tournament.rangerMelee', (project.findProperty('rangerMelee') ?: 'true').toString()
             systemProperty 'alexai.tournament.sprint', (project.findProperty('sprint') ?: 'true').toString()
             systemProperty 'alexai.tournament.tickrate', (project.findProperty('tickrate') ?: '0').toString()
+        }
+
+        // Playable server: the player joins normally and summons an opponent.
+        // Reuses the tournament allowlist, throwaway world setup and mod config.
+        play {
+            server()
+            gameDirectory = project.file('run-play')
+            programArgument '--nogui'
+            systemProperty 'alexai.tournament', 'play'
+            systemProperty 'alexai.play.rounds', (project.findProperty('rounds') ?: '5').toString()
+            systemProperty 'alexai.play.otherRounds', (project.findProperty('otherRounds') ?: '2').toString()
+            systemProperty 'alexai.play.ticks', (project.findProperty('playTicks') ?: '2400').toString()
+            systemProperty 'alexai.play.arenas', (project.findProperty('arenas') ?: '16').toString()
         }
 
         data {
@@ -151,6 +165,35 @@ motd=AlexAI Tournament
 '''
         // A different level type cannot be applied to an existing world.
         new File(tournamentDir, 'world').deleteDir()
+    }
+}
+
+// The play server builds the same arenas as the tournament in a throwaway
+// superflat world, so each launch starts from a clean map.
+def playDir = file('run-play')
+tasks.matching { it.name == 'runPlay' }.configureEach {
+    doFirst {
+        playDir.mkdirs()
+        new File(playDir, 'eula.txt').text = 'eula=true\n'
+        new File(playDir, 'server.properties').text = '''# Generated for the playable AI test server.
+level-name=world
+level-type=minecraft:flat
+generator-settings={"layers":[{"block":"minecraft:bedrock","height":1}],"biome":"minecraft:the_void"}
+generate-structures=false
+level-seed=alexai-play
+online-mode=false
+allow-flight=true
+spawn-protection=0
+pause-when-empty-seconds=0
+view-distance=16
+simulation-distance=16
+max-players=8
+motd=AlexAI Play Server
+difficulty=normal
+gamemode=survival
+enable-command-block=true
+'''
+        new File(playDir, 'world').deleteDir()
     }
 }
 

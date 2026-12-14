@@ -24,7 +24,7 @@ final class MeleeMoveControl extends MoveControl<Melee> {
         Vec3 direction = takeoff != null ? takeoff : new Vec3(wantedX - mob.getX(), 0, wantedZ - mob.getZ()).normalize();
         if (moving) mob.setYRot(yaw(direction));
         super.tick();
-        if (mob.getTarget() == null || (!moving && operation != Operation.JUMPING)) return;
+        if (!moving && operation != Operation.JUMPING) return;
 
         mob.setZza(1.0F);
         if (mob.isSprinting()) {

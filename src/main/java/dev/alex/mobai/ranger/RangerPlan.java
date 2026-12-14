@@ -27,26 +27,42 @@ final class RangerPlan {
     private Vec3 dodgeDir = Vec3.ZERO;
     private boolean takingCover;
     private final Set<BlockPos> failed = new HashSet<>();
+    private TacticalPlan tactics;
+    private RegionPlan regions;
 
     void reset() {
         mode = null;
         takingCover = false;
         retreatUntil = 0;
         dodgeUntil = 0;
+        tactics = null;
+        regions = null;
         failed.clear();
     }
 
+    void released() {
+        if (tactics != null) tactics.released();
+    }
+
+    boolean wantsMelee() {
+        return tactics != null && tactics.wantsMelee();
+    }
+
     /** Returns true when the ranger commits to running instead of drawing. */
-    boolean tick(ServerLevel level, Ranger mob, SightHistory sight, boolean blocked) {
+    boolean tick(ServerLevel level, Ranger mob, SightHistory sight, boolean blocked, int cooldown) {
         if (mob.profile().advances()) return advance(level, mob, sight);
         if (mob.profile().orbits()) return orbit(mob, sight);
+        if (mob.profile().tactical()) {
+            if (tactics == null) tactics = new TacticalPlan();
+            if (tactics.rangedOpponent(mob, sight)) return tactics.tick(level, mob, sight, cooldown, this);
+        }
         // A sidestep interrupts both drawing and the current plan: the arrow is
         // already in the air, so it outranks returning fire for a few ticks.
         if (mob.profile().dodges() && dodge(level, mob)) return true;
 
         double range = mob.profile().optimalRange();
         LivingEntity target = mob.getTarget();
-        if (mob.profile().finishes() && target != null
+        if (mob.profile().finishes() && target != null && sight.unseen == 0
                 && target.getHealth() < target.getMaxHealth() * 0.55F) {
             // A wounded opponent is worth the extra risk: shorten the flight time
             // so the next arrows are much harder to sidestep.
@@ -63,13 +79,7 @@ final class RangerPlan {
 
         var navigation = mob.getNavigation();
         int now = mob.tickCount;
-        if (mode != desired) {
-            mode = desired;
-            navigation.stop();
-            failed.clear();
-            takingCover = false;
-            nextPlan = now;
-        }
+        changeMode(mob, desired);
         // A short escape between draws, followed by a window in which a player can catch up.
         if (mode == Mode.RETREAT && now >= nextRetreat && !mob.isUsingItem()) {
             retreatUntil = now + 15;
@@ -82,8 +92,46 @@ final class RangerPlan {
             case CIRCLE -> takingCover && !navigation.isDone() && !mob.isUsingItem();
             default -> throw new IllegalStateException("Withdrawal managed separately");
         };
+        return move(level, mob, sight, blocked, run, mob.profile().optimalRange());
+    }
+
+    boolean maneuver(ServerLevel level, Ranger mob, SightHistory sight, boolean sprint, boolean reposition, double range) {
+        Mode desired = reposition ? Mode.REPOSITION
+                : mob.position().distanceTo(sight.lastSeen) > range + 2 ? Mode.CLOSE : Mode.CIRCLE;
+        changeMode(mob, desired);
+        return move(level, mob, sight, false, sprint, range);
+    }
+
+    private void changeMode(Ranger mob, Mode desired) {
+        if (mode == desired) return;
+        mode = desired;
+        mob.getNavigation().stop();
+        failed.clear();
+        takingCover = false;
+        nextPlan = mob.tickCount;
+    }
+
+    private boolean move(ServerLevel level, Ranger mob, SightHistory sight, boolean blocked, boolean run, double range) {
+        int now = mob.tickCount;
+        Vec3 relative = sight.lastSeen.subtract(mob.position()).horizontal();
+        double distance = relative.length();
+        var navigation = mob.getNavigation();
         if (now < nextPlan || !(mob.onGround() || mob.isInWater()) || !SpatialIndex.of(level).requestWalk()) {
             return run;
+        }
+        if (mob.profile() == RangerProfile.PLANNER_GLOBAL) {
+            if (regions == null) regions = new RegionPlan();
+            BlockPos region = regions.choose(level, mob, sight, mode == Mode.RETREAT, range);
+            if (region != null) {
+                if (!navigation.isDone() && region.equals(navigation.getTargetPos())
+                        || route(mob, region, sight.lastSeen, 48)) {
+                    nextPlan = now + 10;
+                    return run;
+                }
+                regions.failed(now);
+                nextPlan = now + 2;
+                return run;
+            }
         }
         if (now >= nextTurn) {
             side = -side;
@@ -93,7 +141,7 @@ final class RangerPlan {
         }
         Vec3 forward = distance > 0.1 ? relative.normalize() : new Vec3(1, 0, 0);
         boolean mobile = !mob.profile().holdsCover();
-        boolean exposed = mob.profile().shelterAware() && exposedTo(level, mob, sight.lastSeen);
+        boolean exposed = !mobile && mob.profile().shelterAware() && exposedTo(level, mob, sight.lastSeen);
         if (!mobile && !exposed && mode != Mode.RETREAT && !blocked && sight.unseen == 0 && sight.partialTicks == 0
                 && distance < 64 && protectedView(level, mob, mob.position(), sight.lastSeen, mob.profile().mutualCover())) {
             // Hold a good position instead of strafing straight out of it.
@@ -102,7 +150,7 @@ final class RangerPlan {
             takingCover = false;
             return false;
         }
-        BlockPos best = choose(level, mob, sight, forward);
+        BlockPos best = choose(level, mob, sight, forward, range, !mobile && !exposed);
         if (!route(mob, best, sight.lastSeen)) {
             takingCover = false;
             side = -side;
@@ -152,7 +200,7 @@ final class RangerPlan {
     }
 
     /** Perpendicular escape from the first arrow whose closest approach is the body. */
-    private static Vec3 incomingArrow(ServerLevel level, Ranger mob) {
+    static Vec3 incomingArrow(ServerLevel level, Ranger mob) {
         Vec3 center = mob.getBoundingBox().getCenter();
         Vec3 best = null;
         double bestTick = Double.MAX_VALUE;
@@ -240,7 +288,8 @@ final class RangerPlan {
         return distance < 4 || distance > 14;
     }
 
-    private BlockPos choose(ServerLevel level, Ranger mob, SightHistory sight, Vec3 forward) {        Vec3 lateral = new Vec3(-forward.z * side, 0, forward.x * side);
+    private BlockPos choose(ServerLevel level, Ranger mob, SightHistory sight, Vec3 forward, double range, boolean holdCover) {
+        Vec3 lateral = new Vec3(-forward.z * side, 0, forward.x * side);
         BlockPos best = null;
         double high = Double.NEGATIVE_INFINITY;
         // Sample both long steps and short escapes, including the opposite side of an obstacle.
@@ -257,7 +306,7 @@ final class RangerPlan {
                 double score = switch (mode) {
                     case CLOSE -> -gap + 0.1 * across;
                     case RETREAT -> gap + 0.05 * across;
-                    case CIRCLE -> -Math.abs(gap - mob.profile().optimalRange()) + 0.25 * across + 0.75 * Math.abs(across);
+                    case CIRCLE -> -Math.abs(gap - range) + 0.25 * across + 0.75 * Math.abs(across);
                     case REPOSITION -> -Math.abs(gap - 8) + 0.25 * across + 0.2 * Math.abs(across) + y;
                     default -> throw new IllegalStateException("Withdrawal managed separately");
                 };
@@ -268,8 +317,7 @@ final class RangerPlan {
                     if (sight.cover != null && !PositionQuery.clearSight(level, mob, eye, sight.cover)) score -= 10;
                 }
                 if (mode == Mode.REPOSITION) score += clear ? 14 : -18;
-                boolean safeCover = !mob.profile().shelterAware() || !exposedTo(level, mob, sight.lastSeen);
-                if (mob.profile().holdsCover() && safeCover && mode == Mode.CIRCLE && gap >= 16 && gap < 64
+                if (holdCover && mode == Mode.CIRCLE && gap >= 16 && gap < 64
                         && !PositionQuery.clearSight(level, mob, sight.lastSeen, eye)
                         && protectedView(level, mob, Vec3.atBottomCenterOf(pos), sight.lastSeen, mob.profile().mutualCover())) score += 18;
                 if (score > high) {
@@ -304,7 +352,7 @@ final class RangerPlan {
         return level.isLoaded(BlockPos.containing(end)) && !PositionQuery.clearSight(level, mob, point, end);
     }
 
-    private static boolean sheltered(ServerLevel level, Ranger mob, Vec3 feet, Vec3 danger) {
+    static boolean sheltered(ServerLevel level, Ranger mob, Vec3 feet, Vec3 danger) {
         return screened(level, mob, feet.add(0, mob.getEyeHeight(), 0), danger)
                 && screened(level, mob, feet.add(0, 0.9, 0), danger)
                 && screened(level, mob, feet.add(0, 0.25, 0), danger);
@@ -363,10 +411,20 @@ final class RangerPlan {
         return route(mob, best, danger);
     }
 
+    boolean divert(Ranger mob, BlockPos destination, Vec3 danger) {
+        mode = null;
+        // The next ordinary move must replace this temporary route.
+        return route(mob, destination, danger);
+    }
+
     private boolean route(Ranger mob, BlockPos best, Vec3 danger) {
+        return route(mob, best, danger, 20);
+    }
+
+    private boolean route(Ranger mob, BlockPos best, Vec3 danger, int limit) {
         // Explicit path length keeps the 112-block follow attribute from growing the search region.
         var navigation = mob.getNavigation();
-        Path path = best == null ? null : navigation.createPath(best, 0, 20);
+        Path path = best == null ? null : navigation.createPath(best, 0, limit);
         if (path == null || !path.canReach() || !safeRoute(path, mob, danger) || !navigation.moveTo(path, 1)) {
             if (best == null || failed.size() >= 8) failed.clear();
             if (best != null) failed.add(best);

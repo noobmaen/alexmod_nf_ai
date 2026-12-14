@@ -11,7 +11,10 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.TagValueInput;
@@ -31,6 +34,9 @@ public final class RangerTests {
         tests.register("unseen", () -> RangerTests::unseen);
         tests.register("lure", () -> RangerTests::lure);
         tests.register("vantage", () -> RangerTests::vantage);
+        tests.register("tactics", () -> RangerTests::tactics);
+        tests.register("hotbar", () -> RangerTests::hotbar);
+        tests.register("sweep", () -> RangerTests::sweep);
         tests.register(bus);
     }
 
@@ -122,6 +128,103 @@ public final class RangerTests {
                             "Continued fighting after switch to Creative");
                 }
             }
+        });
+    }
+
+    /** A long occlusion in normal play must not reveal a hidden player's position. */
+    private static void sweep(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        ranger.setProfile(RangerProfile.PLANNER_GLOBAL);
+        Vec3 start = ranger.position();
+        FakePlayer player = opponent(test, new Vec3(38.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        simulate(test, ranger, player, 470, tick -> {
+            if (tick == 10 || tick == 370) {
+                test.assertTrue(ranger.getTarget() == player, "Lost the search during a long occlusion");
+                for (int x = 36; x <= 40; x++) {
+                    for (int z = 10; z <= 14; z++) {
+                        for (int y = 1; y <= 4; y++) {
+                            if (x == 36 || x == 40 || z == 10 || z == 14 || y == 4) {
+                                test.setBlock(x, y, z, tick == 10 ? Blocks.BRICKS : Blocks.AIR);
+                            }
+                        }
+                    }
+                }
+            }
+            if (tick == 360) {
+                test.assertTrue(!ranger.hasLineOfSight(player) && ranger.arrowsFired == 0, "Acted through a solid wall");
+                test.assertTrue(ranger.distanceToSqr(start) > 10 * 10, "Never moved to another region");
+            }
+            if (tick == 470) test.assertTrue(ranger.arrowsFired > 0, "Failed to resume play when sight returned");
+        });
+    }
+
+    private static void hotbar(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        ranger.setProfile(RangerProfile.PLANNER_TEMPO);
+        var inventory = ranger.inventory();
+        inventory.set(8, new ItemStack(Items.COBBLESTONE, 12));
+        inventory.swap(8, 35);
+        inventory.equip(Items.IRON_SWORD);
+        var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, test.getLevel().registryAccess());
+        ranger.saveWithoutId(output);
+        var saved = output.buildResult();
+        inventory.select(0);
+        inventory.set(35, ItemStack.EMPTY);
+        ranger.load(TagValueInput.create(ProblemReporter.DISCARDING, test.getLevel().registryAccess(), saved));
+        test.assertTrue(inventory.get(1) == ranger.getMainHandItem() && inventory.get(1).is(Items.IRON_SWORD)
+                && inventory.get(0).is(Items.BOW) && inventory.get(35).getCount() == 12, "Lost inventory on reload");
+        inventory.select(0);
+        FakePlayer player = opponent(test, new Vec3(38.5, 1, 12.5));
+        simulate(test, ranger, player, 90, tick -> {
+            if (tick == 11) {
+                test.assertTrue(ranger.isUsingItem(), "Expected an initial draw");
+                player.snapTo(ranger.position().add(1, 0, 0));
+            }
+            if (tick == 21) {
+                test.assertTrue(ranger.getMainHandItem().is(Items.IRON_SWORD) && !ranger.isUsingItem(),
+                        "Did not interrupt draw to switch slots");
+                test.assertTrue(ranger.meleeHits == 1 && player.getHealth() < 80, "Expected one melee hit");
+                player.snapTo(test.absoluteVec(new Vec3(38.5, 1, 12.5)));
+            }
+            if (tick == 90) {
+                test.assertTrue(ranger.getMainHandItem().is(Items.BOW) && ranger.arrowsFired > 0,
+                        "Did not resume ranged play");
+                test.assertTrue(inventory.get(1).is(Items.IRON_SWORD) && inventory.get(35).getCount() == 12,
+                        "Switching slots displaced stored items");
+            }
+        });
+    }
+
+    /** A player can break sight mid-draw and switch equipment on reappearance. */
+    private static void tactics(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        ranger.setProfile(RangerProfile.PLANNER);
+        FakePlayer player = opponent(test, new Vec3(38.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        simulate(test, ranger, player, 110, tick -> {
+            if (tick == 12) {
+                test.assertTrue(ranger.getTarget() == player && ranger.isUsingItem(), "No initial commitment");
+                for (int z = 1; z <= 23; z++) {
+                    for (int y = 1; y <= 4; y++) test.setBlock(24, y, z, Blocks.BRICKS);
+                }
+            }
+            if (tick == 32) {
+                test.assertTrue(ranger.getTicksUsingItem() >= 20, "Lost progress during a short occlusion");
+                test.assertTrue(ranger.arrowsFired == 0, "Released while the player was hidden");
+                for (int z = 1; z <= 23; z++) {
+                    for (int y = 1; y <= 4; y++) test.setBlock(24, y, z, Blocks.AIR);
+                }
+            }
+            if (tick == 40) {
+                test.assertTrue(ranger.arrowsFired == 1, "Did not use the prepared draw on reappearance");
+                player.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            }
+            if (tick == 100) {
+                test.assertTrue(ranger.arrowsFired >= 2, "Stalled after the player switched equipment");
+                player.setGameMode(GameType.CREATIVE);
+            }
+            if (tick == 110) test.assertTrue(ranger.getTarget() == null, "Kept targeting a creative player");
         });
     }
 

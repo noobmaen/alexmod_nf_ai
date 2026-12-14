@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:hotbar",
+  "environment": "alexai:hotbar",
+  "structure": "alexai:field",
+  "max_ticks": 105
+}

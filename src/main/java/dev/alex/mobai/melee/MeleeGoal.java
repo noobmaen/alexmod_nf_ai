@@ -5,11 +5,13 @@ import dev.alex.mobai.ai.PositionQuery;
 import java.util.EnumSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.targeting.TargetingConditions;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 
 /** Chase, sprint-jump and melee. The cover variant briefly breaks line of sight first. */
@@ -43,7 +45,7 @@ final class MeleeGoal extends Goal {
     private boolean validTarget(LivingEntity target) {
         if (target == null || target == mob || !target.isAlive() || target.level() != mob.level()
                 || mob.isAlliedTo(target)) return false;
-        if (mob.bout() == 0) return target instanceof Player;
+        if (mob.bout() == 0) return target instanceof Player player && !player.isCreative() && !player.isSpectator();
         return target instanceof Duelist other && other.bout() == mob.bout();
     }
 
@@ -85,9 +87,11 @@ final class MeleeGoal extends Goal {
         mob.getLookControl().setLookAt(target, 45, 30);
 
         if (mob.hasLineOfSight(target) && mob.isWithinMeleeAttackRange(target)) {
+            mob.inventory().equip(Items.IRON_SWORD);
             mob.getNavigation().stop();
             mob.setSprinting(false);
             if (mob.tickCount >= nextAttack) {
+                mob.swingForAttack(InteractionHand.MAIN_HAND);
                 mob.doHurtTarget(level, target);
                 nextAttack = mob.tickCount + 20;
             }

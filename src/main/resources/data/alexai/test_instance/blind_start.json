@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:blind_start",
+  "environment": "alexai:blind_start",
+  "structure": "alexai:field",
+  "max_ticks": 180
+}

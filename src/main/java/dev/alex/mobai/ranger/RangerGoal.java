@@ -1,7 +1,8 @@
 package dev.alex.mobai.ranger;
 
-import java.util.EnumSet;
 import dev.alex.mobai.ai.Duelist;
+import dev.alex.mobai.ai.SpatialIndex;
+import java.util.EnumSet;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
@@ -22,6 +23,10 @@ final class RangerGoal extends Goal {
     private int nextDraw;
     private int nextAttempt;
     private int repositionUntil;
+    private int nextSwing;
+    private int nextChase;
+    private int chaseUntil;
+    private int retryMelee;
 
     RangerGoal(Ranger mob) {
         this.mob = mob;
@@ -33,7 +38,7 @@ final class RangerGoal extends Goal {
     @Override
     public boolean canUse() {
         if (!mob.hasHome()) mob.setHomeTo(mob.blockPosition(), 48);
-        if (!mob.getMainHandItem().is(Items.BOW)) return false;
+        if (!hasEquipment()) return false;
         engagement.checkImpact(mob, sight);
         if (engagement.intent() != Engagement.Intent.FIGHT) return true;
         if (mob.tickCount < nextScan) return false;
@@ -44,13 +49,17 @@ final class RangerGoal extends Goal {
     @Override
     public boolean canContinueToUse() {
         if (engagement.intent() != Engagement.Intent.FIGHT) return !engagement.finished(mob);
-        return mob.getMainHandItem().is(Items.BOW) && validTarget(mob.getTarget());
+        return hasEquipment() && validTarget(mob.getTarget());
+    }
+
+    private boolean hasEquipment() {
+        return mob.inventory().find(Items.BOW) >= 0 || mob.inventory().find(Items.IRON_SWORD) >= 0;
     }
 
     private boolean validTarget(LivingEntity target) {
         if (target == null || target == mob || !target.isAlive() || target.level() != mob.level()
                 || mob.isAlliedTo(target)) return false;
-        if (mob.bout() == 0) return target instanceof Player;
+        if (mob.bout() == 0) return target instanceof Player player && !player.isCreative() && !player.isSpectator();
         return target instanceof Duelist other && other.bout() == mob.bout();
     }
 
@@ -88,6 +97,8 @@ final class RangerGoal extends Goal {
             sight = new SightHistory();
             plan.reset();
             repositionUntil = 0;
+            chaseUntil = 0;
+            retryMelee = 0;
         }
     }
 
@@ -116,9 +127,11 @@ final class RangerGoal extends Goal {
         if (sight.lastSeen == null) return;
 
         mob.getLookControl().setLookAt(sight.lastSeen.x, sight.lastSeen.y, sight.lastSeen.z, 65, 50);
-        boolean run = plan.tick(level, mob, sight, mob.tickCount < repositionUntil);
-        if (mob.isSprinting() != run) mob.setSprinting(run);
-        if (run || mob.getEyePosition().distanceToSqr(sight.lastSeen) > 76 * 76) {
+        long start = mob.bout() == 0 ? 0 : System.nanoTime();
+        chooseAction(level, target, visible);
+        if (mob.bout() != 0) mob.planNanos += System.nanoTime() - start;
+        if (!mob.getMainHandItem().is(Items.BOW)) return;
+        if (mob.isSprinting() || mob.getEyePosition().distanceToSqr(sight.lastSeen) > 76 * 76) {
             if (mob.isUsingItem()) mob.stopUsingItem();
             return;
         }
@@ -128,6 +141,7 @@ final class RangerGoal extends Goal {
         } else if (visible && sight.exposed >= 2 && mob.getTicksUsingItem() >= 20 && mob.tickCount >= nextAttempt) {
             nextAttempt = mob.tickCount + 4;
             if (RangerBow.release(level, mob, target, sight.motion)) {
+                plan.released();
                 repositionUntil = 0;
                 mob.stopUsingItem();
                 nextDraw = mob.tickCount + 6;
@@ -136,6 +150,67 @@ final class RangerGoal extends Goal {
                 // persistent variant keeps the bow charged and lets the normal
                 // strafe open an angle for the next release attempt.
                 repositionUntil = mob.tickCount + 20;
+            }
+        }
+    }
+
+    private void chooseAction(ServerLevel level, LivingEntity target, boolean visible) {
+        boolean sword = mob.getMainHandItem().is(Items.IRON_SWORD);
+        double gap = visible ? mob.distanceToSqr(target) : Double.POSITIVE_INFINITY;
+        // Navigation can finish in an adjacent cell just outside actual reach.
+        // Give the other plan a turn instead of restarting that same chase forever.
+        if (sword && visible && chaseUntil > 0 && mob.tickCount >= chaseUntil && !mob.isWithinMeleeAttackRange(target)) {
+            retryMelee = mob.tickCount + 40;
+        }
+        boolean canSwitch = mob.tickCount >= retryMelee || visible && mob.isWithinMeleeAttackRange(target);
+        // All profiles can respond to contact. Keep a short commitment after
+        // switching so knockback doesn't cause a slot change every tick.
+        boolean ranged = visible && mob.profile().tactical() && target.isHolding(Items.BOW);
+        boolean engage = ranged
+                ? sword && mob.tickCount < chaseUntil && gap < 4 * 4
+                : gap <= 3.5 * 3.5 || sword && mob.tickCount < chaseUntil && gap < 8 * 8;
+        boolean noBow = mob.inventory().find(Items.BOW) < 0;
+        if (visible && (canSwitch && engage || noBow) && mob.inventory().equip(Items.IRON_SWORD)) {
+            melee(level, target, !sword);
+            return;
+        }
+        if (!mob.inventory().equip(Items.BOW)) {
+            mob.getNavigation().stop();
+            mob.setSprinting(false);
+            return;
+        }
+        if (sword) plan.reset();
+        boolean run = plan.tick(level, mob, sight, mob.tickCount < repositionUntil, Math.max(0, nextDraw - mob.tickCount));
+        if (visible && canSwitch && plan.wantsMelee() && mob.inventory().equip(Items.IRON_SWORD)) {
+            melee(level, target, true);
+        } else if (mob.isSprinting() != run) {
+            mob.setSprinting(run);
+        }
+    }
+
+    private void melee(ServerLevel level, LivingEntity target, boolean switched) {
+        int now = mob.tickCount;
+        if (switched) {
+            mob.getNavigation().stop();
+            nextSwing = Math.max(nextSwing, now + 1);
+            nextChase = now;
+            chaseUntil = now + 24;
+        }
+        if (mob.isWithinMeleeAttackRange(target)) {
+            mob.getNavigation().stop();
+            mob.setSprinting(false);
+            if (now >= nextSwing) {
+                mob.swingForAttack(InteractionHand.MAIN_HAND);
+                if (mob.doHurtTarget(level, target)) mob.meleeHits++;
+                nextSwing = now + 20;
+                nextDraw = now + 6;
+                chaseUntil = now + 24;
+            }
+        } else {
+            mob.setSprinting(true);
+            if (now >= nextChase && SpatialIndex.of(level).requestWalk()) {
+                nextChase = now + 5;
+                mob.getNavigation().moveTo(target, 1);
             }
         }
     }
@@ -151,6 +226,7 @@ final class RangerGoal extends Goal {
     @Override
     public void stop() {
         mob.stopUsingItem();
+        mob.inventory().equip(Items.BOW);
         mob.setTarget(null);
         mob.getNavigation().stop();
         mob.getMoveControl().setWait();

@@ -1,8 +1,9 @@
 package dev.alex.mobai.melee;
 
+import dev.alex.mobai.ai.BoutSurvey;
+import dev.alex.mobai.ai.CombatInventory;
 import dev.alex.mobai.ai.Duelist;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
@@ -16,13 +17,14 @@ import net.minecraft.world.level.storage.ValueOutput;
 
 /** Fast melee duelist used to pressure the ranger in tournament bouts. */
 public final class Melee extends Monster implements Duelist {
+    private final CombatInventory inventory = new CombatInventory(this);
     private MeleeProfile profile = MeleeProfile.DEFAULT;
     private int bout;
 
     public Melee(EntityType<? extends Melee> type, Level level) {
         super(type, level);
         moveControl = new MeleeMoveControl(this);
-        setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+        inventory.set(0, new ItemStack(Items.IRON_SWORD));
         getNavigation().setMaxVisitedNodesMultiplier(0.5F);
     }
 
@@ -44,6 +46,8 @@ public final class Melee extends Monster implements Duelist {
     public MeleeProfile profile() {
         return profile;
     }
+
+    @Override public CombatInventory inventory() { return inventory; }
 
     public void setProfile(MeleeProfile profile) {
         this.profile = profile == null ? MeleeProfile.DEFAULT : profile;
@@ -72,6 +76,7 @@ public final class Melee extends Monster implements Duelist {
     @Override
     protected void addAdditionalSaveData(ValueOutput output) {
         super.addAdditionalSaveData(output);
+        inventory.save(output);
         output.putString("MeleeProfile", profile.id());
         if (bout != 0) output.putInt("MeleeBout", bout);
     }
@@ -81,13 +86,14 @@ public final class Melee extends Monster implements Duelist {
         super.readAdditionalSaveData(input);
         profile = MeleeProfile.byId(input.getStringOr("MeleeProfile", MeleeProfile.DEFAULT.id()));
         bout = input.getIntOr("MeleeBout", 0);
-        if (input.child("equipment").isEmpty()) setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+        inventory.load(input, Items.IRON_SWORD, null);
     }
 
     @Override
     protected void registerGoals() {
         goalSelector.addGoal(0, new FloatGoal(this));
         goalSelector.addGoal(1, new MeleeGoal(this));
+        goalSelector.addGoal(2, new BoutSurvey(this));
         goalSelector.addGoal(2, new RandomLookAroundGoal(this));
     }
 }

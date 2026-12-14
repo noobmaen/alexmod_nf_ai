@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:sweep",
+  "environment": "alexai:sweep",
+  "structure": "alexai:field",
+  "max_ticks": 485
+}

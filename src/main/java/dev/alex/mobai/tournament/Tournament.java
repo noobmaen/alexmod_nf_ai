@@ -44,13 +44,14 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 public final class Tournament {
     private static final Map<String, RangerProfile> BLIND = new LinkedHashMap<>();
     private static TournamentRunner runner;
+    private static PlaySetup play;
     private static HumanSession human;
     private static Series series;
     private static boolean registered;
 
     static {
-        RangerProfile a = RangerProfile.byId(System.getProperty("alexai.tournament.humanA", "guard"));
-        RangerProfile b = RangerProfile.byId(System.getProperty("alexai.tournament.humanB", "kiter_search"));
+        RangerProfile a = RangerProfile.byId(System.getProperty("alexai.tournament.humanA", "kiter_finish"));
+        RangerProfile b = RangerProfile.byId(System.getProperty("alexai.tournament.humanB", RangerProfile.DEFAULT.id()));
         boolean flip = ThreadLocalRandom.current().nextBoolean();
         BLIND.put("A", flip ? b : a);
         BLIND.put("B", flip ? a : b);
@@ -65,6 +66,7 @@ public final class Tournament {
         NeoForge.EVENT_BUS.addListener(Tournament::onServerTick);
         NeoForge.EVENT_BUS.addListener(Tournament::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(Tournament::onPlayerJoin);
+        NeoForge.EVENT_BUS.addListener(Tournament::onPlayerRespawn);
     }
 
     static Path root() {
@@ -72,15 +74,21 @@ public final class Tournament {
     }
 
     private static void onServerStarted(ServerStartedEvent event) {
-        if (System.getProperty("alexai.tournament") == null || runner != null) return;
+        String mode = System.getProperty("alexai.tournament");
+        if (mode == null || runner != null || play != null) return;
         ServerLevel level = event.getServer().overworld();
         configure(level);
+        if (mode.equalsIgnoreCase("play")) {
+            play = new PlaySetup(event.getServer(), level);
+            return;
+        }
         runner = new TournamentRunner(event.getServer(), level, root());
         runner.start();
     }
 
     private static void onServerTick(ServerTickEvent.Post event) {
         if (runner != null) runner.tick();
+        if (play != null) play.tick();
         if (series != null) {
             series.tick();
             if (series.finished()) series = null;
@@ -92,12 +100,20 @@ public final class Tournament {
 
     /** Automated bouts ignore players; put a joining dev client above the grid to watch. */
     private static void onPlayerJoin(PlayerEvent.PlayerLoggedInEvent event) {
+        if (play != null && event.getEntity() instanceof ServerPlayer player) {
+            play.join(player);
+            return;
+        }
         if (runner == null || !(event.getEntity() instanceof ServerPlayer player)) return;
         player.setGameMode(GameType.SPECTATOR);
         Vec3 at = runner.spectatorPos();
         player.teleportTo(player.level(), at.x, at.y, at.z, java.util.Set.of(), 0.0F, 55.0F, true);
         player.sendSystemMessage(Component.literal(
-                "Tournament spectator. Fight arenas are at y=200; /alexai watch returns you to the overview."));
+                "Tournament spectator. Fight arenas are at y=30; /alexai watch returns you to the overview."));
+    }
+
+    private static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (play != null && event.getEntity() instanceof ServerPlayer player) play.respawn(player);
     }
 
     private static int watch(CommandContext<CommandSourceStack> context) {
@@ -155,7 +171,95 @@ public final class Tournament {
                 .then(Commands.literal("series")
                         .then(Commands.literal("start").executes(Tournament::startSeries))
                         .then(Commands.literal("next").executes(Tournament::nextSeries))
-                        .then(Commands.literal("stop").executes(Tournament::stopSeries))));
+                        .then(Commands.literal("stop").executes(Tournament::stopSeries)))
+                .then(fightCommand())
+                .then(kitCommand())
+                .then(Commands.literal("next").executes(Tournament::nextRound))
+                .then(Commands.literal("stop").executes(Tournament::stopPlay))
+                .then(Commands.literal("clear").executes(Tournament::clearFights)));
+    }
+
+    private static int nextRound(CommandContext<CommandSourceStack> context) {
+        if (play == null) {
+            context.getSource().sendFailure(Component.literal("This server is not in play mode"));
+            return 0;
+        }
+        play.next();
+        return 1;
+    }
+
+    private static int stopPlay(CommandContext<CommandSourceStack> context) {
+        if (play == null) {
+            context.getSource().sendFailure(Component.literal("This server is not in play mode"));
+            return 0;
+        }
+        play.stop();
+        context.getSource().sendSuccess(() -> Component.literal("Player tournament stopped"), false);
+        return 1;
+    }
+
+    /**
+     * Literal subcommands rather than a string argument: 26.4 builds the
+     * suggestion tree at startup and rejects argument types it cannot serialize.
+     */
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> fightCommand() {
+        var fight = Commands.literal("fight").executes(context -> fight(context, RangerProfile.DEFAULT.id()));
+        for (String spec : PlaySetup.specs()) {
+            fight.then(Commands.literal(spec).executes(context -> fight(context, spec)));
+        }
+        return fight;
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> kitCommand() {
+        var kit = Commands.literal("kit").executes(context -> kit(context, PlaySetup.DEFAULT_KIT));
+        for (String name : PlaySetup.kits()) {
+            kit.then(Commands.literal(name).executes(context -> kit(context, name)));
+        }
+        return kit;
+    }
+
+    private static int kit(CommandContext<CommandSourceStack> context, String name) {
+        ServerPlayer player = context.getSource().getPlayer();
+        if (player == null) {
+            context.getSource().sendFailure(Component.literal("Only a player can take a kit"));
+            return 0;
+        }
+        if (play == null) {
+            context.getSource().sendFailure(Component.literal("This server is not in play mode"));
+            return 0;
+        }
+        play.kit(player, name);
+        return 1;
+    }
+
+    private static int fight(CommandContext<CommandSourceStack> context, String spec) {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("Only a player can start a fight"));
+            return 0;
+        }
+        if (play == null) {
+            source.sendFailure(Component.literal("This server is not in play mode (start with -Palexai.tournament=play)"));
+            return 0;
+        }
+        try {
+            play.fight(player, spec);
+            return 1;
+        } catch (RuntimeException e) {
+            source.sendFailure(Component.literal(e.getMessage() + ". Profiles: " + String.join(", ", PlaySetup.specs())));
+            return 0;
+        }
+    }
+
+    private static int clearFights(CommandContext<CommandSourceStack> context) {
+        if (play == null) {
+            context.getSource().sendFailure(Component.literal("This server is not in play mode"));
+            return 0;
+        }
+        play.clear();
+        context.getSource().sendSuccess(() -> Component.literal("Cleared spawned opponents"), false);
+        return 1;
     }
 
     private static int startHuman(CommandContext<CommandSourceStack> context, String label) {
