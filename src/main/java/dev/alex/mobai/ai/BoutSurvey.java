@@ -6,9 +6,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.world.level.pathfinder.Path;
 
 /** Before first contact, explore the shared arena without knowing the other spawn. */
-public final class BoutSurvey extends Goal {
+public class BoutSurvey extends Goal {
     private static final int[][] OFFSETS = {{0, 0}, {0, 9}, {9, 0}, {0, -9}, {-9, 0}};
     private static final int[] HEIGHTS = {0, 1, -1, 2, -2};
     private final PathfinderMob mob;
@@ -16,6 +17,7 @@ public final class BoutSurvey extends Goal {
     private int waypoint;
     private int retry;
     private int deadline;
+    private boolean playerArena;
 
     public BoutSurvey(PathfinderMob mob) {
         this(mob, level -> null);
@@ -27,8 +29,13 @@ public final class BoutSurvey extends Goal {
         setFlags(EnumSet.of(Flag.MOVE));
     }
 
+    public void enablePlayerArena() {
+        playerArena = true;
+    }
+
     @Override public boolean canUse() {
-        return mob instanceof Duelist duelist && duelist.bout() != 0 && mob.hasHome() && mob.getTarget() == null;
+        return (playerArena || mob instanceof Duelist duelist && duelist.bout() != 0)
+                && mob.hasHome() && mob.getTarget() == null;
     }
 
     @Override public boolean requiresUpdateEveryTick() { return true; }
@@ -49,13 +56,17 @@ public final class BoutSurvey extends Goal {
         for (int dy : HEIGHTS) {
             BlockPos pos = base.above(dy);
             if (!mob.isWithinHome(pos) || !PositionQuery.canStand(level, mob, pos)) continue;
-            var path = navigation.createPath(pos, 0, 40);
+            var path = approach(level, pos);
             if (path != null && path.canReach() && navigation.moveTo(path, 1)) {
                 mob.setSprinting(true);
                 deadline = now + 110;
             }
             return;
         }
+    }
+
+    protected Path approach(ServerLevel level, BlockPos pos) {
+        return mob.getNavigation().createPath(pos, 0, 40);
     }
 
     @Override public void stop() {

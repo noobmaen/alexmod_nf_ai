@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:footwork",
+  "environment": "alexai:footwork",
+  "structure": "alexai:field",
+  "max_ticks": 25
+}

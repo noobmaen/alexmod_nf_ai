@@ -12,7 +12,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 /** Builds the arena grid with optional relief, layered cover and a town. */
-final class ArenaBuilder {
+public final class ArenaBuilder {
     private static final String[] LAYOUT_NAMES =
             {"canopy", "pillars", "pit", "ruins", "procedural", "plains", "hills", "maze", "town"};
     private static final int CANOPY = 0;
@@ -147,10 +147,7 @@ final class ArenaBuilder {
             case TOWN -> town(level, arena, random, relief, seedIndex);
             default -> { }
         }
-        // Guarantee opening sight between the spawns: a one-block-wide,
-        // two-block-tall passage at spawn foot height through anything grown
-        // or built on the centre line. Spawn pockets remain flat and clear.
-        spawnPlatforms(level, arena, relief, seedIndex);
+        spawnPlatforms(level, arena);
     }
 
     private static void ponds(ServerLevel level, Arena arena, RandomSource random) {
@@ -688,18 +685,17 @@ final class ArenaBuilder {
     }
 
     // ------------------------------------------------------- spawn platforms
-    private static void spawnPlatforms(ServerLevel level, Arena arena, int relief, int seed) {
-        platform(level, arena, arena.spawnA(), relief, seed);
-        platform(level, arena, arena.spawnB(), relief, seed);
+    private static void spawnPlatforms(ServerLevel level, Arena arena) {
+        platform(level, BlockPos.containing(arena.spawnA()), arena.min().getY(), 1);
+        platform(level, BlockPos.containing(arena.spawnB()), arena.min().getY(), -1);
         System.out.println("[alexai-tournament] " + arena.name() + " spawnPlatforms=2");
     }
 
-    private static void platform(ServerLevel level, Arena arena, Vec3 spawn, int relief, int seed) {
-        int cx = (int) Math.floor(spawn.x);
-        int cz = (int) Math.floor(spawn.z);
-        int deck = (int) Math.floor(spawn.y) - 1;
-        int ground = arena.min().getY();
-        int dir = spawn.x < arena.center().getX() + 0.5 ? 1 : -1;
+    /** Shared with the stair-descent GameTests. */
+    public static void platform(ServerLevel level, BlockPos spawn, int ground, int dir) {
+        int cx = spawn.getX();
+        int cz = spawn.getZ();
+        int deck = spawn.getY() - 1;
         for (int dx = -4; dx <= 4; dx++) {
             for (int dz = -4; dz <= 4; dz++) {
                 for (int y = deck + 1; y <= deck + 4; y++) air(level, cx + dx, y, cz + dz);

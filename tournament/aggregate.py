@@ -15,8 +15,8 @@ def load_bouts(folder):
 
 
 def main():
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: aggregate.py <parallel-run-directory>")
+    if len(sys.argv) not in (2, 4):
+        raise SystemExit("usage: aggregate.py <parallel-run-directory> [shards rounds]")
     parent = Path(sys.argv[1]).resolve()
     shard_dirs = sorted((d for d in parent.glob("shard-*") if d.is_dir()),
                         key=lambda d: int(d.name.split("-")[-1]))
@@ -24,6 +24,11 @@ def main():
         raise SystemExit(f"no shard-* directories in {parent}")
 
     rows, shard_counts, problems = [], {}, []
+    if len(sys.argv) == 4:
+        expected_dirs = {f"shard-{i}" for i in range(int(sys.argv[2]))}
+        missing = expected_dirs - {d.name for d in shard_dirs}
+        if missing:
+            problems.append(f"missing shards: {sorted(missing)}")
     for folder in shard_dirs:
         bouts = load_bouts(folder)
         shard_counts[folder.name] = len(bouts)
@@ -42,7 +47,8 @@ def main():
     rows.sort(key=lambda r: r["round"])
 
     pair_counts = Counter(tuple(sorted((r["left"], r["right"]))) for r in rows)
-    expected = max(pair_counts.values()) if pair_counts else 0
+    observed = max(pair_counts.values(), default=0)
+    expected = int(sys.argv[3]) if len(sys.argv) == 4 else observed
     for pair, count in sorted(pair_counts.items()):
         if count != expected:
             problems.append(f"{pair}: {count} bouts, expected {expected}")
@@ -110,7 +116,7 @@ def main():
     out.append(f"- Bouts: {len(rows)}")
     out.append(f"- Draws: {draws}")
     out.append(f"- Pairings: {len(pair_counts)}")
-    out.append(f"- Bouts per pairing: {expected}")
+    out.append(f"- Bouts per pairing: {observed}")
     out.append(f"- Mean duration: {ticks / len(rows) / 20.0:.1f} s")
     out.append(f"- Mean distance: {distance / len(rows):.1f} blocks")
     out.append(f"- Decisive sides: left {left_wins}, right {right_wins}")
@@ -143,7 +149,7 @@ def main():
     (merged / "summary.md").write_text("\n".join(out))
     (merged / "shards.json").write_text(json.dumps(
         {"shards": shard_counts, "bouts": len(rows), "problems": problems,
-         "traces": linked, "pairs": len(pair_counts), "perPair": expected}, indent=2))
+         "traces": linked, "pairs": len(pair_counts), "perPair": observed}, indent=2))
 
     print("\n".join(out[:9]))
     print(f"aggregated -> {merged}")

@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:blind_steps",
+  "environment": "alexai:blind_steps",
+  "structure": "alexai:field",
+  "max_ticks": 275
+}

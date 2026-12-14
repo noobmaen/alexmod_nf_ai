@@ -11,9 +11,9 @@ There is no natural spawning. Creative and Spectator players are ignored.
 
 * **Sight:** a fully visible player can be spotted up to 112 blocks away. Vanilla
   visibility modifiers apply. A lost target is hunted around its last known
-  position; outside duels the default search lasts up to 15 seconds.
-  `planner_global` allows 45 seconds for a wider search. `edge_peek` and
-  `edge_rotate` remember their opponent for two minutes after losing sight.
+  position. The default `edge_rotate_bound` tries a new region after three
+  seconds out of sight and remembers its opponent for up to two minutes.
+  Outside duels `planner_global` allows 45 seconds and `planner_tempo` allows 15.
 * **Choosing fights:** the ranger treats its initial position as home. It limits
   local destinations to a 48-block radius and can abandon an outward chase
   earlier. After breaking off it remembers the area or direction for 20 seconds.
@@ -38,8 +38,8 @@ There is no natural spawning. Creative and Spectator players are ignored.
 The ranger uses a server-side vanilla `Goal` and `GroundPathNavigation`.
 `ranger/RangerPlan` scores nearby destinations and shares the worker's per-level
 walk budget. `RangerMoveControl` handles strafing and jumps. The planner uses
-short local paths even at long sight distances. `planner_global` can instead
-request a longer route to a selected region. Large mazes and complex
+short local paths even at long sight distances. `planner_global` and
+the sweep family (including `edge_rotate_bound`) can request a longer route to a selected region. Large mazes and complex
 vertical terrain can still defeat it. Baritone isn't required: its published
 26.3 build uses a client player context, while this mob runs on a 26.4 server.
 
@@ -47,8 +47,13 @@ The `alexai:ranger` GameTest checks an older save's movement speed, detection
 at 96 blocks, a moving target, draw slowdown, sprint-jump retreat, a successful
 melee rush and disengagement in Creative. Other scenarios check a pillar, a
 pit, taking and holding low cover, leaving an exposed opening for shelter,
-reacting to an unseen hit and breaking off a lure. They run in separate
-batches so each ranger can only see its own test player.
+reacting to an unseen hit and breaking off a lure. `canopy_steps` and
+`blind_steps` use the tournament spawn platform and a low leaf ceiling.
+They check that the ranger uses the interior stairs and finds the player,
+both after losing sight and from a blind opening on the opposite side.
+`forced_steps` seals the interior exit and checks that the ranger still
+gets through. The tests run in separate batches so each ranger can only
+see its own test player.
 
 Try the wider positioning experiment with
 `/summon alexai:ranger ~ ~ ~ {RangerProfile:"planner_global"}`.
@@ -84,19 +89,42 @@ The ranger's profiles are selectable the same way with
 `planner`, `planner_tempo`, `planner_global`, `hybrid`, `edge_peek`, `edge_rotate`,
 `edge_rotate_quick`, `edge_rotate_patient`, `edge_rotate_bold`,
 `edge_rotate_careful`, `edge_rotate_deep`, `edge_rotate_shallow`,
-`edge_rotate_steady`). The promoted default is `planner_tempo`;
+`edge_rotate_steady`, `edge_rotate_sweep`, `edge_rotate_bound`). The promoted default is `edge_rotate_bound`;
 `/summon alexai:ranger ~ ~ ~` uses it.
 
 ### Combat inventory
 
 Both combat mobs have nine hotbar slots (0–8) and 27 reserve slots (9–35).
-Rangers start with a bow and iron sword. Every profile can switch to melee
+Rangers start with a bow, iron sword and 32 bread. Every profile can switch to melee
 at close range, interrupting a draw, and switch back when the opponent moves
 away. Duelists start with their sword. `CombatInventory` selects items by
 slot, can swap a reserve stack into the hotbar and keeps the selected stack
 in vanilla main-hand equipment. Other items and the selection persist under
 `CombatInventory`. The slots accept ordinary item stacks, including supplies
 for future potion and building actions.
+
+### Ranger health and hunger
+
+Rangers have 28 HP and start with 20 food and 5 saturation. Like players,
+they spend exhaustion on sprinting, swimming, jumps, successful melee attacks,
+damage taken and natural healing. At 6 food or less they cannot sprint.
+Regeneration follows the server's natural regeneration rule: fast at full
+food with saturation, slow at 18+ otherwise. Empty food causes starvation
+according to difficulty. The four vanilla food fields persist alongside health
+and inventory. Use `/data get entity @e[type=alexai:ranger,limit=1,sort=nearest] foodLevel`
+to inspect one. The play-series sidebar shows ranger health and food.
+
+An injured ranger can eat whenever hungry; a healthy one waits until it can
+use a whole loaf. It prefers a break in sight or a gap of at least 32 blocks,
+and interrupts eating if a visible opponent closes inside 8 blocks.
+Bread takes the normal 32 ticks to consume and restores food and saturation,
+not HP directly. Empty stacks stay empty across saves.
+
+The `alexai:ranger_food` GameTest compares health, food and saturation against
+a vanilla fake player's `FoodData` on every tick of a 320-tick sequence. It
+also checks interrupted meals, old inventories, depletion and save/reload.
+
+### Blinded series
 
 For the blinded live series against every variant:
 
@@ -106,8 +134,8 @@ For the blinded live series against every variant:
 /alexai series stop
 ```
 
-The series gives every non-cheat variant two matches and the strong variants
-(`planner_tempo`, `planner`, `utility`) two extra. Labels are shuffled; the mapping is written under
+The series gives each included variant two matches and the strong variants
+(`edge_rotate_bound`, `planner_tempo`, `planner`, `utility`) two extra. Labels are shuffled; the mapping is written under
 `tournament/results/live-<timestamp>/mapping.json` and not shown until the end.
 The sidebar tracks the current label, match number, player/ranger wins and
 remaining matches; each ranger has an aqua `Ranger <label>` nametag.
@@ -139,8 +167,8 @@ The joiner is opped, is not made a spectator, and is automatically placed in
 the arena tournament: it builds the same 16-arena map as the headless harness
 (now floating at `y=30`), teleports the player into a random arena for each
 round, alternates which corner the player starts from, and pits them against
-every bot in shuffled order. The three strongest
-variants (`planner_tempo`, `planner`, `utility`) get 5 rounds each; all other
+the selected bots in shuffled order. Four benchmark
+variants (`edge_rotate_bound`, `planner_tempo`, `planner`, `utility`) get 5 rounds each; all other
 ranger and melee variants get 2. Rounds end on death, leaving the arena or a
 2-minute cap. The sidebar shows progress and score; results and a per-profile
 summary are written to `tournament/results/play-<timestamp>/`.
@@ -196,7 +224,7 @@ Ranger and melee tactics can be compared headlessly:
 * `planner` compares three-action sequences under two different estimates of
   the opponent's timing, then reconsiders the first action as observations change.
 * `planner_tempo` also remembers observed evasions, estimates recovery from the
-  opponent's visible actions and moves during its own cooldown. **Default.**
+  opponent's visible actions and moves during its own cooldown.
 * `planner_global` adds a 7×7 map of candidate regions around home. It looks for
   an overlook, room to move back toward the interior, or a new view of the
   opponent's last known neighborhood. It remembers recently visited and failed
@@ -222,6 +250,23 @@ Ranger and melee tactics can be compared headlessly:
   sweep the peek clearance from 0.16 to 0.56 blocks, and
   `edge_rotate_wall_light`/`_wall_heavy` split trunk and wall clearance.
   `edge_rotate_deep_hold` keeps the deep peek but never rotates.
+* Three variants share `edge_rotate_deep_max`'s 0.40 clearance.
+  `edge_rotate_sheltered` waits for five consecutive ticks out of sight before
+  eating in a fight, unless hunger prevents sprinting. `edge_rotate_sweep`
+  tries a new region after 60 ticks without sight. `edge_rotate_survival`
+  combines both changes.
+* Three recovery experiments start from `edge_rotate_sweep`.
+  `edge_rotate_tuck` keeps steering to a nearby hiding point while eating
+  and checks that the post is still usable each tick. `edge_rotate_rest` can
+  pause out of sight at 65% HP or less while saturated. It aims to recover
+  6 HP, with a 120-tick window and a 160-tick cooldown. Sight returning
+  or a new hit ends the pause. `edge_rotate_refuge` combines both behaviors.
+* `edge_rotate_glide`, `edge_rotate_bound` and `edge_rotate_skip` use the
+  sweep profile's choices but steer short sidesteps directly on clear ground.
+  `glide` blends the intended step with current momentum. **`bound` (default)** can also
+  jump if the longer landing lane is level and has headroom. `skip` shortens
+  the sprint commitment from five ticks to two on jumps. Blocked lanes
+  fall back to ordinary navigation.
 * `edge_rotate_counter` waits a few ticks inside cover while the opponent
   holds a fully drawn bow, then peeks. `edge_rotate_counter_light` repeats
   that at the 0.24 clearance. `edge_rotate_hunter` also leaves cover for a
@@ -260,7 +305,7 @@ The headless server uses port 25566 so it can start while `runPlay` uses 25565.
 Run a ranger-vs-ranger round-robin (different variants, never self-play):
 
 ```sh
-./gradlew runTournament -Pmode=ranger -Prounds=20 -Pticks=800 -Pconcurrent=16 -Psprint=true
+./gradlew runTournament -Pmode=ranger -Prounds=32 -Pticks=1600 -Pconcurrent=16 -Psprint=true
 ```
 
 Run ranger-vs-melee:
@@ -269,7 +314,7 @@ Run ranger-vs-melee:
 ./gradlew runTournament -Pmode=melee -Prounds=20 -Pconcurrent=16 -Psprint=true
 ```
 
-Run both in one session, which is the default evaluation:
+Run both in one session:
 
 ```sh
 ./gradlew runTournament -Pmode=both -Prounds=20 -Pconcurrent=16 -Psprint=true \
@@ -351,6 +396,8 @@ For a tactical A/B run with matched opponents:
 python3 tournament/compare.py tournament/results/pilot-YYYYMMDD-HHMMSS --against kiter_jink,kiter_press
 ```
 
+Repeat with `-PrangerBread=false` (`RANGER_BREAD=false` for `parallel.sh`)
+for a no-bread control. Rangers still start with full food and 5 saturation.
 Repeat with `-PrangerMelee=false` for a bow-only control, or use
 `-Pprofiles=planner_tempo,planner_tempo:bow` to vary only the loadout within
 one pairing. Replace the example directory with the actual run directory.
@@ -374,6 +421,13 @@ rotations to another position, excluding side switches at the same post.
 These counters also appear in the play server's `rounds.jsonl`. For a melee
 duelist, `edges` counts completed slides out of cover (`edgesLeft` and
 `edgesRight` in the headless `bouts.jsonl`).
+`bread`, `healed` and `finalFood` are per-bout averages for rangers. `tucks`
+counts meals started with a valid hiding point, and `restTicks` measures
+recovery pauses excluding time spent eating. `steps` counts direct sidesteps
+and `jumpSteps` counts the subset requesting a jump. `bypasses` counts
+alternate routes found for blind descents. Damage
+includes HP lost and then regenerated. The trace's use flag tracks bow draws,
+so finishing a meal doesn't count as cancelling a draw.
 Score gives a draw half a point. `meleeHits` is the total number of successful
 ranger melee hits. `stalled%` counts fights with four consecutive
 unanswered shots; `recovered%` and `replyTicks` measure whether and how soon
@@ -383,7 +437,84 @@ from two-tick samples. `planUs/tick` is wall time in the movement/decision
 step divided by bout ticks, including local path requests and excluding the
 rest of the server tick.
 
-### Edge comparison (2026-12-14)
+### Food and search comparison (2026-12-14)
+
+The headless cap is now 1,600 ticks (80 seconds). Each row compares two
+runs with identical pairings, maps and sides, with natural regeneration
+enabled in both. The 800-tick test used four profiles and the 1,600-tick test
+used six. Duration includes timeouts. Bread increased average duration on all
+16 maps in both comparisons.
+
+| Tick limit | Bouts per arm | Seconds without → with bread | HP regenerated per ranger | Timeout rate |
+|---|---:|---:|---:|---:|
+| 800 | 768 | 29.12 → 32.39 | 4.03 → 8.04 | 34.2% → 49.1% |
+| 1,600 | 960 | 34.18 → 43.59 | 3.93 → 11.58 | 8.4% → 18.0% |
+
+```sh
+profiles=edge_rotate_deep_max,edge_rotate_sheltered,edge_rotate_sweep,edge_rotate_survival,kiter_finish,planner_tempo
+./gradlew runTournament -Pprofiles="$profiles" -Prounds=64 -Pticks=1600 -PrangerBread=false
+./gradlew runTournament -Pprofiles="$profiles" -Prounds=64 -Pticks=1600
+tournament/.venv/bin/python tournament/analyze_food.py \
+  tournament/results/pilot-20261214-food-long-control tournament/results/pilot-20261214-food-long
+```
+
+In the 1,920-bout `food-factor` and 960-bout `food-long` runs, against
+`kiter_finish` and `planner_tempo`, enabling the sweep reduced timeouts from
+274/768 to 222/768. Score was similar (63.2% → 64.3%). Delaying meals
+until five ticks out of sight scored 62.0% vs 65.6% without the delay.
+The 3,584-bout `food-confirm` run included all three melee controls.
+`edge_rotate_sweep` scored 68.6% overall, close to `edge_rotate_deep_max`
+at 68.8%. It went 92–25–11 against `planner_tempo` and 303–81–0
+against the three melee profiles combined.
+
+The final `food-rematch` ran 3,072 bouts (16 per side on each map per
+pairing). `edge_rotate_sweep` beat the previous default `planner_tempo`
+359–124–29. Against `kiter_finish` the sweep reduced timeouts from 278/512
+to 199/512, turning draws into both wins and losses. Its score advantage
+over `edge_rotate_deep_max` against common opponents was inconclusive
+(+1.2 percentage points, 95% interval −2.2 to +4.5). The reason to prefer
+the sweep over that control is fewer stalls.
+
+```sh
+ROUNDS=512 TICKS=1600 MODE=ranger \
+PROFILES=kiter_finish,edge_rotate_sweep,planner_tempo,edge_rotate_deep_max \
+./tournament/parallel.sh
+```
+
+### Recovery and movement experiments (2026-12-14)
+
+`refuge-screen` tested the four recovery combinations against each other,
+`planner` and `kiter_finish` (1,920 bouts). `refuge-direct` repeated just
+the four-way round robin with the profile order reversed (1,536 bouts).
+The combined profile healed 13.05 HP per bout vs 12.00 for sweep in the
+first run, but scored 51.7% vs 55.2%. In the second run it went 101–127–28
+against sweep. Neither recovery change was promoted. The `alexai:refuge`
+GameTest verifies an interrupted recovery when a tree disappears.
+
+`edge_rotate_bound` led all four movement runs. The `alexai:footwork`
+GameTest checks a blocked lane, a low ceiling and an actual jump. Each
+run used all 16 maps from both sides with an 80-second limit. Scores count
+draws as half a win; compare within rows because the opponents vary.
+
+| Tournament | Bouts | Bound | Sweep |
+|---|---:|---:|---:|
+| `step-screen` | 1,920 | 58.4% | 50.9% |
+| `step-confirm` | 3,840 | 59.9% | 56.4% |
+| `step-holdout` | 4,608 | 57.7% | 55.3% |
+| `step-mixed` | 3,456 | 69.7% | 66.0% |
+
+Excluding the screen, against the same other ranger profiles (3,072 games
+each), bound gained 3.6 percentage points, with about 13% timeouts for
+both. Head-to-head was close: bound scored 50.8% in 1,248 games. The
+advantage against varied opponents motivated the promotion.
+
+```sh
+ROUNDS=768 MODE=ranger \
+PROFILES=edge_rotate_sweep,edge_rotate_bound,planner,edge_rotate_deep_max \
+./tournament/parallel.sh
+```
+
+### Edge comparison (2026-12-14, before food)
 
 `pilot-20261214-040212` ran 2,560 bouts, 256 per pairing across 16 arenas.
 Each pairing played eight times from each side of each map. Results are W–L–D.
@@ -552,9 +683,27 @@ cut cleanly through trees, walls and terraces. Starting sight is no longer
 guaranteed by carving a passage; the duelists begin on high ground and can
 survey or descend when a tree or roof blocks the line.
 
-In automated bouts a low-priority survey goal remains as a fallback if a bout
-starts without a target, moving both mob types toward waypoints around the
-arena center until normal perception finds an opponent. `planner_global` first
+On a blind approach, rangers check upcoming stairs for a one-way view:
+can someone below see the ranger's legs or torso while its eyes are
+obstructed? They use the last sighting and sample possible standing spots
+downhill, without querying a hidden player's location. If an exposed stair
+is ahead, a second bounded path search excludes that lane and disallows
+drops greater than one block. The ranger tries to rejoin beyond the stairs
+and resumes normal decisions when sight returns. If the stair is the only
+way down, it tries to sprint through. The same lower-body check penalizes
+ordinary repositioning spots where the last observed opponent can see the
+ranger's body but the ranger lacks a clear view back. `edge_rotate_bound_direct`
+keeps the old route selection as an A/B control.
+
+In `pilot-20261214-stairs-confirm-shards8` (2,560 bouts), the ranger took
+the inside stairs in 32/32 openings on the west `canopy` platform versus
+0/32 for the control. Against the three common opponents the profiles scored
+61.65% and 61.26% respectively (768 games each). This is a fix for the
+one-way exposure, with no clear overall score advantage.
+
+In automated bouts a low-priority survey goal moves both mob types toward
+waypoints around the arena center until normal perception finds an opponent.
+Player tournaments also enable this survey for rangers. `planner_global` first
 chooses an observation point with views of several approaches. Surveying uses
 the shared home position and terrain, never the other spawn or an unseen
 entity. The `blind_start` and `sweep` GameTests cover first contact behind a
@@ -565,7 +714,7 @@ all 224 obstructed starts reached contact and dealt damage. Against the
 same four opponents on `ruins`, first contact averaged 25.7 ticks for
 `planner_global` and 43.4 for `planner_tempo`. Faster contact didn't translate
 to a consistent win advantage: global went 119–127–10 against tempo across
-the rotation. `planner_tempo` remains the default.
+the rotation. `planner_tempo` was the default at the time.
 
 Three bouts against melee `cover` had both mobs idle in view for over 150
 samples. After limiting unsuccessful melee chases, a 1,024-bout rematch

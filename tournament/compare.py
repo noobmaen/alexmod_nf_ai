@@ -75,14 +75,21 @@ def main():
                 c.update(games=1, wins=r["winner"] == name, draws=r["winner"] == "draw",
                          dealt=r["damageTo" + opposite], taken=r["damageTo" + side],
                          shots=r["shots" + side], idle=r["idleVisible" + side],
-                         hits=r.get("rangerHits" + side, 0),
+                          hits=r.get("rangerHits" + side, 0),
+                          meals=r.get("bread" + side, 0), healed=r.get("healed" + side, 0),
+                          food=r.get("food" + side, 0), foodGames=("food" + side) in r,
+                          tucks=r.get("tucks" + side, 0), rest=r.get("restTicks" + side, 0),
+                          recoveryGames=("restTicks" + side) in r,
+                          steps=r.get("steps" + side, 0), jumps=r.get("jumpSteps" + side, 0),
+                          stepGames=("steps" + side) in r,
+                          bypasses=r.get("bypasses" + side, 0), bypassGames=("bypasses" + side) in r,
                          peeks=r.get("peeks" + side, 0), changes=r.get("changes" + side, 0),
                          swaps=r.get("swaps" + side, 0), tries=r.get("tries" + side, 0),
                          exposed=r["visible" + side], ticks=r["ticks"],
                          nanos=r.get("planNanos" + side, 0))
     if not groups:
         parser.error("No ranger bouts matched those filters.")
-    print("profile group W L D score% dealt taken meleeHits cancels/shot stalled% recovered% replyTicks idle% planUs/tick noContact firstTick peeks changes swaps tries")
+    print("profile group W L D score% dealt taken meleeHits cancels/shot stalled% recovered% replyTicks idle% planUs/tick noContact firstTick peeks changes swaps tries bread healed finalFood tucks restTicks steps jumpSteps bypasses")
     for (name, split), c in sorted(groups.items()):
         n, w, d = c["games"], c["wins"], c["draws"]
         print(name, split or "all", w, n - w - d, d, ratio(100 * w + 50 * d, n),
@@ -90,7 +97,11 @@ def main():
               ratio(100 * c["stalled"], n), ratio(100 * c["recoveries"], c["streaks"]),
               ratio(c["delay"], c["recoveries"]), ratio(100 * c["idle"], c["exposed"]),
               ratio(c["nanos"], 1000 * c["ticks"]), c.get("noContact", "-"), ratio(c["first"], c["contacts"]),
-              c["peeks"], c["changes"], c["swaps"], c["tries"])
+              c["peeks"], c["changes"], c["swaps"], c["tries"],
+              ratio(c["meals"], c["foodGames"]), ratio(c["healed"], c["foodGames"]),
+              ratio(c["food"], c["foodGames"]), ratio(c["tucks"], c["recoveryGames"]),
+              ratio(c["rest"], c["recoveryGames"]), ratio(c["steps"], c["stepGames"]),
+              ratio(c["jumps"], c["stepGames"]), ratio(c["bypasses"], c["bypassGames"]))
 
 
 if __name__ == "__main__":

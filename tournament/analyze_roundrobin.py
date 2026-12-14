@@ -145,19 +145,23 @@ def main():
             cells.append(f"{group[:4]} {100*diff:+5.1f}+-{100*1.96*sd:4.1f}")
         print(f"{v:26s} " + "  ".join(cells))
 
-    formula = (f"peeks ~ C(v, Treatment(reference='{reference}')) + C(group) + "
-               f"C(o, Treatment(reference='{reference}'))")
-    peek = smf.glm(formula, data=p, offset=p.logticks, family=sm.families.Poisson()).fit(
-        cov_type="cluster", cov_kwds={"groups": p.pair})
-    print("\nPeek rate ratios vs reference (Poisson, exposure ticks):")
-    for v in names:
-        if v == reference:
-            continue
-        key = f"C(v, Treatment(reference='{reference}'))[T.{v}]"
-        if key not in peek.params:
-            continue
-        b, se = peek.params[key], peek.bse[key]
-        print(f"{v:26s} x{np.exp(b):4.2f}  95% [{np.exp(b-1.96*se):4.2f},{np.exp(b+1.96*se):4.2f}]")
+    # A non-peeking control has a structural zero, not a finite log rate.
+    totals = p.groupby("v").peeks.sum()
+    peeking = totals[totals > 0].index
+    if reference not in peeking or len(peeking) < 2:
+        print("\nPeek rate ratios unavailable: need a peeking reference and comparator.")
+    else:
+        sample = p[p.v.isin(peeking)]
+        formula = f"peeks ~ C(v, Treatment(reference='{reference}')) + C(group) + C(o)"
+        peek = smf.glm(formula, data=sample, offset=sample.logticks, family=sm.families.Poisson()).fit(
+            cov_type="cluster", cov_kwds={"groups": sample.pair})
+        print("\nPeek rate ratios vs reference (peeking profiles only, Poisson, exposure ticks):")
+        for v in peeking:
+            if v == reference:
+                continue
+            key = f"C(v, Treatment(reference='{reference}'))[T.{v}]"
+            b, se = peek.params[key], peek.bse[key]
+            print(f"{v:26s} x{np.exp(b):4.2f}  95% [{np.exp(b-1.96*se):4.2f},{np.exp(b+1.96*se):4.2f}]")
 
     print("\nTimeout rate by arena group (%):")
     table = (p.pivot_table(index="v", columns="group", values="timeout", aggfunc="mean")

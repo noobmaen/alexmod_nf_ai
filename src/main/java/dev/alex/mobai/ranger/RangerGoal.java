@@ -11,12 +11,14 @@ import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.targeting.TargetingConditions;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.gamerules.GameRules;
 
 /** One owner for movement, sight memory and item use, updated before vanilla navigation. */
 final class RangerGoal extends Goal {
     private static final TargetingConditions SIGHT = TargetingConditions.forCombat().range(Ranger.SIGHT);
     private final Ranger mob;
     private final RangerPlan plan = new RangerPlan();
+    private final BlindDescent descent = new BlindDescent();
     private EdgePlan edge;
     private final Engagement engagement = new Engagement();
     private SightHistory sight = new SightHistory();
@@ -32,6 +34,10 @@ final class RangerGoal extends Goal {
     private int nextHunt;
     private int huntUntil;
     private boolean hunting;
+    private int retryMeal;
+    private int restUntil;
+    private int nextRest;
+    private float restGoal;
 
     RangerGoal(Ranger mob) {
         this.mob = mob;
@@ -43,18 +49,84 @@ final class RangerGoal extends Goal {
     @Override
     public boolean canUse() {
         if (!mob.hasHome()) mob.setHomeTo(mob.blockPosition(), 48);
-        if (!hasEquipment()) return false;
+        if (!hasEquipment()) return needsMeal();
         engagement.checkImpact(mob, sight);
         if (engagement.intent() != Engagement.Intent.FIGHT) return true;
-        if (mob.tickCount < nextScan) return false;
-        scan(getServerLevel(mob), null);
-        return validTarget(mob.getTarget());
+        if (mob.tickCount >= nextScan) scan(getServerLevel(mob), null);
+        return validTarget(mob.getTarget()) || needsMeal();
     }
 
     @Override
     public boolean canContinueToUse() {
         if (engagement.intent() != Engagement.Intent.FIGHT) return !engagement.finished(mob);
-        return hasEquipment() && validTarget(mob.getTarget());
+        return mob.getTarget() == null ? needsMeal() : hasEquipment() && validTarget(mob.getTarget());
+    }
+
+    private boolean needsMeal() {
+        int food = mob.getFoodData().getFoodLevel();
+        return food < 20 && (food <= 15 || mob.canHealNaturally())
+                && mob.tickCount >= retryMeal && mob.inventory().find(Items.BREAD) >= 0;
+    }
+
+    /** Commit to the normal item-use time unless an opponent closes the gap. */
+    private boolean eat(ServerLevel level, boolean visible) {
+        if (mob.getUseItem().is(Items.BREAD)) {
+            if (!visible || mob.distanceToSqr(mob.getTarget()) >= 8 * 8) {
+                if (edge != null && !edge.tuck(level, mob, sight)) edge = null;
+                return true;
+            }
+            mob.stopUsingItem();
+            retryMeal = mob.tickCount + 40;
+            edge = null;
+            return false;
+        }
+        if (!needsMeal()) return false;
+        // A momentary break in sight isn't a meal window. Keep the current
+        // action until the opening lasts, unless hunger already prevents sprinting.
+        if (mob.profile().shelteredMeals() && mob.getTarget() != null
+                && mob.getFoodData().hasEnoughFood() && sight.unseen < 5) return false;
+        if (visible && (mob.distanceToSqr(mob.getTarget()) < 32 * 32
+                || mob.isUsingItem() && mob.getTicksUsingItem() >= 12)) return false;
+        if (!mob.inventory().equip(Items.BREAD)) return false;
+        mob.getNavigation().stop();
+        mob.getMoveControl().setWait();
+        mob.setSprinting(false);
+        if (mob.profile().tucks() && edge != null && edge.tuck(level, mob, sight)) mob.tuckedMeals++;
+        else edge = null;
+        plan.reset();
+        mob.startUsingItem(InteractionHand.MAIN_HAND);
+        return true;
+    }
+
+    /** Spend a bounded part of an occlusion on fast regeneration. Eating
+     * still costs time and a loaf, and the same deadline spans multiple meals. */
+    private boolean recover(ServerLevel level) {
+        int now = mob.tickCount;
+        if (sight.unseen < 2 || sight.lastSeen == null || mob.hurtTime > 0
+                || mob.getEyePosition().distanceToSqr(sight.lastSeen) < 10 * 10
+                || !level.getGameRules().get(GameRules.NATURAL_HEALTH_REGENERATION)) {
+            restUntil = 0;
+            return false;
+        }
+        if (mob.getFoodData().getFoodLevel() < 20 || mob.getFoodData().getSaturationLevel() <= 0) return false;
+        if (now >= restUntil) {
+            if (now < nextRest || mob.getHealth() > mob.getMaxHealth() * 0.65F || sight.unseen > 42) return false;
+            restUntil = now + 120;
+            nextRest = restUntil + 160;
+            restGoal = Math.min(mob.getMaxHealth(), mob.getHealth() + 6);
+            mob.getNavigation().stop();
+            mob.getMoveControl().setWait();
+            mob.setSprinting(false);
+            mob.stopUsingItem();
+            plan.reset();
+            edge = null;
+        }
+        if (mob.getHealth() >= restGoal) {
+            restUntil = 0;
+            return false;
+        }
+        mob.restTicks++;
+        return true;
     }
 
     private boolean hasEquipment() {
@@ -97,6 +169,7 @@ final class RangerGoal extends Goal {
             }
         }
         if (best != current) {
+            descent.cancel(mob);
             mob.setTarget(best);
             engagement.start();
             sight = new SightHistory();
@@ -105,6 +178,7 @@ final class RangerGoal extends Goal {
             repositionUntil = 0;
             chaseUntil = 0;
             retryMelee = 0;
+            restUntil = 0;
             lastLandedHit = 0;
             nextHunt = 0;
             huntUntil = 0;
@@ -116,10 +190,11 @@ final class RangerGoal extends Goal {
     public void tick() {
         if (!canContinueToUse()) return;
         ServerLevel level = getServerLevel(mob);
-        if (mob.tickCount >= nextScan) scan(level, mob.getTarget());
+        if (mob.tickCount >= nextScan && hasEquipment()) scan(level, mob.getTarget());
         LivingEntity target = mob.getTarget();
         if (!validTarget(target)) {
             if (engagement.intent() != Engagement.Intent.FIGHT) withdraw(level);
+            else eat(level, false);
             return;
         }
         if (mob.getLastHurtMob() == target && mob.getLastHurtMobTimestamp() != lastLandedHit) {
@@ -128,22 +203,36 @@ final class RangerGoal extends Goal {
             nextHunt = 0;
         }
         boolean visible = SIGHT.test(level, mob, target);
-        if (visible) sight.observe(level, mob, target, target.getBoundingBox().getCenter());
-        else sight.loseSight(level, mob);
+        if (visible) {
+            descent.cancel(mob);
+            sight.observe(level, mob, target, target.getBoundingBox().getCenter());
+        } else {
+            sight.loseSight(level, mob);
+        }
+        boolean crossing = descent.continuing(mob);
+        if (!crossing && eat(level, visible)) return;
+        if (!crossing && mob.profile().rests() && recover(level)) return;
         if (!mob.profile().advances()) {
             engagement.assess(level, mob, sight);
             if (engagement.intent() != Engagement.Intent.FIGHT) {
+                descent.cancel(mob);
                 mob.setTarget(null);
                 sight = new SightHistory();
                 withdraw(level);
                 return;
             }
         }
-        if (sight.lastSeen == null) return;
+        if (crossing || sight.lastSeen == null) return;
 
         mob.getLookControl().setLookAt(sight.lastSeen.x, sight.lastSeen.y, sight.lastSeen.z, 65, 50);
         long start = mob.bout() == 0 ? 0 : System.nanoTime();
         chooseAction(level, target, visible);
+        if (!visible && descent.redirect(level, mob, sight.lastSeen)) {
+            edge = null;
+            plan.reset();
+            mob.stopUsingItem();
+            mob.setSprinting(true);
+        }
         if (mob.bout() != 0) mob.planNanos += System.nanoTime() - start;
         if (!mob.getMainHandItem().is(Items.BOW)) return;
         if (mob.isSprinting() || edge != null && !edge.canDraw()
@@ -270,13 +359,14 @@ final class RangerGoal extends Goal {
 
     @Override
     public void stop() {
+        descent.cancel(mob);
         edge = null;
         hunting = false;
         lastLandedHit = 0;
         nextHunt = 0;
         huntUntil = 0;
         mob.stopUsingItem();
-        mob.inventory().equip(Items.BOW);
+        if (!mob.inventory().equip(Items.BOW)) mob.inventory().equip(Items.IRON_SWORD);
         mob.setTarget(null);
         mob.getNavigation().stop();
         mob.getMoveControl().setWait();

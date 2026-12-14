@@ -33,6 +33,17 @@ final class EdgePlan {
         return edge != null && phase == Phase.PEEK;
     }
 
+    /** Finish stepping behind a known post at item-use speed. Revalidate it
+     * against new sightings and hand it back to the normal cycle after eating. */
+    boolean tuck(ServerLevel level, Ranger mob, SightHistory sight) {
+        if (edge == null || sight.lastSeen == null || sight.unseen > 60 || !near(level, mob)
+                || !edge.protectedAt(level, mob, sight.lastSeen, edge.hide())) return false;
+        phase = Phase.RETURN;
+        deadline = mob.tickCount + 16;
+        mob.edgeStep(edge.hide());
+        return true;
+    }
+
     boolean tick(ServerLevel level, Ranger mob, SightHistory sight, RangerPlan movement) {
         int now = mob.tickCount;
         tuning = mob.profile().edgeTuning();

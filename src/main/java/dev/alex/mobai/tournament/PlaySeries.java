@@ -74,13 +74,13 @@ final class PlaySeries {
         for (String id : System.getProperty("alexai.play.profiles",
                 "legacy,legacy_aim,guard,guard_mutual,guard_shelter,kiter,kiter_search,kiter_shelter,"
                         + "evasive,orbit,kiter_evade,kiter_press,kiter_jink,kiter_weave,kiter_duel,"
-                        + "kiter_finish,utility,planner,planner_tempo,planner_global,hybrid,edge_peek,edge_rotate,"
-                        + "melee:rush,melee:cover,melee:edge").split(",")) {
+                        + "kiter_finish,utility,planner,planner_tempo,planner_global,hybrid,edge_peek,edge_rotate,edge_rotate_sweep,"
+                        + "edge_rotate_bound,melee:rush,melee:cover,melee:edge").split(",")) {
             if (!id.isBlank()) specs.add(id.trim());
         }
         // The strongest variants get a longer sample; every other bot is a short check.
         List<String> strong = Arrays.asList(System.getProperty("alexai.play.strong",
-                "planner_tempo,planner,utility").split(","));
+                "planner_tempo,planner,utility,edge_rotate_bound").split(","));
         int strongRounds = Math.max(1, Integer.getInteger("alexai.play.rounds", 5));
         int otherRounds = Math.max(1, Integer.getInteger("alexai.play.otherRounds", 2));
         for (String spec : specs) {
@@ -199,6 +199,7 @@ final class PlaySeries {
             return;
         }
         mob.setHomeTo(arena.center(), 48);
+        if (mob instanceof Ranger ranger) ranger.enableArenaSurvey();
         mob.setPersistenceRequired();
         mob.setHealth(mob.getMaxHealth());
         mob.setCustomName(Component.literal(label(spec)).withStyle(spec.startsWith("melee")
@@ -235,9 +236,14 @@ final class PlaySeries {
             out.write(String.format(Locale.ROOT,
                     "{\"round\":%d,\"arena\":\"%s\",\"profile\":\"%s\",\"result\":\"%s\",\"reason\":\"%s\","
                             + "\"ticks\":%d,\"playerHealth\":%.1f,\"opponentHealth\":%.1f,\"shots\":%d,"
+                            + "\"opponentFood\":%d,\"bread\":%d,\"healed\":%.2f,\"bypasses\":%d,"
                             + "\"peeks\":%d,\"changes\":%d,\"swaps\":%d,\"tries\":%d,\"edges\":%d}\n",
                     index, arena == null ? "" : arena.name(), spec, result, reason, ticks,
                     Math.max(0, player.getHealth()), health, shots,
+                    current instanceof Ranger ranger ? ranger.getFoodData().getFoodLevel() : -1,
+                    current instanceof Ranger ranger ? ranger.breadEaten : 0,
+                    current instanceof Ranger ranger ? ranger.regenerated : 0,
+                    current instanceof Ranger ranger ? ranger.stairBypasses : 0,
                     current instanceof Ranger ranger ? ranger.peekShots : 0,
                     current instanceof Ranger ranger ? ranger.coverChanges : 0,
                     current instanceof Ranger ranger ? ranger.sideSwaps : 0,
@@ -308,6 +314,10 @@ final class PlaySeries {
         lines.add("Bots " + rangerWins);
         lines.add("Draws " + draws);
         lines.add("HP " + Math.max(0, (int) player.getHealth()) + "/" + (int) player.getMaxHealth());
+        if (current instanceof Ranger ranger) {
+            lines.add("Ranger HP " + (int) Math.ceil(ranger.getHealth()) + "/" + (int) ranger.getMaxHealth());
+            lines.add("Food " + ranger.getFoodData().getFoodLevel() + "/20");
+        }
         TournamentBoard.update(level, Component.literal("AlexAI Player Tournament"), lines);
     }
 

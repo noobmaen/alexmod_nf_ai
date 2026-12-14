@@ -4,6 +4,7 @@ import com.mojang.authlib.GameProfile;
 import dev.alex.mobai.AlexAI;
 import dev.alex.mobai.ai.CoverMemory;
 import dev.alex.mobai.ai.PositionQuery;
+import dev.alex.mobai.tournament.ArenaBuilder;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -20,6 +21,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.phys.AABB;
@@ -40,6 +42,12 @@ public final class RangerTests {
         tests.register("vantage", () -> RangerTests::vantage);
         tests.register("tactics", () -> RangerTests::tactics);
         tests.register("hotbar", () -> RangerTests::hotbar);
+        tests.register("ranger_food", () -> RangerTests::food);
+        tests.register("refuge", () -> RangerTests::refuge);
+        tests.register("footwork", () -> RangerTests::footwork);
+        tests.register("canopy_steps", () -> test -> canopySteps(test, false, false));
+        tests.register("blind_steps", () -> test -> canopySteps(test, true, false));
+        tests.register("forced_steps", () -> test -> canopySteps(test, false, true));
         tests.register("sweep", () -> RangerTests::sweep);
         tests.register("edge_peek", () -> test -> tree(test, RangerProfile.EDGE_PEEK));
         tests.register("edge_rotate", () -> test -> tree(test, RangerProfile.EDGE_ROTATE));
@@ -261,6 +269,208 @@ public final class RangerTests {
         return true;
     }
 
+    /** Same deck as the tournament; the low branches leave a one-way view of the middle treads. */
+    private static void canopySteps(GameTestHelper test, boolean blind, boolean sealed) {
+        int dir = blind ? -1 : 1;
+        int x = blind ? 56 : 9;
+        for (int i = 0; i <= 65; i++) {
+            for (int z = 0; z < 25; z++) test.setBlock(i, 1, z, Blocks.GRASS_BLOCK);
+        }
+        BlockPos start = test.absolutePos(new BlockPos(x, 7, 12));
+        ArenaBuilder.platform(test.getLevel(), start, start.getY() - 5, dir);
+        if (sealed) {
+            for (int i = 1; i <= 2; i++) {
+                for (int z = 12; z <= 14; z++) test.setBlock(x - dir * i, 6, z, Blocks.STONE_BRICKS);
+            }
+        }
+        for (int i = 13; i <= 19; i++) {
+            for (int z = 9; z <= 16; z++) {
+                test.setBlock(x + dir * i, 2, z, Blocks.GRASS_BLOCK);
+                test.setBlock(x + dir * i, 5, z, Blocks.OAK_LEAVES.defaultBlockState()
+                        .setValue(LeavesBlock.PERSISTENT, true));
+            }
+        }
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), x, 7, 12);
+        ranger.setProfile(blind ? RangerProfile.EDGE_ROTATE_SWEEP : RangerProfile.EDGE_ROTATE_BOUND);
+        ranger.setHomeTo(test.absolutePos(new BlockPos(33, 2, 12)), 48);
+        ranger.enableArenaSurvey();
+        Vec3 camp = new Vec3(x + dir * 17 + 0.5, 3, 13.45);
+        FakePlayer player = opponent(test, blind ? camp : new Vec3(56.5, 7, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        Vec3 observer = test.absoluteVec(camp).add(0, player.getEyeHeight(), 0);
+        Vec3 step = Vec3.atBottomCenterOf(start.offset(6 * dir, -2, 1));
+        test.assertTrue(PositionQuery.clearSight(test.getLevel(), ranger, observer, step.add(0, 0.25, 0))
+                && !PositionQuery.clearSight(test.getLevel(), ranger, observer, step.add(0, ranger.getEyeHeight(), 0)),
+                "Fixture must expose legs before eyes");
+        simulate(test, ranger, player, 260, new IntConsumer() {
+            boolean descended;
+            boolean reacquired;
+            int exposed;
+            int stairTicks;
+
+            @Override public void accept(int tick) {
+                if (tick == 6) {
+                    if (!blind) test.assertTrue(ranger.getTarget() == player, "Missing initial sighting");
+                    player.snapTo(test.absoluteVec(camp));
+                    test.assertTrue(!ranger.hasLineOfSight(player), "Leaves did not obstruct sight");
+                }
+                if (tick < 6 || reacquired) return;
+                Vec3 pos = test.relativeVec(ranger.position());
+                if (pos.y < 3 && Math.abs(pos.x - x - 0.5) < 5) descended = true;
+                if (!ranger.hasLineOfSight(player)) {
+                    if (blind) test.assertTrue(ranger.getTarget() == null, "Tracked an unseen player");
+                    if (PositionQuery.clearSight(test.getLevel(), ranger, observer, ranger.position().add(0, 0.25, 0))) {
+                        exposed++;
+                        if ((pos.x - x - 0.5) * dir > 4 && pos.y > 2.5) stairTicks++;
+                    }
+                } else if (ranger.getTarget() == player) {
+                    if (sealed) {
+                        test.assertTrue(!descended && stairTicks > 0 && stairTicks < 20,
+                                "Failed to cross the only exit promptly: " + stairTicks + " exposed ticks");
+                    } else {
+                        test.assertTrue(descended && stairTicks == 0, "Missed the inside exit; exposed for " + stairTicks + " stair ticks");
+                        test.assertTrue(exposed <= 5, "Lingered in a one-way view for " + exposed + " ticks");
+                    }
+                    reacquired = true;
+                }
+                if (tick == 260) test.assertTrue(reacquired, "Never found a clear view of the camper");
+            }
+        });
+    }
+
+    private static void footwork(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 10);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_BOUND);
+        // Isolate normal movement controls from any competing navigation goal.
+        ranger.inventory().set(0, ItemStack.EMPTY);
+        ranger.inventory().set(1, ItemStack.EMPTY);
+        ranger.setTarget(test.spawn(EntityTypes.COW, 20, 1, 10));
+        Vec3 start = ranger.position();
+        Vec3 across = new Vec3(1, 0, 0);
+        TacticalPlan movement = new TacticalPlan();
+        test.onEachTick(() -> {
+            if (test.getTick() == 5) {
+                test.setBlock(10, 1, 10, Blocks.BRICKS);
+                test.assertTrue(!movement.step(test.getLevel(), ranger, across), "Steered through a wall");
+                test.setBlock(10, 1, 10, Blocks.AIR);
+                test.setBlock(10, 3, 10, Blocks.BRICKS);
+                test.assertTrue(movement.step(test.getLevel(), ranger, across) && ranger.jumpSteps == 0,
+                        "Expected a grounded step under a low ceiling");
+                test.setBlock(10, 3, 10, Blocks.AIR);
+                ranger.setSprinting(true);
+                test.assertTrue(movement.step(test.getLevel(), ranger, across) && ranger.jumpSteps == 1,
+                        "Did not choose the clear jump lane");
+            }
+            if (test.getTick() == 10) {
+                test.assertTrue(ranger.getY() > start.y + 0.6 && ranger.getX() > start.x + 0.5,
+                        "Movement controller did not perform the jump");
+                test.succeed();
+            }
+        });
+    }
+
+    private static void refuge(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 10);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_REFUGE);
+        for (int y = 1; y <= 4; y++) test.setBlock(10, y, 12, Blocks.OAK_LOG);
+        FakePlayer player = opponent(test, new Vec3(35.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        simulate(test, ranger, player, 145, new IntConsumer() {
+            boolean tired;
+            boolean injured;
+            int exposedAt;
+            int paused;
+
+            @Override public void accept(int tick) {
+                if (!tired && ranger.getUseItem().is(Items.BOW) && fullyHidden(test, ranger, player.getEyePosition())) {
+                    ranger.getFoodData().exhaust(24.5F);
+                    tired = true;
+                }
+                if (!injured && ranger.getFoodData().getFoodLevel() < 20) {
+                    ranger.setHealth(10);
+                    injured = true;
+                }
+                if (ranger.getUseItem().is(Items.BREAD)) {
+                    test.assertTrue(fullyHidden(test, ranger, player.getEyePosition()), "Walked out during meal");
+                }
+                if (exposedAt == 0 && ranger.restTicks >= 12) {
+                    test.assertTrue(ranger.tuckedMeals == 1 && ranger.breadEaten == 1 && ranger.getHealth() > 10,
+                            "Did not convert the meal into protected healing");
+                    exposedAt = tick;
+                    paused = ranger.restTicks;
+                    for (int y = 1; y <= 4; y++) test.setBlock(10, y, 12, Blocks.AIR);
+                }
+                if (tick == 145) {
+                    test.assertTrue(exposedAt > 0 && ranger.restTicks == paused && ranger.arrowsFired > 0,
+                            "Did not break recovery and resume play when cover disappeared");
+                }
+            }
+        });
+    }
+
+    private static void food(GameTestHelper test) {
+        var level = test.getLevel();
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        var food = ranger.getFoodData();
+        var inventory = ranger.inventory();
+        test.assertTrue(inventory.get(2).is(Items.BREAD) && inventory.get(2).getCount() == 32,
+                "Missing starting bread");
+        FakePlayer player = opponent(test, new Vec3(38.5, 1, 12.5));
+        try {
+            player.setHealth(12);
+            ranger.setHealth(12);
+            // Same exhaustion inputs, including exact threshold, slow healing and starvation.
+            for (int tick = 0; tick < 320; tick++) {
+                float cost = tick == 0 ? 4 : tick >= 140 && tick < 162 ? 4.1F : 0;
+                player.getFoodData().addExhaustion(cost);
+                food.exhaust(cost);
+                player.getFoodData().tick(player);
+                food.tick(level, ranger);
+                test.assertTrue(player.getFoodData().getFoodLevel() == food.getFoodLevel()
+                        && player.getFoodData().getSaturationLevel() == food.getSaturationLevel()
+                        && player.getHealth() == ranger.getHealth(), "Food diverged at tick " + tick);
+                if (tick == 6) {
+                    var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
+                    ranger.saveWithoutId(output);
+                    food.exhaust(40);
+                    food.tick(level, ranger);
+                    ranger.load(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), output.buildResult()));
+                }
+            }
+        } finally {
+            level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+        }
+        ranger.setSprinting(true);
+        test.assertTrue(food.getFoodLevel() == 0 && !ranger.isSprinting(), "Starving ranger can sprint");
+        test.onEachTick(() -> {
+            if (test.getTick() == 20) {
+                test.assertTrue(ranger.getUseItem().is(Items.BREAD) && inventory.get(2).getCount() == 32,
+                        "Expected an unfinished meal");
+                ranger.stopUsingItem();
+            }
+            if (test.getTick() == 61) {
+                test.assertTrue(food.getFoodLevel() == 5 && food.getSaturationLevel() == 5
+                        && inventory.get(2).getCount() == 31, "Interrupted meal spent bread or wrong nutrition");
+            }
+            if (test.getTick() == 165) {
+                test.assertTrue(food.getFoodLevel() == 20 && inventory.get(2).getCount() == 28
+                        && ranger.getMainHandItem().is(Items.BOW) && ranger.regenerated > 0,
+                        "Failed to eat, regenerate and return to normal");
+                inventory.set(2, ItemStack.EMPTY);
+                var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
+                ranger.saveWithoutId(output);
+                var saved = output.buildResult();
+                ranger.load(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), saved));
+                test.assertTrue(inventory.find(Items.BREAD) < 0, "Reload replenished empty supplies");
+                saved.remove("foodLevel");
+                ranger.load(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), saved));
+                test.assertTrue(inventory.get(2).is(Items.BREAD) && inventory.get(2).getCount() == 32,
+                        "Old inventory did not receive starting food");
+                test.succeed();
+            }
+        });
+    }
+
     private static void hotbar(GameTestHelper test) {
         Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
         ranger.setProfile(RangerProfile.PLANNER_TEMPO);
@@ -450,6 +660,8 @@ public final class RangerTests {
         ranger.setProfile(RangerProfile.GUARD);
         FakePlayer player = opponent(test, new Vec3(44.5, 1, 12.5));
         simulate(test, ranger, player, 140, tick -> {
+            if (tick == 20) test.assertTrue(test.relativeVec(ranger.position()).z > 12.5,
+                    "Initial movement was away from available low cover");
             if (tick == 100 || tick == 140) {
                 test.assertTrue(ranger.hasLineOfSight(player) && !PositionQuery.clearSight(test.getLevel(), ranger,
                         player.getEyePosition(), ranger.position().add(0, 0.65, 0)), "Did not take and hold protected ground");

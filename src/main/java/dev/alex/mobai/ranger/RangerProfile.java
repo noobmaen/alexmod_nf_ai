@@ -63,6 +63,17 @@ public enum RangerProfile {
     EDGE_ROTATE_DEEP_LIGHT("edge_rotate_deep_light"),
     EDGE_ROTATE_DEEP_HEAVY("edge_rotate_deep_heavy"),
     EDGE_ROTATE_DEEP_MAX("edge_rotate_deep_max"),
+    EDGE_ROTATE_SHELTERED("edge_rotate_sheltered"),
+    EDGE_ROTATE_SWEEP("edge_rotate_sweep"),
+    EDGE_ROTATE_TUCK("edge_rotate_tuck"),
+    EDGE_ROTATE_REST("edge_rotate_rest"),
+    EDGE_ROTATE_REFUGE("edge_rotate_refuge"),
+    EDGE_ROTATE_GLIDE("edge_rotate_glide"),
+    EDGE_ROTATE_BOUND("edge_rotate_bound"),
+    /** A/B control: bound with the original shortest-path descents. */
+    EDGE_ROTATE_BOUND_DIRECT("edge_rotate_bound_direct"),
+    EDGE_ROTATE_SKIP("edge_rotate_skip"),
+    EDGE_ROTATE_SURVIVAL("edge_rotate_survival"),
     EDGE_ROTATE_DEEP_48("edge_rotate_deep_48"),
     EDGE_ROTATE_DEEP_56("edge_rotate_deep_56"),
     EDGE_ROTATE_WALL_LIGHT("edge_rotate_wall_light"),
@@ -73,7 +84,7 @@ public enum RangerProfile {
     EDGE_ROTATE_ADAPTIVE("edge_rotate_adaptive"),
     HYBRID("hybrid");
 
-    public static final RangerProfile DEFAULT = PLANNER_TEMPO;
+    public static final RangerProfile DEFAULT = EDGE_ROTATE_BOUND;
 
     // Experimental edge settings, kept immutably shared so ticks allocate none.
     private static final EdgeTuning QUICK = new EdgeTuning(1, 0, 0.08, 0.08, true, true);
@@ -150,7 +161,9 @@ public enum RangerProfile {
             case EDGE_ROTATE_DEEP_HOLD -> DEEP_HOLD;
             case EDGE_ROTATE_DEEP_LIGHT -> DEEP_LIGHT;
             case EDGE_ROTATE_DEEP_HEAVY -> DEEP_HEAVY;
-            case EDGE_ROTATE_DEEP_MAX -> DEEP_MAX;
+            case EDGE_ROTATE_DEEP_MAX, EDGE_ROTATE_SHELTERED, EDGE_ROTATE_SWEEP, EDGE_ROTATE_SURVIVAL,
+                 EDGE_ROTATE_TUCK, EDGE_ROTATE_REST, EDGE_ROTATE_REFUGE,
+                 EDGE_ROTATE_GLIDE, EDGE_ROTATE_BOUND, EDGE_ROTATE_BOUND_DIRECT, EDGE_ROTATE_SKIP -> DEEP_MAX;
             case EDGE_ROTATE_DEEP_48 -> DEEP_48;
             case EDGE_ROTATE_DEEP_56 -> DEEP_56;
             case EDGE_COUNTER, EDGE_HUNTER -> COUNTER;
@@ -262,6 +275,27 @@ public enum RangerProfile {
     /** Abandon cover to press after a long stretch without landing a hit. */
     public boolean hunts() {
         return this == EDGE_HUNTER;
+    }
+
+    boolean shelteredMeals() {
+        return this == EDGE_ROTATE_SHELTERED || this == EDGE_ROTATE_SURVIVAL;
+    }
+
+    boolean sweeps() {
+        return this == EDGE_ROTATE_SWEEP || this == EDGE_ROTATE_SURVIVAL || tucks() || rests() || directStep();
+    }
+
+    boolean directStep() {
+        return this == EDGE_ROTATE_GLIDE || this == EDGE_ROTATE_BOUND || this == EDGE_ROTATE_BOUND_DIRECT
+                || this == EDGE_ROTATE_SKIP;
+    }
+
+    boolean tucks() {
+        return this == EDGE_ROTATE_TUCK || this == EDGE_ROTATE_REFUGE;
+    }
+
+    boolean rests() {
+        return this == EDGE_ROTATE_REST || this == EDGE_ROTATE_REFUGE;
     }
 
     /** Preferred horizontal fighting distance. */

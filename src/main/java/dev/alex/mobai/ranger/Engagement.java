@@ -136,8 +136,7 @@ final class Engagement {
             leave(mob, sight.lastSeen, Intent.SHELTER);
         } else if (sight.unseen > 0 && sight.cover != null && (sight.unseen - 1) % 8 == 0) {
             if (!PositionQuery.clearSight(level, mob, sight.cover, mob.getEyePosition())
-                    && (PositionQuery.clearSight(level, mob, sight.cover, mob.getBoundingBox().getCenter())
-                    || PositionQuery.clearSight(level, mob, sight.cover, mob.position().add(0, 0.25, 0)))) {
+                    && RangerPlan.lowerExposed(level, mob, mob.position(), sight.cover)) {
                 leave(mob, sight.cover, Intent.SHELTER);
             }
         }

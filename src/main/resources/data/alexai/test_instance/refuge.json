@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:refuge",
+  "environment": "alexai:refuge",
+  "structure": "alexai:field",
+  "max_ticks": 160
+}

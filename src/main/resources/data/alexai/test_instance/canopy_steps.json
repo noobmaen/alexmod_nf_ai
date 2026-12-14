@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:canopy_steps",
+  "environment": "alexai:canopy_steps",
+  "structure": "alexai:field",
+  "max_ticks": 275
+}

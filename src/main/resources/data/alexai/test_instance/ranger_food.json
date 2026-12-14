@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:ranger_food",
+  "environment": "alexai:ranger_food",
+  "structure": "alexai:field",
+  "max_ticks": 180
+}

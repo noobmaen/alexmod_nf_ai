@@ -130,7 +130,9 @@ final class RangerPlan {
         if (now < nextPlan || !(mob.onGround() || mob.isInWater()) || !SpatialIndex.of(level).requestWalk()) {
             return run;
         }
-        if (mob.profile() == RangerProfile.PLANNER_GLOBAL) {
+        // A prolonged blind search can cycle around the same obstacle. Only
+        // then spend the larger path budget on an unvisited vantage point.
+        if (mob.profile() == RangerProfile.PLANNER_GLOBAL || mob.profile().sweeps() && sight.unseen > 60) {
             if (regions == null) regions = new RegionPlan();
             BlockPos region = regions.choose(level, mob, sight, mode == Mode.RETREAT, range);
             if (region != null) {
@@ -330,9 +332,14 @@ final class RangerPlan {
                     if (!clear) score -= 12;
                     if (sight.cover != null && !PositionQuery.clearSight(level, mob, eye, sight.cover)) score -= 10;
                 }
-                if (mode == Mode.REPOSITION) score += clear ? 14 : -18;
+                if (mode == Mode.REPOSITION) {
+                    score += clear ? 14 : -18;
+                    if (!clear && mob.profile() != RangerProfile.EDGE_ROTATE_BOUND_DIRECT
+                            && lowerExposed(level, mob, Vec3.atBottomCenterOf(pos), sight.lastSeen)) score -= 12;
+                }
+                // Low cover screens the body while leaving the eyes clear.
+                // Requiring a blocked reverse eye ray here rejected those same views.
                 if (holdCover && mode == Mode.CIRCLE && gap >= 16 && gap < 64
-                        && !PositionQuery.clearSight(level, mob, sight.lastSeen, eye)
                         && protectedView(level, mob, Vec3.atBottomCenterOf(pos), sight.lastSeen, mob.profile().mutualCover())) score += 18;
                 if (score > high) {
                     high = score;
@@ -344,7 +351,14 @@ final class RangerPlan {
         return best;
     }
 
-    private static boolean protectedView(ServerLevel level, Ranger mob, Vec3 feet, Vec3 seen, boolean mutual) {        Vec3 eye = feet.add(0, mob.getEyeHeight(), 0);
+    /** A blocked eye ray alone doesn't make a good place to stop. */
+    static boolean lowerExposed(ServerLevel level, Ranger mob, Vec3 feet, Vec3 eye) {
+        return PositionQuery.clearSight(level, mob, eye, feet.add(0, 0.25, 0))
+                || PositionQuery.clearSight(level, mob, eye, feet.add(0, 0.9, 0));
+    }
+
+    private static boolean protectedView(ServerLevel level, Ranger mob, Vec3 feet, Vec3 seen, boolean mutual) {
+        Vec3 eye = feet.add(0, mob.getEyeHeight(), 0);
         if (!screened(level, mob, feet.add(0, 0.65, 0), seen) || !PositionQuery.clearSight(level, mob, eye, seen)) {
             return false;
         }

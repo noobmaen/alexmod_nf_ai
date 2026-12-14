@@ -10,7 +10,7 @@ rounds="${ROUNDS:-256}"
 mode="${MODE:-ranger}"
 profiles="${PROFILES:-edge_peek,edge_rotate,edge_rotate_steady,edge_rotate_flip,edge_rotate_deep,edge_rotate_deep_steady,edge_rotate_deep_flip,edge_rotate_deep_hold}"
 melee="${MELEE:-rush,cover,edge}"
-ticks="${TICKS:-800}"
+ticks="${TICKS:-1600}"
 concurrent="${CONCURRENT:-16}"
 stamp="${STAMP:-$(date +%Y%m%d-%H%M%S)}"
 parent="$(pwd)/tournament/results/pilot-${stamp}-shards${shards}"
@@ -25,9 +25,12 @@ echo "Building once, then starting $shards servers..."
 
 pids=()
 for ((i = 0; i < shards; i++)); do
-    ./gradlew "runTournamentShard$i" --no-configuration-cache \
+    # All servers share the classes directory. Never let a shard recompile
+    # or replace resources while a sibling is loading the mod.
+    ./gradlew "runTournamentShard$i" --no-configuration-cache -x compileJava -x processResources \
         -PrunDir="$parent/shard-$i" \
         -Prounds="$rounds" -Pmode="$mode" -Pprofiles="$profiles" \
+        -PrangerBread="${RANGER_BREAD:-true}" \
         -Pmelee="$melee" -Pticks="$ticks" -Pconcurrent="$concurrent" \
         >"$parent/shard-$i.log" 2>&1 &
     pids[$i]=$!
@@ -42,5 +45,5 @@ for ((i = 0; i < shards; i++)); do
     fi
 done
 
-python3 tournament/aggregate.py "$parent" || failed=1
+python3 tournament/aggregate.py "$parent" "$shards" "$rounds" || failed=1
 exit "$failed"

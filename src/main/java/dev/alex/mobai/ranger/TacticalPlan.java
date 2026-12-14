@@ -1,5 +1,6 @@
 package dev.alex.mobai.ranger;
 
+import dev.alex.mobai.ai.CoverEdge;
 import dev.alex.mobai.ai.PositionQuery;
 import dev.alex.mobai.ai.SpatialIndex;
 import dev.alex.mobai.ranger.TacticalChoice.Action;
@@ -22,6 +23,7 @@ final class TacticalPlan {
     private int nextCover;
     private int until;
     private Action action = Action.DRAW;
+    private Vec3 stepEnd;
 
     boolean rangedOpponent(Ranger mob, SightHistory sight) {
         if (sight.unseen > 0) {
@@ -69,7 +71,10 @@ final class TacticalPlan {
         int now = mob.tickCount;
         double gap = sight.lastSeen.distanceTo(mob.getEyePosition());
         int charge = mob.isUsingItem() ? mob.getTicksUsingItem() : 0;
-        if (action == Action.EVADE && now < until) return true;
+        if (action == Action.EVADE && now < until) {
+            if (stepEnd != null) mob.edgeStep(stepEnd);
+            return true;
+        }
         if (action == Action.RESET && now < until) {
             if (sight.unseen > 0 && RangerPlan.sheltered(level, mob, mob.position(), sight.lastSeen)) {
                 mob.getNavigation().stop();
@@ -115,6 +120,12 @@ final class TacticalPlan {
         if (action == Action.MELEE) return false;
         if (action == Action.EVADE || action == Action.RESET) {
             boolean dodge = action == Action.EVADE;
+            stepEnd = null;
+            if (dodge && mob.profile().directStep() && step(level, mob, escape)) {
+                if (charge > 0) interruptions++;
+                nextScan = now + 9;
+                return true;
+            }
             BlockPos destination = dodge ? BlockPos.containing(mob.position().add(escape.scale(3))) : cover;
             if (SpatialIndex.of(level).requestWalk() && movement.divert(mob, destination, sight.lastSeen)) {
                 if (charge > 0) interruptions++;
@@ -134,6 +145,30 @@ final class TacticalPlan {
         boolean push = action == Action.PRESS || tempo && (gap > 36 || cooldown > 0 && gap > range + 2);
         boolean sprint = gap > 76 || canAdvance && push;
         return movement.maneuver(level, mob, sight, sprint, false, range);
+    }
+
+    /** A short, unobstructed sidestep doesn't need to detour through block
+     * centers. Prefer a lane that preserves existing horizontal momentum. */
+    boolean step(ServerLevel level, Ranger mob, Vec3 escape) {
+        if (!mob.onGround() || !mob.getFoodData().hasEnoughFood()) return false;
+        Vec3 start = mob.position();
+        Vec3 momentum = mob.getDeltaMovement().horizontal();
+        Vec3 direction = escape.add(momentum.scale(2)).normalize();
+        if (direction.dot(escape) < 0.75) direction = escape;
+        Vec3 end = start.add(direction.scale(2.5));
+        if (!CoverEdge.clearWalk(level, mob, start, end)) return false;
+        boolean jump = mob.profile() != RangerProfile.EDGE_ROTATE_GLIDE
+                && CoverEdge.clearWalk(level, mob, start, start.add(direction.scale(4.5)))
+                && level.noCollision(mob, mob.getBoundingBox().expandTowards(direction.scale(4.5)).expandTowards(0, 1.3, 0));
+        if (jump) {
+            mob.getJumpControl().jump();
+            mob.jumpSteps++;
+        }
+        mob.directSteps++;
+        until = mob.tickCount + (jump && mob.profile() == RangerProfile.EDGE_ROTATE_SKIP ? 2 : 5);
+        stepEnd = end;
+        mob.edgeStep(end);
+        return true;
     }
 
     private static BlockPos nearbyCover(ServerLevel level, Ranger mob, Vec3 danger) {

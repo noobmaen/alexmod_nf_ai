@@ -53,6 +53,7 @@ final class TournamentRunner {
 
     private final MinecraftServer server;
     private final boolean rangerMelee = Boolean.parseBoolean(System.getProperty("alexai.tournament.rangerMelee", "true"));
+    private final boolean rangerBread = Boolean.parseBoolean(System.getProperty("alexai.tournament.rangerBread", "true"));
     private final ServerLevel level;
     private final Path root;
     private final List<Arena> arenas = new ArrayList<>();
@@ -92,7 +93,7 @@ final class TournamentRunner {
             throw new UncheckedIOException(e);
         }
         roundsPerPairing = Integer.getInteger("alexai.tournament.rounds", 20);
-        maxTicks = Integer.getInteger("alexai.tournament.ticks", 800);
+        maxTicks = Integer.getInteger("alexai.tournament.ticks", 1600);
         int arenaCount = Integer.getInteger("alexai.tournament.arenas", 16);
         arenas.addAll(ArenaBuilder.build(level, arenaCount));
         int stale = purgeStaleDuelists();
@@ -112,7 +113,7 @@ final class TournamentRunner {
 
         String mode = System.getProperty("alexai.tournament.mode", "ranger");
         List<Contender> rangers = java.util.Arrays.stream(
-                        System.getProperty("alexai.tournament.profiles", "kiter_finish,kiter_duel,utility,planner,planner_tempo,planner_global,hybrid,edge_peek,edge_rotate").split(","))
+                        System.getProperty("alexai.tournament.profiles", "kiter_finish,kiter_duel,utility,planner,planner_tempo,planner_global,hybrid,edge_peek,edge_rotate,edge_rotate_sweep,edge_rotate_bound").split(","))
                 .map(String::trim)
                 .filter(value -> !value.isEmpty())
                 .map(id -> contender(id, false))
@@ -330,9 +331,7 @@ final class TournamentRunner {
             this.spec = spec;
             this.arena = spec.arena();
             // The queue already swaps contenders. Keep the physical sides fixed.
-            // A small reproducible move along the sight lane breaks the exact
-            // deterministic opening; z stays on the one-wide passage so both
-            // duelists still see each other on tick one.
+            // Vary the start along the deck. Trees can still obstruct first contact.
             RandomSource placement = RandomSource.create(spec.boutId() * 0x9E3779B9L + 17L);
             this.a = spawn(arena, inward(arena.spawnA(), 1 + placement.nextInt(2), 1),
                     spec.left(), spec.boutId());
@@ -358,7 +357,7 @@ final class TournamentRunner {
             }
         }
 
-        /** Move toward the arena centre, so the one-wide sight lane still spans both. */
+        /** Move toward the arena centre. */
         private static Vec3 inward(Vec3 spawn, int blocks, int direction) {
             return spawn.add(direction * blocks, 0, 0);
         }
@@ -403,8 +402,8 @@ final class TournamentRunner {
             try {
                 out.write(String.format(Locale.ROOT,
                         "{\"t\":%d,\"a\":[%.2f,%.2f,%.2f,%.1f,%b,%d],\"b\":[%.2f,%.2f,%.2f,%.1f,%b,%d]}\n",
-                        now - start, positionA.x, positionA.y, positionA.z, a.getHealth(), a.isUsingItem(), shots(a),
-                        positionB.x, positionB.y, positionB.z, b.getHealth(), b.isUsingItem(), shots(b)));
+                        now - start, positionA.x, positionA.y, positionA.z, a.getHealth(), a.getUseItem().is(Items.BOW), shots(a),
+                        positionB.x, positionB.y, positionB.z, b.getHealth(), b.getUseItem().is(Items.BOW), shots(b)));
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
@@ -427,7 +426,7 @@ final class TournamentRunner {
             String reason = aDead || bDead ? "death" : (aOut || bOut) ? "left" : "timeout";
 
             Result result = new Result(spec.round(), arena.name(), spec.left().id(), spec.right().id(), winner, ticks,
-                    a.getMaxHealth() - Math.max(0.0F, a.getHealth()), b.getMaxHealth() - Math.max(0.0F, b.getHealth()),
+                    a.getMaxHealth() + healed(a) - a.getHealth(), b.getMaxHealth() + healed(b) - b.getHealth(),
                     shots(a), shots(b), samples == 0 ? 0.0 : distanceSum / samples,
                     visibleA, visibleB, idleA, idleB, samples, reason,
                     blindA, blindB, blindIdleA, blindIdleB,
@@ -438,6 +437,13 @@ final class TournamentRunner {
                     a instanceof Ranger ra ? ra.sideSwaps : 0, b instanceof Ranger rb ? rb.sideSwaps : 0,
                     a instanceof Ranger ra ? ra.rotateTries : 0, b instanceof Ranger rb ? rb.rotateTries : 0,
                     a instanceof Melee ma ? ma.edgesPassed : 0, b instanceof Melee mb ? mb.edgesPassed : 0,
+                    healed(a), healed(b), food(a), food(b),
+                    a instanceof Ranger ra ? ra.breadEaten : 0, b instanceof Ranger rb ? rb.breadEaten : 0,
+                    a instanceof Ranger ra ? ra.tuckedMeals : 0, b instanceof Ranger rb ? rb.tuckedMeals : 0,
+                    a instanceof Ranger ra ? ra.restTicks : 0, b instanceof Ranger rb ? rb.restTicks : 0,
+                    a instanceof Ranger ra ? ra.directSteps : 0, b instanceof Ranger rb ? rb.directSteps : 0,
+                    a instanceof Ranger ra ? ra.jumpSteps : 0, b instanceof Ranger rb ? rb.jumpSteps : 0,
+                    a instanceof Ranger ra ? ra.stairBypasses : 0, b instanceof Ranger rb ? rb.stairBypasses : 0,
                     blockedStart, firstContact);
             results.add(result);
             writeBout(result);
@@ -497,6 +503,10 @@ final class TournamentRunner {
         if (mob == null) throw new IllegalStateException("Could not spawn " + contender.id() + " at " + pos);
         if (mob instanceof Ranger ranger) {
             ranger.setProfile(RangerProfile.byId(contender.profile()));
+            if (!rangerBread) {
+                int slot = ranger.inventory().find(Items.BREAD);
+                if (slot >= 0) ranger.inventory().set(slot, ItemStack.EMPTY);
+            }
             if (!rangerMelee || contender.bowOnly()) {
                 int slot = ranger.inventory().find(Items.IRON_SWORD);
                 if (slot >= 0) ranger.inventory().set(slot, ItemStack.EMPTY);
@@ -516,6 +526,14 @@ final class TournamentRunner {
 
     private static int shots(Mob mob) {
         return mob instanceof Ranger ranger ? ranger.arrowsFired : 0;
+    }
+
+    private static float healed(Mob mob) {
+        return mob instanceof Ranger ranger ? ranger.regenerated : 0;
+    }
+
+    private static int food(Mob mob) {
+        return mob instanceof Ranger ranger ? ranger.getFoodData().getFoodLevel() : -1;
     }
 
     /** Guarantees at most the current pair inside an arena, even after a crashed run. */
@@ -554,6 +572,11 @@ final class TournamentRunner {
                             + "\"peeksLeft\":%d,\"peeksRight\":%d,\"changesLeft\":%d,\"changesRight\":%d,"
                             + "\"swapsLeft\":%d,\"swapsRight\":%d,\"triesLeft\":%d,\"triesRight\":%d,"
                             + "\"edgesLeft\":%d,\"edgesRight\":%d,"
+                            + "\"healedLeft\":%.2f,\"healedRight\":%.2f,\"foodLeft\":%d,\"foodRight\":%d,"
+                            + "\"breadLeft\":%d,\"breadRight\":%d,"
+                            + "\"tucksLeft\":%d,\"tucksRight\":%d,\"restTicksLeft\":%d,\"restTicksRight\":%d,"
+                            + "\"stepsLeft\":%d,\"stepsRight\":%d,\"jumpStepsLeft\":%d,\"jumpStepsRight\":%d,"
+                            + "\"bypassesLeft\":%d,\"bypassesRight\":%d,"
                             + "\"blockedStart\":%b,\"firstContact\":%d,\"reason\":\"%s\"}\n",
                     r.round(), r.arena(), r.left(), r.right(), r.winner(), r.ticks(),
                     r.damageToLeft(), r.damageToRight(), r.shotsLeft(), r.shotsRight(),
@@ -563,6 +586,10 @@ final class TournamentRunner {
                     r.peeksLeft(), r.peeksRight(), r.changesLeft(), r.changesRight(),
                     r.swapsLeft(), r.swapsRight(), r.triesLeft(), r.triesRight(),
                     r.edgesLeft(), r.edgesRight(),
+                    r.healedLeft(), r.healedRight(), r.foodLeft(), r.foodRight(), r.breadLeft(), r.breadRight(),
+                    r.tucksLeft(), r.tucksRight(), r.restTicksLeft(), r.restTicksRight(),
+                    r.stepsLeft(), r.stepsRight(), r.jumpStepsLeft(), r.jumpStepsRight(),
+                    r.bypassesLeft(), r.bypassesRight(),
                     r.blockedStart(), r.firstContact(), r.reason()));
             boutsOut.flush();
         } catch (IOException e) {
@@ -623,6 +650,8 @@ final class TournamentRunner {
         out.append("- Draws: ").append(draws).append("\n");
         out.append("- Rounds per pairing: ").append(roundsPerPairing).append("\n");
         out.append("- Ranger melee enabled: ").append(rangerMelee).append("\n");
+        out.append("- Ranger bread enabled: ").append(rangerBread).append("\n");
+        out.append("- Tick limit: ").append(maxTicks).append("\n");
         out.append("- Concurrency: ").append(concurrency).append("\n");
         out.append("- Wall time: ").append(String.format(Locale.ROOT, "%.1f", (System.nanoTime() - wallStart) / 1.0E9)).append(" s\n");
         out.append("- Mean duration: ").append(String.format(Locale.ROOT, "%.1f", results.isEmpty() ? 0 : ticks / results.size() / 20.0)).append(" s\n");
@@ -682,5 +711,9 @@ final class TournamentRunner {
                           int peeksLeft, int peeksRight, int changesLeft, int changesRight,
                           int swapsLeft, int swapsRight, int triesLeft, int triesRight,
                           int edgesLeft, int edgesRight,
+                          float healedLeft, float healedRight, int foodLeft, int foodRight, int breadLeft, int breadRight,
+                          int tucksLeft, int tucksRight, int restTicksLeft, int restTicksRight,
+                          int stepsLeft, int stepsRight, int jumpStepsLeft, int jumpStepsRight,
+                          int bypassesLeft, int bypassesRight,
                           boolean blockedStart, int firstContact) {}
 }
