@@ -93,6 +93,9 @@ Five ranger tactics and two melee tactics can be compared headlessly:
 * `evasive` advances with lateral strafes, sprint bursts and jumps; no cover planner.
 * `kiter_shelter` adds exposure-aware reactions to the kiter/search base. **Default.**
 * `guard_shelter` adds exposure-aware cover and no duel hit-hiding to the guard base.
+* `kiter_evade` adds geometric sidesteps away from incoming arrows.
+* `kiter_press` keeps a blocked draw charged and holds a closer 20-block band.
+* `kiter_jink` combines evasion and persistent draw with shorter strafe reversals.
 * melee `rush` sprint-jumps straight in; melee `cover` approaches via unseen spots.
 * `legacy_punch` and `legacy_aim_punch` are **reference-only** Punch II builds and
   are never promoted; Punch is treated as cheating for the real AI.
@@ -143,10 +146,11 @@ ends on death, leaving the bounds, or the cap. Leaving is a loss, because
 otherwise "return home" would be an exploit. The server halts itself after
 `-Plinger` ticks (default 200) following the last bout.
 
-The pit arena keeps a solid stone base; its two-deep basins have solid walls
-and two stair notches per pit. There is no open hole to the terrain below.
-Canopy, procedural and plains use the vanilla spruce feature rooted on the
-surface, with the starting lane kept clear.
+The pit arena keeps a solid stone base and now has four long meandering
+ravines: about 54 blocks long, 3–5 wide and up to 3 deep, with tapered ramp ends
+and 2-wide land bridges across every 18 blocks. There is no open hole to the
+terrain below. Canopy, procedural and plains use the vanilla spruce feature
+rooted on the surface, with the starting lane kept clear.
 
 The server allowlists the default dev user (`Dev`, offline UUID), disables the
 empty-server pause, and waits `-Pdelay` ticks (default 100) before the first

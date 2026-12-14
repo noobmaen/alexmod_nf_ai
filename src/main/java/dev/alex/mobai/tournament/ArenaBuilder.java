@@ -118,7 +118,7 @@ final class ArenaBuilder {
         switch (layout) {
             case CANOPY -> trees(level, arena, random, relief);
             case PILLARS -> pillars(level, arena, random, relief, 24);
-            case PIT -> pits(level, arena, random);
+            case PIT -> ravines(level, arena, random);
             case RUINS -> ruins(level, arena, random, relief);
             case PROCEDURAL -> {
                 pillars(level, arena, random, relief, 12);
@@ -300,33 +300,44 @@ final class ArenaBuilder {
         }
     }
 
-    private static void pits(ServerLevel level, Arena arena, RandomSource random) {
-        BlockPos min = arena.min();
-        for (int i = 0; i < 3; i++) {
-            int x = min.getX() + 6 + random.nextInt(arena.size() - 15);
-            int z = min.getZ() + 6 + random.nextInt(arena.size() - 15);
-            if (!padClear(arena, x + 1, z + 1, 3)) continue;
-            int top = min.getY() - 1;
-            for (int dx = -1; dx <= 3; dx++) {
-                for (int dz = -1; dz <= 3; dz++) {
-                    column(level, x + dx, z + dz, top, false);
-                }
-            }
-            for (int dx = 0; dx < 3; dx++) {
-                for (int dz = 0; dz < 3; dz++) {
-                    level.setBlock(new BlockPos(x + dx, top, z + dz), AIR, 2);
-                    level.setBlock(new BlockPos(x + dx, top - 1, z + dz), AIR, 2);
-                }
-            }
-            stair(level, x + 3, z + 1, top);
-            stair(level, x - 1, z + 1, top);
+    /** Four long meandering ravines with ramp ends and 2-wide land bridges. */
+    private static void ravines(ServerLevel level, Arena arena, RandomSource random) {
+        int length = arena.size() - 12;
+        int built = 0;
+        for (int zOffset : new int[]{12, 50}) {
+            buildRavine(level, arena, random, true, zOffset, length);
+            built++;
         }
+        for (int xOffset : new int[]{22, 44}) {
+            buildRavine(level, arena, random, false, xOffset, length);
+            built++;
+        }
+        System.out.println("[alexai-tournament] " + arena.name() + " ravines=" + built + " length=" + length);
     }
 
-    private static void stair(ServerLevel level, int x, int z, int top) {
-        level.setBlock(new BlockPos(x, top, z), AIR, 2);
-        level.setBlock(new BlockPos(x, top - 1, z), STONE, 2);
-        level.setBlock(new BlockPos(x, top - 2, z), STONE, 2);
+    private static void buildRavine(ServerLevel level, Arena arena, RandomSource random,
+                                    boolean horizontal, int offset, int length) {
+        BlockPos min = arena.min();
+        int base = min.getY();
+        int halfWidth = 1 + random.nextInt(2);
+        double phase = random.nextDouble() * Math.PI * 2;
+        for (int step = 0; step < length; step++) {
+            // Two solid slices every 18 blocks form land bridges across the chasm.
+            if (step % 18 < 2) continue;
+            int depth = 1 + Math.min(2, Math.min(step, length - 1 - step) / 2);
+            int meander = (int) Math.round(2 * Math.sin(step * 0.19 + phase));
+            int x = horizontal ? min.getX() + 6 + step : min.getX() + offset + meander;
+            int z = horizontal ? min.getZ() + offset + meander : min.getZ() + 6 + step;
+            for (int w = -halfWidth; w <= halfWidth; w++) {
+                int px = horizontal ? x : x + w;
+                int pz = horizontal ? z + w : z;
+                if (nearSpawn(arena, px, pz)) continue;
+                for (int d = 0; d < depth; d++) {
+                    level.setBlock(new BlockPos(px, base - 1 - d, pz), AIR, 2);
+                }
+                level.setBlock(new BlockPos(px, base - 1 - depth, pz), STONE, 2);
+            }
+        }
     }
 
     private static void ruins(ServerLevel level, Arena arena, RandomSource random, int relief) {
