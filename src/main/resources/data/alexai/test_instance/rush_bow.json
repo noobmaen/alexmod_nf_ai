@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:rush_bow",
+  "environment": "alexai:rush_bow",
+  "structure": "alexai:field",
+  "max_ticks": 45
+}

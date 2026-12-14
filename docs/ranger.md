@@ -42,8 +42,10 @@ if there's no alternative.
 **Using cover.** To hide behind a tree or wall, the ranger checks that
 one solid column conceals its entire padded hitbox from the last sighting.
 It estimates how far it can walk before seeing past the column and starts
-moving while it finishes drawing. At a low wall it can try a jump instead.
-Two unsuccessful jumps at the same angle prompt a search for a different lane.
+moving while it finishes drawing. If the opponent already holds a near-ready
+bow on that side, it changes to the opposite side before stepping out. At a
+low wall it can try a jump instead. Two unsuccessful jumps at the same angle
+prompt a search for a different lane.
 
 **Shooting and dodging.** The ranger can draw within 76 blocks. It checks
 visible points from torso to feet and verifies that the arrow's path clears
@@ -52,10 +54,11 @@ the ranger checks the ground on either side and how far it can move before
 impact. A sidestep or a low-arrow jump can preserve the draw. Sprinting
 cancels it.
 
-**Close range.** A visible rush can interrupt the cover cycle. The ranger
-compares the time to contact with the remaining draw and looks for a
-walkable escape. At contact it can switch to an iron sword, then return
-to the bow as the gap opens.
+**Close range.** A visible rush can interrupt the cover cycle. Closing speed
+marks a melee threat even while the opponent still holds a bow; the ranger
+does not assume they will wait to switch to a sword. It compares the time to
+contact with the remaining draw and looks for a walkable escape. At contact
+it can switch to an iron sword, then return to the bow as the gap opens.
 
 ## Health and supplies
 
@@ -63,8 +66,9 @@ Rangers start with 28 HP, 20 food, 5 saturation, a bow, an iron sword and
 32 bread. Movement, damage, melee hits and natural healing cost exhaustion.
 At 6 food or less a ranger cannot sprint. Bread takes 32 ticks to eat and
 restores food and saturation; healing follows the server's natural
-regeneration rule. A visible opponent closing inside eight blocks can
-interrupt a meal.
+regeneration rule. Eating uses the same movement slowdown as a player using
+food, and the ranger keeps moving away or toward cover while eating. A visible
+opponent closing inside eight blocks can interrupt a meal.
 
 The play sidebar shows health and food. In a regular world, inspect the
 nearest ranger with `/data get entity @e[type=alexai:ranger,limit=1,sort=nearest] foodLevel`.

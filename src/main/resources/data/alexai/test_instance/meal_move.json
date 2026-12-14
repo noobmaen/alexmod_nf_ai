@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:meal_move",
+  "environment": "alexai:meal_move",
+  "structure": "alexai:field",
+  "max_ticks": 60
+}

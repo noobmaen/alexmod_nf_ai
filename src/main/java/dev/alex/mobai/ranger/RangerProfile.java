@@ -261,6 +261,11 @@ public enum RangerProfile {
         return this == EDGE_ROTATE_SYNC || flow();
     }
 
+    /** Change the opening when the opponent already has a near-ready bow. */
+    boolean shiftsPeekForDraw() {
+        return timedPeek();
+    }
+
     boolean predictiveStep() {
         return this == EDGE_ROTATE_SLIP || flow();
     }

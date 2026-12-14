@@ -5,6 +5,7 @@ import dev.alex.mobai.ai.Duelist;
 import dev.alex.mobai.ai.PositionQuery;
 import dev.alex.mobai.ai.SpatialIndex;
 import java.util.EnumSet;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
@@ -100,6 +101,7 @@ final class RangerGoal extends Goal {
                     && edge.tuck(level, mob, sight);
             if (tucked || !visible || mob.distanceToSqr(mob.getTarget()) >= 8 * 8) {
                 if (!tucked && edge != null && !edge.tuck(level, mob, sight)) edge = null;
+                if (!tucked) moveDuringMeal(level, mob);
                 return true;
             }
             mob.stopUsingItem();
@@ -129,6 +131,48 @@ final class RangerGoal extends Goal {
         plan.reset();
         mob.startUsingItem(InteractionHand.MAIN_HAND);
         return true;
+    }
+
+    /** Eating slows movement through the held item's use effects, but it should
+     * not root the ranger in place. Keep backing away or toward cover while the
+     * meal continues. */
+    private void moveDuringMeal(ServerLevel level, Ranger mob) {
+        if (!mob.onGround()) return;
+        Vec3 origin = mob.position();
+        Vec3 away = Vec3.ZERO;
+        if (sight.lastSeen != null) {
+            away = origin.subtract(sight.lastSeen);
+            away = new Vec3(away.x, 0, away.z);
+        }
+        if (away.lengthSqr() < 1.0E-4) {
+            Vec3 look = mob.getLookAngle();
+            away = new Vec3(look.x, 0, look.z);
+        }
+        if (away.lengthSqr() < 1.0E-4) away = new Vec3(-1, 0, 0);
+        away = away.normalize();
+        Vec3 best = null;
+        double high = Double.NEGATIVE_INFINITY;
+        for (double angle : new double[]{0, 0.55, -0.55, 1.1, -1.1, 1.65, -1.65, 2.2, -2.2, Math.PI}) {
+            Vec3 dir = away.yRot((float) angle).normalize();
+            for (double distance : new double[]{2.5, 1.5, 0.8}) {
+                Vec3 point = origin.add(dir.scale(distance));
+                if (!PositionQuery.canStand(level, mob, BlockPos.containing(point))
+                        || !CoverEdge.clearWalk(level, mob, origin, point)) continue;
+                double score = dir.dot(away) * 2;
+                if (sight.lastSeen != null) {
+                    score += Vec3.atBottomCenterOf(BlockPos.containing(point))
+                            .distanceTo(sight.lastSeen) * 0.15;
+                    if (!PositionQuery.clearSight(level, mob,
+                            point.add(0, mob.getEyeHeight(), 0), sight.lastSeen)) score += 3;
+                }
+                if (score > high) {
+                    high = score;
+                    best = point;
+                }
+                break;
+            }
+        }
+        if (best != null) mob.edgeStep(best);
     }
 
     /** Spend a bounded part of an occlusion on fast regeneration. Eating
@@ -401,7 +445,8 @@ final class RangerGoal extends Goal {
         boolean canSwitch = mob.tickCount >= retryMelee || visible && mob.isWithinMeleeAttackRange(target);
         // All profiles can respond to contact. Keep a short commitment after
         // switching so knockback doesn't cause a slot change every tick.
-        boolean ranged = visible && mob.profile().tactical() && target.isHolding(Items.BOW);
+        boolean ranged = visible && mob.profile().tactical()
+                && target.isHolding(Items.BOW) && !mob.exchanges.rushesMelee();
         boolean engage = ranged
                 ? sword && mob.tickCount < chaseUntil && gap < 4 * 4
                 : gap <= 3.5 * 3.5 || sword && mob.tickCount < chaseUntil && gap < 8 * 8;

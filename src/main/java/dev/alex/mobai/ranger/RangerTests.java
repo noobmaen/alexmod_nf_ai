@@ -16,6 +16,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -55,6 +56,7 @@ public final class RangerTests {
         tests.register("spot_memory", () -> RangerTests::spotMemory);
         tests.register("break_contact", () -> RangerTests::breakContact);
         tests.register("rush_switch", () -> RangerTests::rushSwitch);
+        tests.register("rush_bow", () -> RangerTests::rushBow);
         tests.register("rush_fire", () -> RangerTests::rushFire);
         tests.register("low_feet", () -> RangerTests::lowFeet);
         tests.register("aperture", () -> RangerTests::aperture);
@@ -66,6 +68,8 @@ public final class RangerTests {
         tests.register("edge_peek", () -> test -> tree(test, RangerProfile.EDGE_PEEK));
         tests.register("edge_rotate", () -> test -> tree(test, RangerProfile.EDGE_ROTATE));
         tests.register("timed_peek", () -> RangerTests::timedPeek);
+        tests.register("held_draw", () -> RangerTests::heldDraw);
+        tests.register("meal_move", () -> RangerTests::mealMove);
         tests.register("jump_peek", () -> RangerTests::jumpPeek);
         tests.register(bus);
     }
@@ -196,6 +200,21 @@ public final class RangerTests {
             }
             if (tick == 26) test.assertTrue(ranger.metrics().escapes > 0 && ranger.meleeHits == 0,
                     "Ignored an observed switch at close range");
+        });
+    }
+
+    /** A closing opponent holding a bow is still dangerous before a late sword swap. */
+    private static void rushBow(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 20, 1, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_SELECTIVE);
+        FakePlayer player = opponent(test, new Vec3(34.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        simulate(test, ranger, player, 30, tick -> {
+            if (tick >= 4) player.snapTo(player.position().add(-0.22, 0, 0));
+            if (tick == 24) {
+                test.assertTrue(ranger.exchanges.rushesMelee(),
+                        "Closing bow-holder was not treated as a possible melee threat");
+            }
         });
     }
 
@@ -527,6 +546,65 @@ public final class RangerTests {
                     test.assertTrue(moved && returned && ranger.peekShots >= 2 && player.getHealth() < 80,
                             "Expected two timed peeks and a safe return: " + moved + "/" + returned + "/" + ranger.peekShots);
                 }
+            }
+        });
+    }
+
+    /** A prepared draw aimed at the expected opening should be met from the
+     * other side, rather than stalling or leaning into the arrow. */
+    private static void heldDraw(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 10);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_KESTREL);
+        for (int y = 1; y <= 4; y++) test.setBlock(10, y, 12, Blocks.OAK_LOG);
+        FakePlayer player = opponent(test, new Vec3(35.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        simulate(test, ranger, player, 110, new IntConsumer() {
+            int firstShot = -1;
+
+            @Override public void accept(int tick) {
+                if (tick == 1) player.startUsingItem(InteractionHand.MAIN_HAND);
+                if (tick < 110) advanceUse(player);
+                if (firstShot < 0 && ranger.peekShots > 0) {
+                    firstShot = tick;
+                    test.assertTrue(ranger.sideSwaps > 0, "Peeked into the side covered by the held draw");
+                }
+                if (tick == 110) {
+                    test.assertTrue(firstShot > 0 && player.getHealth() < player.getMaxHealth(),
+                            "Did not switch sides and shoot while the draw was held");
+                }
+            }
+        });
+    }
+
+    /** FakePlayer.tick is a no-op, so advance the vanilla item-use timer here. */
+    private static void advanceUse(FakePlayer player) {
+        if (!player.isUsingItem()) return;
+        try {
+            var field = LivingEntity.class.getDeclaredField("useItemRemaining");
+            field.setAccessible(true);
+            field.setInt(player, field.getInt(player) - 1);
+        } catch (ReflectiveOperationException failure) {
+            throw new RuntimeException(failure);
+        }
+    }
+
+    /** Eating slows the ranger like a player using food, but must not freeze it. */
+    private static void mealMove(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_KESTREL);
+        ranger.getFoodData().setFoodLevel(15);
+        FakePlayer player = opponent(test, new Vec3(45.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        Vec3 start = ranger.position();
+        simulate(test, ranger, player, 45, tick -> {
+            if (tick == 8) {
+                test.assertTrue(ranger.getUseItem().is(Items.BREAD), "Did not start eating while far away");
+            }
+            if (tick == 30) {
+                double moved = ranger.position().distanceTo(start);
+                test.assertTrue(moved > 0.4 && moved < 2.5,
+                        "Did not move at the eating slowdown: moved " + moved);
+                test.assertTrue(!ranger.isSprinting(), "Sprinted while eating");
             }
         });
     }

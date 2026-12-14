@@ -26,6 +26,8 @@ final class EdgePlan {
     private int counterWait;
     private int nextArrowScan;
     private int peekLead;
+    private boolean drawSideAdjusted;
+    private boolean firstDrawChoice = true;
 
     boolean canDraw() {
         return edge == null || phase == Phase.HIDE || phase == Phase.PEEK;
@@ -75,7 +77,7 @@ final class EdgePlan {
         if (mob.profile().shootsRushers() && mob.getTarget() != null
                 && (sight.unseen == 0
                     ? !mob.getTarget().isUsingItem()
-                        && (!mob.getTarget().isHolding(Items.BOW) || mob.exchanges.armoredRush())
+                        && (!mob.getTarget().isHolding(Items.BOW) || mob.exchanges.rushesMelee())
                     : mob.exchanges.rushesMelee())) {
             return abandon(mob);
         }
@@ -167,6 +169,14 @@ final class EdgePlan {
         }
         if (mob.isUsingItem() && mob.getTicksUsingItem() >= 20 - peekLead) {
             if (!CoverEdge.clearWalk(level, mob, mob.position(), edge.peek())) return abandon(mob);
+            if (mob.profile().shiftsPeekForDraw() && !drawSideAdjusted && readyToLoose(mob)) {
+                // A held draw at the expected opening cannot hit a new side.
+                // Vary the side rather than leaning into the prepared arrow.
+                boolean flip = firstDrawChoice || mob.getRandom().nextBoolean();
+                firstDrawChoice = false;
+                drawSideAdjusted = true;
+                if (flip && switchSide(level, mob, eye)) return true;
+            }
             if (tuning.counterFire() && readyToLoose(mob) && counterWait++ < 12) {
                 // Stepping out into a fully drawn bow trades shots at best. Wait
                 // a few ticks for the opponent to release or lose the draw; the
@@ -176,6 +186,7 @@ final class EdgePlan {
                 return true;
             }
             counterWait = 0;
+            drawSideAdjusted = false;
             phase = Phase.PEEK;
             deadline = now + 36;
             // Count the exposure itself, not only successful releases: a
@@ -210,6 +221,7 @@ final class EdgePlan {
         mob.peekShots++;
         mob.positions.recordRelease(mob.position(), mob.tickCount);
         counterWait = 0;
+        drawSideAdjusted = false;
         phase = Phase.RETURN;
         deadline = mob.tickCount + 16;
         if (++shots >= tuning.shotsBeforeTurn() && tuning.movePost()
@@ -250,7 +262,7 @@ final class EdgePlan {
         mob.edgeStep(point);
     }
 
-    /** Whether the opponent currently holds a fully drawn bow. */
+    /** Whether the opponent currently holds a nearly or fully drawn bow. */
     private static boolean readyToLoose(Ranger mob) {
         LivingEntity target = mob.getTarget();
         return target != null && target.isHolding(Items.BOW) && target.isUsingItem()
@@ -265,6 +277,7 @@ final class EdgePlan {
     /** Drop the current cover cycle so the ordinary plan can sidestep. */
     private boolean evade(Ranger mob) {
         counterWait = 0;
+        drawSideAdjusted = false;
         if (edge != null) {
             mob.getNavigation().stop();
             edge = null;
@@ -275,6 +288,7 @@ final class EdgePlan {
 
     private boolean abandon(Ranger mob) {
         counterWait = 0;
+        drawSideAdjusted = false;
         if (edge != null) {
             avoid = edge.post();
             avoidUntil = mob.tickCount + 65;

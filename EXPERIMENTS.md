@@ -414,3 +414,46 @@ the stated reference.
   previous default across player proxies and the full suite, plus its stronger
   direct duel results. Keep Cascade selectable. The build and all 45 required
   GameTests passed with Kestrel as default.
+
+## 2026-12-15 00:25 — human-held peeks, eating movement and late sword switches
+
+- A human session (`play-20261214-223312`, 12 rounds) exposed a round-5
+  failure: Kestrel began inching around a tree with a bow already drawn while
+  the player held a full draw aimed at the expected opening. The arrow landed
+  while the ranger's body was visible but its own eye line was still blocked.
+- The first fix waited behind cover while any opponent held a prepared bow,
+  then resumed after the estimated arrow flight. The player noticed the
+  patience while aiming (`play-20261214-232332`: canopy-only 16-round old/new
+  sample: player beat old Cascade 4–0 and split new 2–2; beat old Kestrel 1–3
+  but split new 3–1), but bot traces showed why waiting alone was too passive:
+  - `pilot-20261214-234531-shards8`, 128 direct fights per pair: new Kestrel
+    30–63–35 and new Cascade 32–63–33 against their old versions. New profiles
+    spent 13.7% of samples stationary while using a bow vs 10.3% old, with
+    stationary draw runs reaching 23.8 samples vs 9.2 and peek shots falling
+    from 2.82 to 1.02 per bout.
+  - `pilot-20261214-234721-shards8`, 64 rounds × 25 scenarios: new Kestrel
+    84.0% vs 89.3% old; new Cascade 81.8% vs 86.8% old. In `locked_angle` new
+    profiles drew all 64 bouts while old won all 64; trace round 1537 showed
+    the ranger using its bow 99% of ticks, moving 1.4 blocks in 1,600 ticks
+    and firing zero shots. New draws also rose sharply on `blind_corner` and
+    `equal_forest` against `edge_rotate_sweep`.
+- Decision: do not wait out a held draw. When the opponent has a near-ready
+  bow at a timed-peek opening, the ranger changes to the opposite side before
+  stepping out; the first switch is deterministic for tests and later switches
+  are random. The same rule runs against players and mobs. Final validation:
+  - `pilot-20261215-001832-shards8`, 128 rounds × 25 scenarios: Kestrel
+    88.12% vs 88.31% before; Cascade 86.66% vs 86.89% before (paired 95% CI for
+    Kestrel vs old Kestrel −0.19pp, −1.3 to +0.9). No major regression.
+  - `pilot-20261215-002205-shards8`, 256 direct rounds: new Kestrel 49.4%
+    (97–100–59) vs old Kestrel; new Cascade 53.1% (108–92–56) vs old Cascade.
+- Canopy traces showed bread meals holding the ranger still for all 32 ticks
+  (16 two-tick samples; usually 0.00–0.2 blocks moved). Eating now uses the
+  normal item-use speed slowdown (0.2×, matching a player eating) while
+  steering away or toward cover; a new `meal_move` GameTest checks motion and
+  the slowdown.
+- Traces also showed players closing rapidly while still holding a bow and
+  switching to a sword at contact. `chargingMelee` no longer requires a weapon
+  other than a bow, and `rushesMelee` is used where a held bow previously
+  missed the threat. `rush_bow` tests an unarmored bow-holding closer. The
+  default kit comment now correctly says iron armor.
+- All 48 required GameTests pass.

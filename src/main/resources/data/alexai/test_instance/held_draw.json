@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:held_draw",
+  "environment": "alexai:held_draw",
+  "structure": "alexai:field",
+  "max_ticks": 220
+}

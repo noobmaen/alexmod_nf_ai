@@ -23,7 +23,7 @@ public abstract class EdgeMoveControl<T extends PathfinderMob> extends MoveContr
         if (edge == null) return false;
         Vec3 point = edge;
         edge = null;
-        if (mob.getTarget() == null) return false;
+        if (mob.getTarget() == null && !mob.isUsingItem()) return false;
         if (mob.isSprinting()) {
             setWantedPosition(point.x, point.y, point.z, 1);
             return false;

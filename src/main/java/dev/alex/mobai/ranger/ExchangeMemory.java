@@ -59,9 +59,11 @@ public final class ExchangeMemory {
             armor = (float) target.getAttributeValue(Attributes.ARMOR);
             bow = target.isHolding(Items.BOW);
             Vec3 delta = seen.subtract(mob.getEyePosition());
-            rushing = !target.isUsingItem() && (target.isSprinting()
-                    || sight.motion.dot(delta.horizontal().normalize()) < -0.12);
-            chargingMelee = rushing && !bow;
+            // A closing opponent can switch to a sword at the last moment, so
+            // closing speed, not sprinting or the item in hand, shows the rush.
+            rushing = !target.isUsingItem()
+                    && sight.motion.dot(delta.horizontal().normalize()) < -0.12;
+            chargingMelee = rushing;
             if (delta.lengthSqr() <= 4 * 4) contactUntil = now + 30;
         }
         float hp = target.getHealth();

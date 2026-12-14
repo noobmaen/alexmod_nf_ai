@@ -116,7 +116,7 @@ final class PlaySetup {
         if (series != null && series.owns(player)) series.respawn(player);
     }
 
-    /** Replace the player's kit; the default is a bow, diamond sword, arrows, bread and diamond armor. */
+    /** Replace the player's kit; the default is a bow, diamond sword, arrows, bread and iron armor. */
     void kit(ServerPlayer player, String name) {
         applyKit(player, name);
         player.sendSystemMessage(Component.literal("Kit: " + name).withStyle(ChatFormatting.GREEN));
