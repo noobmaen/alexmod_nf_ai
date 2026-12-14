@@ -2,6 +2,9 @@
 
 Minecraft Java 26.4 · NeoForge 26.4.0.31-beta · Java 25 · ModDevGradle
 
+Detailed A/B results and decisions are kept in chronological order in
+[EXPERIMENTS.md](EXPERIMENTS.md). Add new experiments there.
+
 ## Try the Woodland Ranger
 
 On Easy, Normal or Hard, use a Woodland Ranger Spawn Egg or summon one on an
@@ -105,7 +108,7 @@ The ranger's profiles are selectable the same way with
 `edge_rotate_predator`, `edge_rotate_tenacious`, `edge_rotate_anchor`,
 `edge_rotate_swerve`, `edge_rotate_sentinel`, `edge_rotate_provisioner`,
 `edge_rotate_whisper`, `edge_rotate_shallow_strike`, `edge_rotate_steadfast`,
-`edge_rotate_vigil`). The promoted default is
+`edge_rotate_vigil`, `edge_rotate_bulwark`). The promoted default is
 `edge_rotate_tenacious`; `/summon alexai:ranger ~ ~ ~` uses it.
 `edge_rotate_strike` and the earlier `edge_rotate_bound` remain selectable.
 
@@ -193,11 +196,8 @@ For five rounds against the sliding duelist on a wooded map:
 ./gradlew runPlay -Pprofiles=melee:edge -PplayMap=canopy -PotherRounds=5
 ```
 
-In `play-20261214-200136` the test player won 5 of 8 rounds against
-`bound`, `strike`, `master` and `precise` (two rounds each): `strike` went
-0–2, while the other three each went 1–1. The traces showed frequent
-close-range sword pressure and healing during long fights; the `player_proxy`
-scenario and the tenacious-escape experiment were added from those traces.
+Live play-session analysis and the `player_proxy` benchmark are recorded in
+[EXPERIMENTS.md](EXPERIMENTS.md).
 
 The joiner is opped, is not made a spectator, and is automatically placed in
 the arena tournament: it builds the same 16-arena map as the headless harness
@@ -798,60 +798,18 @@ initiative and aperture behaviors together form `edge_rotate_master`.
   wounded. In a 5,632-bout comparison it scored 78.3% vs strike 79.4%
   (paired −1.1pp, interval −3.1 to +1.0), with no-contact eliminated after
   the town spawn fix; it remains experimental.
-* `edge_rotate_watch` keeps a prepared bow draw through 24 ticks of occlusion
-  instead of 12, so a target emerging from cover or stairs can be met
-  immediately. In `pilot-20261214-watch-shards8` it scored 79.2% vs strike
-  78.7% (paired +0.5pp, interval −1.5 to +2.5), so it remains experimental.
-* `edge_rotate_precise` uses the unsmoothed per-tick target motion for arrow
-  lead instead of the smoothed velocity estimate. In
-  `pilot-20261214-precise-shards8` it scored 79.3% vs strike 78.4% (paired
-  +0.8pp, interval −1.2 to +2.8), with a notable gain on `blind_corner` and a
-  loss on `recovering_enemy`; it remains experimental.
-* `edge_rotate_anchor` keeps strike's tactics but holds its chosen cover post
-  instead of rotating or swapping sides. In the 128-round, 23-scenario
-  `pilot-20261214-anchor128-shards8` run it tied strike at 79.1% (both +8.2pp
-  over bound; paired anchor-vs-strike −0.05pp, interval −1.4 to +1.3). It is
-  stronger on `known_peek`, `blind_corner` and some rush scenarios and remains
-  selectable as an alternative.
-* `edge_rotate_whisper` combines anchor's fixed post with a shallow 0.08-block
-  peek; it scored 60.2% vs strike 61.2% in a 128-round mobile screen (paired
-  −1.0pp, interval −4.7 to +2.7) and remains experimental.
-* `edge_rotate_shallow_strike` uses a shallow peek but rotates normally; it
-  scored 54.4% vs strike 61.2% (paired −6.8pp, interval −10.8 to −2.8) and
-  remains a control.
-* `edge_rotate_swerve` tries to sidestep an incoming arrow during the cover
-  cycle by temporarily dropping cover; it scored 58.0% vs strike 59.5%
-  (paired −1.5pp, interval −5.3 to +2.3) and remains an experimental control.
-* `edge_rotate_sentinel` is anchor plus compromised-post relocation; it scored
-  58.9% vs strike 59.6% in the 128-round mobile screen (paired −0.7pp,
-  interval −4.4 to +3.0).
-* `edge_rotate_provisioner` allows eating behind a protected post and can eat
-  to refill empty saturation when wounded. It healed more (13.9 vs 10.9 HP)
-  but increased timeouts (208 vs 181) and scored 58.8% vs strike 59.6%
-  (paired −0.9pp, interval −4.7 to +3.0), so it remains experimental.
-* `edge_rotate_predator` adds spot memory, health pressure/finish, a persistent
-  opponent model and the camper/bait pressure guard to strike. In the
-  23-scenario `pilot-20261214-predator32-shards8` screen it scored 76.6% vs
-  strike 79.3% (paired −2.65pp, interval −5.3 to −0.03), with a large loss in
-  `feigned_weakness`; it remains an experimental negative control.
-* `edge_rotate_tenacious` re-plans an escape immediately while a melee threat
-  is still within 6 blocks instead of pausing to redraw. An earlier version
-  also restarted escapes after opening the gap and lost ground; the refined
-  version scored 73.9% vs strike 68.3% across nine rush/mobile/player-proxy
-  scenarios (`pilot-20261214-tenacious128-shards8`, paired +5.6pp, interval
-  +2.9 to +8.2), gaining 10–15pp on every rush scenario. The full
-  128-round, 23-scenario validation (`pilot-20261214-tenacious-full128-shards8`,
-  2,944 bouts per profile) scored tenacious 82.5%, anchor 80.5%, strike 79.8%
-  and bound 71.6%; tenacious beat strike by +2.7pp (paired interval +1.4 to
-  +4.1) and was promoted to default.
-* `edge_rotate_steadfast` adds anchor's fixed cover post to tenacious. In a
-  128-round, 23-scenario run it tied tenacious (81.4% vs 81.6%, paired −0.2pp,
-  interval −1.5 to +1.1), gaining on `known_peek` and `player_proxy` but
-  losing on some rush cases; it remains experimental.
-* `edge_rotate_vigil` holds its post only while facing an active bow opponent
-  and otherwise uses tenacious rotation. It tied tenacious (80.5% vs 80.7%,
-  paired −0.1pp, interval −1.4 to +1.2), with better `known_peek` and worse
-  `feigned_weakness`/`hp_disadvantage`; it remains experimental.
+* `edge_rotate_tenacious` (default) re-plans an escape immediately while a
+  melee threat is still within 6 blocks instead of pausing to redraw.
+* `edge_rotate_watch` holds a prepared bow draw through 24 ticks of occlusion;
+  `edge_rotate_precise` uses unsmoothed per-tick target motion for arrow lead.
+  Both tied strike in testing and remain experimental.
+* `edge_rotate_predator` combines strike with spot memory, health pressure,
+  an opponent model and a bait guard; it remains an experimental control.
+* `edge_rotate_anchor` holds its cover post instead of rotating. Related
+  cover/peek/eating/escape experiments are `edge_rotate_whisper`,
+  `edge_rotate_shallow_strike`, `edge_rotate_swerve`, `edge_rotate_sentinel`,
+  `edge_rotate_provisioner`, `edge_rotate_steadfast`, `edge_rotate_vigil` and
+  `edge_rotate_bulwark`; their results are in [EXPERIMENTS.md](EXPERIMENTS.md).
 * Shooting uses asymmetric visibility: an eye ray may hit any visible part of
   the target (torso, head, legs or feet), while the target can only see and
   attack the ranger if a ray from the target's eye hits some part of the
@@ -946,15 +904,10 @@ from 323 ticks to 218 with selective and 192 with master. The opponent still
 recovered 12.4 and 11.5 HP respectively, versus 11.2 HP against bound.
 Across `equal_open`, `equal_forest` and `erratic_mobile`, selective scored
 73.9% versus 77.1% for bound (difference −3.2 points, interval −6.6 to +0.3).
-`edge_rotate_bound` was the default during these early comparisons. Later
-128-round scenario runs kept `edge_rotate_strike` and `edge_rotate_anchor`
-about 8pp ahead of bound (79.1% vs 70.9%, paired interval +6.7 to +9.8pp),
-and the new `player_proxy` scenario put strike and anchor about 15pp ahead of
-bound; `edge_rotate_strike` was promoted, and the subsequent 128-round
-`tenacious-full128` run then promoted `edge_rotate_tenacious` (+2.7pp over
-strike). Human play samples are still small (the test player went 5–3 against
-bound/strike/master/precise in `play-20261214-200136`), so further live series
-remain useful.
+`edge_rotate_bound` was the default during these early comparisons; later
+128-round runs promoted `edge_rotate_strike` and then `edge_rotate_tenacious`
+(the current default). See [EXPERIMENTS.md](EXPERIMENTS.md) for those results.
+Human play samples are still small, so further live series remain useful.
 
 ```sh
 ROUNDS=256 TICKS=1600 TRACES=false HEAP=1200M \
@@ -995,28 +948,9 @@ compared the sight-breaking escape variant: strike 77.4%, breakaway 76.5%,
 master 74.9%, bound 68.3%. `pilot-20261214-warden-shards8` repeated the
 64-round comparison after the town contact fix: strike 79.4% (+11.72pp vs
 bound, interval +9.4 to +14.0), warden 78.3%, master 74.8%, bound 67.7%,
-with zero no-contact bouts. `pilot-20261214-watch-shards8` and
-`pilot-20261214-precise-shards8` repeated the 22-scenario comparison for the
-longer-poise and direct-motion aim variants: watch 79.2% vs strike 78.7%,
-precise 79.3% vs strike 78.4%, neither differing significantly from strike. The
-23-scenario 32-round `pilot-20261214-predator32-shards8` screen added
-`player_proxy`: strike 79.3%, predator 76.6%, tenacious 76.3%, bound 71.9%;
-on `player_proxy` strike scored 78.1%, tenacious 79.7%, bound and predator
-73.4%. The larger `pilot-20261214-anchor128-shards8` run (128 rounds over all
-23 scenarios, 2,944 bouts per profile) confirmed strike 79.1% and anchor 79.1%
-versus bound 70.9%, with eight no-contact bouts out of 8,832. Mobile-screen
-128-round runs (`mobile128`, `mobile2-128`, `peek128`) confirmed strike and
-anchor at 59–63% versus bound ~55%, and tested swerve, sentinel, provisioner,
-whisper and shallow-strike variants; none beat strike. The full
-128-round `pilot-20261214-tenacious-full128-shards8` run then compared
-tenacious (82.5%), anchor (80.5%), strike (79.8%) and bound (71.6%):
-tenacious gained on the rush scenarios (`zigzag_rush` 78.9% vs 62.5% for
-strike, `armored_rush` 92.2% vs 79.7%, `weapon_switch` 87.1% vs 75.8%) while
-remaining close on mobile/player-proxy scenarios. The subsequent 128-round
-`pilot-20261214-steadfast128-shards8` and `pilot-20261214-vigil128-shards8`
-runs tested fixed-post/adaptive-post combinations against tenacious:
-steadfast 81.4% vs tenacious 81.6%, vigil 80.5% vs tenacious 80.7%, both
-paired intervals spanning zero.
+with zero no-contact bouts. Later scenario runs, including the `player_proxy` benchmark and the
+watch/precise/anchor/tenacious/steadfast/vigil comparisons, are recorded in
+[EXPERIMENTS.md](EXPERIMENTS.md).
 
 ### Spawn platforms
 

@@ -132,6 +132,8 @@ public enum RangerProfile {
     EDGE_ROTATE_STEADFAST("edge_rotate_steadfast"),
     /** Tenacious that holds its post only against active bow opponents. */
     EDGE_ROTATE_VIGIL("edge_rotate_vigil"),
+    /** Tenacious that avoids offensive flanking maneuvers while behind on health. */
+    EDGE_ROTATE_BULWARK("edge_rotate_bulwark"),
     EDGE_ROTATE_LOOKAHEAD("edge_rotate_lookahead"),
     BENCH_LOCKED("bench_locked"),
     /** Benchmark: holds one post forever and aims at the habitual opening. */
@@ -215,7 +217,8 @@ public enum RangerProfile {
                 || this == EDGE_ROTATE_ANCHOR || this == EDGE_ROTATE_SWERVE
                 || this == EDGE_ROTATE_SENTINEL || this == EDGE_ROTATE_PROVISIONER
                 || this == EDGE_ROTATE_WHISPER || this == EDGE_ROTATE_SHALLOW_STRIKE
-                || this == EDGE_ROTATE_STEADFAST || this == EDGE_ROTATE_VIGIL;
+                || this == EDGE_ROTATE_STEADFAST || this == EDGE_ROTATE_VIGIL
+                || this == EDGE_ROTATE_BULWARK;
     }
 
     /** Use raw per-tick observed motion instead of smoothing the target velocity. */
@@ -232,7 +235,8 @@ public enum RangerProfile {
                 || this == EDGE_ROTATE_ANCHOR || this == EDGE_ROTATE_SWERVE
                 || this == EDGE_ROTATE_SENTINEL || this == EDGE_ROTATE_PROVISIONER
                 || this == EDGE_ROTATE_WHISPER || this == EDGE_ROTATE_SHALLOW_STRIKE
-                || this == EDGE_ROTATE_STEADFAST || this == EDGE_ROTATE_VIGIL;
+                || this == EDGE_ROTATE_STEADFAST || this == EDGE_ROTATE_VIGIL
+                || this == EDGE_ROTATE_BULWARK;
     }
 
     /** Leave cover briefly to sidestep an arrow predicted to hit. */
@@ -243,7 +247,12 @@ public enum RangerProfile {
     /** Continue an escape immediately while a melee threat is still close. */
     boolean tenaciousEscape() {
         return this == EDGE_ROTATE_TENACIOUS || this == EDGE_ROTATE_STEADFAST
-                || this == EDGE_ROTATE_VIGIL;
+                || this == EDGE_ROTATE_VIGIL || this == EDGE_ROTATE_BULWARK;
+    }
+
+    /** Suppress offensive flanking while behind on normalised health. */
+    boolean guardsDeficit() {
+        return this == EDGE_ROTATE_BULWARK;
     }
 
     /** Hold the current post against active bow opponents, rotate against hiders. */

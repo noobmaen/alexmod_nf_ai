@@ -135,9 +135,14 @@ final class ManeuverPlan {
             // interpret our own concealment alone as the opponent escaping.
             if (risk < 5 && !memory.stalled()) return false;
         }
-        boolean lane = profile.avoidsLanes() && (risk >= 9 || risk >= 5 && (opponent.stationary() || !memory.mobileDuel())
+        boolean deficit = profile.guardsDeficit() && mob.getTarget() != null
+                && !mob.stance().pressuring()
+                && mob.getHealth() * mob.getTarget().getMaxHealth()
+                    < mob.getTarget().getHealth() * mob.getMaxHealth();
+        boolean lane = profile.avoidsLanes() && !deficit
+                && (risk >= 9 || risk >= 5 && (opponent.stationary() || !memory.mobileDuel())
                 || opponent.stationary() && memory.stalled() && (sight.unseen > 25 || sight.partialTicks > 0));
-        boolean press = profile.initiative() && memory.leadAge() >= 30
+        boolean press = profile.initiative() && !deficit && memory.leadAge() >= 30
                 && (sight.unseen > 30 || sight.partialTicks > 10 || memory.stalled() || memory.leadAge() >= 60);
         if ((lane || press) && now >= nextFlank && mob.onGround() && mob.getFoodData().hasEnoughFood()
                 && (!ready || memory.obstructedRepeatedly()) && !(charge >= 12 && sight.unseen < 28 && !memory.stalled())) {
