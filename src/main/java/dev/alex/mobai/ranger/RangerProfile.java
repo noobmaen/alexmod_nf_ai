@@ -116,6 +116,18 @@ public enum RangerProfile {
     EDGE_ROTATE_PREDATOR("edge_rotate_predator"),
     /** Strike that keeps escaping a close melee threat instead of pausing to draw. */
     EDGE_ROTATE_TENACIOUS("edge_rotate_tenacious"),
+    /** Strike that holds its current cover post instead of rotating away. */
+    EDGE_ROTATE_ANCHOR("edge_rotate_anchor"),
+    /** Strike that sidesteps an incoming arrow during the cover cycle. */
+    EDGE_ROTATE_SWERVE("edge_rotate_swerve"),
+    /** Anchor that relocates only when its post is repeatedly punished. */
+    EDGE_ROTATE_SENTINEL("edge_rotate_sentinel"),
+    /** Strike that can finish a meal behind a safe cover post when hurt. */
+    EDGE_ROTATE_PROVISIONER("edge_rotate_provisioner"),
+    /** Strike that holds its post and peeks only slightly past the edge. */
+    EDGE_ROTATE_WHISPER("edge_rotate_whisper"),
+    /** Strike that rotates normally but peeks only until the eye clears cover. */
+    EDGE_ROTATE_SHALLOW_STRIKE("edge_rotate_shallow_strike"),
     EDGE_ROTATE_LOOKAHEAD("edge_rotate_lookahead"),
     BENCH_LOCKED("bench_locked"),
     /** Benchmark: holds one post forever and aims at the habitual opening. */
@@ -130,7 +142,7 @@ public enum RangerProfile {
     BENCH_FEIGN("bench_feign", true, true, false, false, false, true, true, true, true, 23),
     HYBRID("hybrid");
 
-    public static final RangerProfile DEFAULT = EDGE_ROTATE_BOUND;
+    public static final RangerProfile DEFAULT = EDGE_ROTATE_STRIKE;
 
     // Experimental edge settings, kept immutably shared so ticks allocate none.
     private static final EdgeTuning QUICK = new EdgeTuning(1, 0, 0.08, 0.08, true, true);
@@ -153,6 +165,8 @@ public enum RangerProfile {
     private static final EdgeTuning DEEP_STEADY = new EdgeTuning(2, 0, 0.24, 0.24, false, true);
     private static final EdgeTuning DEEP_FLIP = new EdgeTuning(2, 0, 0.24, 0.24, true, false);
     private static final EdgeTuning DEEP_HOLD = new EdgeTuning(2, 0, 0.24, 0.24, false, false);
+    private static final EdgeTuning MAX_HOLD = new EdgeTuning(2, 0, 0.40, 0.40, false, false);
+    private static final EdgeTuning WHISPER = new EdgeTuning(2, 0, 0.08, 0.08, false, false);
     private static final EdgeTuning PEEK = new EdgeTuning(2, 0, 0.08, 0.08, false, false);
     private static final EdgeTuning ADAPTIVE = new EdgeTuning(2, 0, 0.08, 0.24, true, true);
     /** A benchmark camper never rotates and never swaps sides. */
@@ -193,7 +207,10 @@ public enum RangerProfile {
                 || this == EDGE_ROTATE_STRIKE || this == EDGE_ROTATE_VOLLEY
                 || this == EDGE_ROTATE_BREAKAWAY || this == EDGE_ROTATE_WARDEN
                 || this == EDGE_ROTATE_WATCH || this == EDGE_ROTATE_PRECISE
-                || this == EDGE_ROTATE_PREDATOR || this == EDGE_ROTATE_TENACIOUS;
+                || this == EDGE_ROTATE_PREDATOR || this == EDGE_ROTATE_TENACIOUS
+                || this == EDGE_ROTATE_ANCHOR || this == EDGE_ROTATE_SWERVE
+                || this == EDGE_ROTATE_SENTINEL || this == EDGE_ROTATE_PROVISIONER
+                || this == EDGE_ROTATE_WHISPER || this == EDGE_ROTATE_SHALLOW_STRIKE;
     }
 
     /** Use raw per-tick observed motion instead of smoothing the target velocity. */
@@ -206,7 +223,15 @@ public enum RangerProfile {
         return this == EDGE_ROTATE_STRIKE || this == EDGE_ROTATE_VOLLEY
                 || this == EDGE_ROTATE_BREAKAWAY || this == EDGE_ROTATE_WARDEN
                 || this == EDGE_ROTATE_WATCH || this == EDGE_ROTATE_PRECISE
-                || this == EDGE_ROTATE_PREDATOR || this == EDGE_ROTATE_TENACIOUS;
+                || this == EDGE_ROTATE_PREDATOR || this == EDGE_ROTATE_TENACIOUS
+                || this == EDGE_ROTATE_ANCHOR || this == EDGE_ROTATE_SWERVE
+                || this == EDGE_ROTATE_SENTINEL || this == EDGE_ROTATE_PROVISIONER
+                || this == EDGE_ROTATE_WHISPER || this == EDGE_ROTATE_SHALLOW_STRIKE;
+    }
+
+    /** Leave cover briefly to sidestep an arrow predicted to hit. */
+    boolean dodgesInCover() {
+        return this == EDGE_ROTATE_SWERVE;
     }
 
     /** Continue an escape immediately while a melee threat is still close. */
@@ -264,7 +289,7 @@ public enum RangerProfile {
     /** Whether the profile may react to a repeatedly punished cover spot. */
     public boolean spotAware() {
         return this == EDGE_ROTATE_SPOT || this == EDGE_ROTATE_VETERAN || this == EDGE_ROTATE_GUARDED
-                || this == EDGE_ROTATE_PREDATOR;
+                || this == EDGE_ROTATE_PREDATOR || this == EDGE_ROTATE_SENTINEL;
     }
 
     /** Whether the profile lets health advantage change its aggression. */
@@ -301,6 +326,9 @@ public enum RangerProfile {
 
     /** Settings for the edge-peek cycle; only the edge variants differ. */
     public EdgeTuning edgeTuning() {
+        if (this == EDGE_ROTATE_ANCHOR || this == EDGE_ROTATE_SENTINEL) return MAX_HOLD;
+        if (this == EDGE_ROTATE_WHISPER) return WHISPER;
+        if (this == EDGE_ROTATE_SHALLOW_STRIKE) return SHALLOW;
         if (adaptiveMovement() || this == EDGE_ROTATE_LOOKAHEAD) return DEEP_MAX;
         return switch (this) {
             case EDGE_ROTATE_QUICK -> QUICK;
@@ -439,6 +467,16 @@ public enum RangerProfile {
         return this == EDGE_ROTATE_SHELTERED || this == EDGE_ROTATE_SURVIVAL;
     }
 
+    /** Eat behind a protected post even while the opponent is still in view. */
+    boolean eatsInCover() {
+        return this == EDGE_ROTATE_PROVISIONER;
+    }
+
+    /** Eat a loaf before empty saturation when wounded, not only when hungry. */
+    boolean proactiveMeals() {
+        return this == EDGE_ROTATE_PROVISIONER;
+    }
+
     boolean sweeps() {
         return this == EDGE_ROTATE_SWEEP || this == EDGE_ROTATE_SURVIVAL || tucks() || rests() || directStep();
     }
@@ -451,7 +489,8 @@ public enum RangerProfile {
     }
 
     boolean tucks() {
-        return this == EDGE_ROTATE_TUCK || this == EDGE_ROTATE_REFUGE;
+        return this == EDGE_ROTATE_TUCK || this == EDGE_ROTATE_REFUGE
+                || this == EDGE_ROTATE_PROVISIONER;
     }
 
     boolean rests() {

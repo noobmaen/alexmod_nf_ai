@@ -11,7 +11,7 @@ There is no natural spawning. Creative and Spectator players are ignored.
 
 * **Sight:** a fully visible player can be spotted up to 112 blocks away. Vanilla
   visibility modifiers apply. A lost target is hunted around its last known
-  position. The default `edge_rotate_bound` tries a new region after three
+  position. The default `edge_rotate_strike` tries a new region after three
   seconds out of sight and remembers its opponent for up to two minutes.
   Outside duels `planner_global` allows 45 seconds and `planner_tempo` allows 15.
 * **Choosing fights:** the ranger treats its initial position as home. It limits
@@ -102,8 +102,11 @@ The ranger's profiles are selectable the same way with
 `edge_rotate_master`, `edge_rotate_selective`, `edge_rotate_breakout`,
 `edge_rotate_strike`, `edge_rotate_volley`, `edge_rotate_breakaway`,
 `edge_rotate_warden`, `edge_rotate_watch`, `edge_rotate_precise`,
-`edge_rotate_predator`, `edge_rotate_tenacious`). The promoted default is `edge_rotate_bound`;
-`/summon alexai:ranger ~ ~ ~` uses it.
+`edge_rotate_predator`, `edge_rotate_tenacious`, `edge_rotate_anchor`,
+`edge_rotate_swerve`, `edge_rotate_sentinel`, `edge_rotate_provisioner`,
+`edge_rotate_whisper`, `edge_rotate_shallow_strike`). The promoted default is
+`edge_rotate_strike`; `/summon alexai:ranger ~ ~ ~` uses it. The former
+default `edge_rotate_bound` remains selectable.
 
 ### Combat inventory
 
@@ -148,7 +151,7 @@ For the blinded live series against the standard profile pool:
 ```
 
 The series gives each included variant two matches and the strong variants
-(`edge_rotate_bound`, `planner_tempo`, `planner`, `utility`) two extra. Labels are shuffled; the mapping is written under
+(`edge_rotate_strike`, `planner_tempo`, `planner`, `utility`) two extra. Labels are shuffled; the mapping is written under
 `tournament/results/live-<timestamp>/mapping.json` and not shown until the end.
 The sidebar tracks the current label, match number, player/ranger wins and
 remaining matches; each ranger has an aqua `Ranger <label>` nametag.
@@ -200,7 +203,7 @@ the arena tournament: it builds the same 16-arena map as the headless harness
 (now floating at `y=30`), teleports the player into a random arena for each
 round, alternates which corner the player starts from, and pits them against
 the selected bots in shuffled order. Four benchmark
-variants (`edge_rotate_bound`, `planner_tempo`, `planner`, `utility`) get 5 rounds each; all other
+variants (`edge_rotate_strike`, `planner_tempo`, `planner`, `utility`) get 5 rounds each; all other
 ranger and melee variants get 2. Rounds end on death, leaving the arena or a
 2-minute cap. The sidebar shows progress and score; results and a per-profile
 summary are written to `tournament/results/play-<timestamp>/`.
@@ -295,10 +298,10 @@ Ranger and melee tactics can be compared headlessly:
   or a new hit ends the pause. `edge_rotate_refuge` combines both behaviors.
 * `edge_rotate_glide`, `edge_rotate_bound` and `edge_rotate_skip` use the
   sweep profile's choices but steer short sidesteps directly on clear ground.
-  `glide` blends the intended step with current momentum. **`bound` (default)** can also
-  jump if the longer landing lane is level and has headroom. `skip` shortens
-  the sprint commitment from five ticks to two on jumps. Blocked lanes
-  fall back to ordinary navigation.
+  `glide` blends the intended step with current momentum. **`bound`** (the
+  previous default) can also jump if the longer landing lane is level and has
+  headroom. `skip` shortens the sprint commitment from five ticks to two on
+  jumps. Blocked lanes fall back to ordinary navigation.
 * `edge_rotate_counter` waits a few ticks inside cover while the opponent
   holds a fully drawn bow, then peeks. `edge_rotate_counter_light` repeats
   that at the 0.24 clearance. `edge_rotate_hunter` also leaves cover for a
@@ -803,6 +806,28 @@ initiative and aperture behaviors together form `edge_rotate_master`.
   `pilot-20261214-precise-shards8` it scored 79.3% vs strike 78.4% (paired
   +0.8pp, interval −1.2 to +2.8), with a notable gain on `blind_corner` and a
   loss on `recovering_enemy`; it remains experimental.
+* `edge_rotate_anchor` keeps strike's tactics but holds its chosen cover post
+  instead of rotating or swapping sides. In the 128-round, 23-scenario
+  `pilot-20261214-anchor128-shards8` run it tied strike at 79.1% (both +8.2pp
+  over bound; paired anchor-vs-strike −0.05pp, interval −1.4 to +1.3). It is
+  stronger on `known_peek`, `blind_corner` and some rush scenarios and remains
+  selectable as an alternative.
+* `edge_rotate_whisper` combines anchor's fixed post with a shallow 0.08-block
+  peek; it scored 60.2% vs strike 61.2% in a 128-round mobile screen (paired
+  −1.0pp, interval −4.7 to +2.7) and remains experimental.
+* `edge_rotate_shallow_strike` uses a shallow peek but rotates normally; it
+  scored 54.4% vs strike 61.2% (paired −6.8pp, interval −10.8 to −2.8) and
+  remains a control.
+* `edge_rotate_swerve` tries to sidestep an incoming arrow during the cover
+  cycle by temporarily dropping cover; it scored 58.0% vs strike 59.5%
+  (paired −1.5pp, interval −5.3 to +2.3) and remains an experimental control.
+* `edge_rotate_sentinel` is anchor plus compromised-post relocation; it scored
+  58.9% vs strike 59.6% in the 128-round mobile screen (paired −0.7pp,
+  interval −4.4 to +3.0).
+* `edge_rotate_provisioner` allows eating behind a protected post and can eat
+  to refill empty saturation when wounded. It healed more (13.9 vs 10.9 HP)
+  but increased timeouts (208 vs 181) and scored 58.8% vs strike 59.6%
+  (paired −0.9pp, interval −4.7 to +3.0), so it remains experimental.
 * `edge_rotate_predator` adds spot memory, health pressure/finish, a persistent
   opponent model and the camper/bait pressure guard to strike. In the
   23-scenario `pilot-20261214-predator32-shards8` screen it scored 76.6% vs
@@ -881,9 +906,8 @@ and bound 64.1%. On the five rush scenarios strike scored 71.4% vs selective
 bound 77.9% (interval crosses zero). `pilot-20261214-iter3-shards8` repeated
 the comparison with `edge_rotate_volley`: strike 76.8%, volley 76.7%
 (difference −0.14pp, interval −2.4 to +2.2), so vertical lead had no clear
-overall benefit and strike remains the candidate improved profile. The
-default is still `edge_rotate_bound` pending larger confirmation and human
-play.
+overall benefit and strike remained the candidate improved profile. The
+larger scenario runs above later promoted strike to the default.
 
 | Profile suffix | Score | Difference | Approx. 95% interval |
 |---|---:|---:|---:|
@@ -908,8 +932,13 @@ from 323 ticks to 218 with selective and 192 with master. The opponent still
 recovered 12.4 and 11.5 HP respectively, versus 11.2 HP against bound.
 Across `equal_open`, `equal_forest` and `erratic_mobile`, selective scored
 73.9% versus 77.1% for bound (difference −3.2 points, interval −6.6 to +0.3).
-`edge_rotate_bound` remains the default. Try selective in a blinded play
-series before deciding whether the rush gains outweigh the mobile tradeoff.
+`edge_rotate_bound` was the default during these early comparisons. Later
+128-round scenario runs kept `edge_rotate_strike` and `edge_rotate_anchor`
+about 8pp ahead of bound (79.1% vs 70.9%, paired interval +6.7 to +9.8pp),
+and the new `player_proxy` scenario put strike and anchor about 15pp ahead of
+bound; `edge_rotate_strike` is now promoted to default. Human play samples are
+still small (the test player went 5–3 against bound/strike/master/precise in
+`play-20261214-200136`), so further live series remain useful.
 
 ```sh
 ROUNDS=256 TICKS=1600 TRACES=false HEAP=1200M \
@@ -957,7 +986,12 @@ precise 79.3% vs strike 78.4%, neither differing significantly from strike. The
 23-scenario 32-round `pilot-20261214-predator32-shards8` screen added
 `player_proxy`: strike 79.3%, predator 76.6%, tenacious 76.3%, bound 71.9%;
 on `player_proxy` strike scored 78.1%, tenacious 79.7%, bound and predator
-73.4%.
+73.4%. The larger `pilot-20261214-anchor128-shards8` run (128 rounds over all
+23 scenarios, 2,944 bouts per profile) confirmed strike 79.1% and anchor 79.1%
+versus bound 70.9%, with eight no-contact bouts out of 8,832. Mobile-screen
+128-round runs (`mobile128`, `mobile2-128`, `peek128`) confirmed strike and
+anchor at 59–63% versus bound ~55%, and tested swerve, sentinel, provisioner,
+whisper and shallow-strike variants; none beat strike.
 
 ### Spawn platforms
 

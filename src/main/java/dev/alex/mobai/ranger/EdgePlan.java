@@ -24,6 +24,7 @@ final class EdgePlan {
     private BlockPos avoid;
     private int avoidUntil;
     private int counterWait;
+    private int nextArrowScan;
 
     boolean canDraw() {
         return edge == null || phase == Phase.HIDE || phase == Phase.PEEK;
@@ -56,6 +57,10 @@ final class EdgePlan {
         int now = mob.tickCount;
         tuning = mob.profile().edgeTuning();
         Vec3 eye = sight.lastSeen;
+        if (mob.profile().dodgesInCover() && mob.onGround() && now >= nextArrowScan) {
+            nextArrowScan = now + 2;
+            if (RangerPlan.incomingArrow(level, mob) != null) return evade(mob);
+        }
         double gap = mob.getEyePosition().distanceTo(eye);
         // Peeking behind a post is for an opponent who can shoot back. If a
         // visible player is charging with a sword (or sprinting in armour),
@@ -230,6 +235,17 @@ final class EdgePlan {
     private boolean near(ServerLevel level, Ranger mob) {
         return mob.onGround() && mob.position().distanceToSqr(edge.hide()) <= 1.6 * 1.6
                 && CoverEdge.clearWalk(level, mob, mob.position(), edge.hide());
+    }
+
+    /** Drop the current cover cycle so the ordinary plan can sidestep. */
+    private boolean evade(Ranger mob) {
+        counterWait = 0;
+        if (edge != null) {
+            mob.getNavigation().stop();
+            edge = null;
+        }
+        retry = mob.tickCount + 12;
+        return false;
     }
 
     private boolean abandon(Ranger mob) {

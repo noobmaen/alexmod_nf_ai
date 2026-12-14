@@ -75,8 +75,15 @@ final class RangerGoal extends Goal {
 
     private boolean needsMeal() {
         int food = mob.getFoodData().getFoodLevel();
-        return food < 20 && (food <= 15 || mob.canHealNaturally())
-                && mob.tickCount >= retryMeal && mob.inventory().find(Items.BREAD) >= 0;
+        boolean hungry = food < 20 && (food <= 15 || mob.canHealNaturally());
+        boolean resaturate = mob.profile().proactiveMeals() && stockNeeded() && food == 20
+                && mob.getFoodData().getSaturationLevel() <= 0.1F;
+        return (hungry || resaturate) && mob.tickCount >= retryMeal && mob.inventory().find(Items.BREAD) >= 0;
+    }
+
+    /** Proactive resaturation is only worth a loaf when actually hurt. */
+    private boolean stockNeeded() {
+        return mob.getHealth() < mob.getMaxHealth() * 0.75F;
     }
 
     /** Commit to the normal item-use time unless an opponent closes the gap. */
@@ -89,8 +96,10 @@ final class RangerGoal extends Goal {
             return false;
         }
         if (mob.getUseItem().is(Items.BREAD)) {
-            if (!visible || mob.distanceToSqr(mob.getTarget()) >= 8 * 8) {
-                if (edge != null && !edge.tuck(level, mob, sight)) edge = null;
+            boolean tucked = mob.profile().eatsInCover() && edge != null
+                    && edge.tuck(level, mob, sight);
+            if (tucked || !visible || mob.distanceToSqr(mob.getTarget()) >= 8 * 8) {
+                if (!tucked && edge != null && !edge.tuck(level, mob, sight)) edge = null;
                 return true;
             }
             mob.stopUsingItem();
@@ -107,7 +116,9 @@ final class RangerGoal extends Goal {
         // action until the opening lasts, unless hunger already prevents sprinting.
         if (mob.profile().shelteredMeals() && mob.getTarget() != null
                 && mob.getFoodData().hasEnoughFood() && sight.unseen < 5) return false;
-        if (visible && (mob.distanceToSqr(mob.getTarget()) < 32 * 32
+        boolean tucked = mob.profile().eatsInCover() && edge != null
+                && edge.tuck(level, mob, sight);
+        if (!tucked && visible && (mob.distanceToSqr(mob.getTarget()) < 32 * 32
                 || mob.isUsingItem() && mob.getTicksUsingItem() >= 12)) return false;
         if (!mob.inventory().equip(Items.BREAD)) return false;
         mob.getNavigation().stop();
