@@ -104,7 +104,8 @@ The ranger's profiles are selectable the same way with
 `edge_rotate_warden`, `edge_rotate_watch`, `edge_rotate_precise`,
 `edge_rotate_predator`, `edge_rotate_tenacious`, `edge_rotate_anchor`,
 `edge_rotate_swerve`, `edge_rotate_sentinel`, `edge_rotate_provisioner`,
-`edge_rotate_whisper`, `edge_rotate_shallow_strike`). The promoted default is
+`edge_rotate_whisper`, `edge_rotate_shallow_strike`, `edge_rotate_steadfast`,
+`edge_rotate_vigil`). The promoted default is
 `edge_rotate_tenacious`; `/summon alexai:ranger ~ ~ ~` uses it.
 `edge_rotate_strike` and the earlier `edge_rotate_bound` remain selectable.
 
@@ -843,6 +844,14 @@ initiative and aperture behaviors together form `edge_rotate_master`.
   2,944 bouts per profile) scored tenacious 82.5%, anchor 80.5%, strike 79.8%
   and bound 71.6%; tenacious beat strike by +2.7pp (paired interval +1.4 to
   +4.1) and was promoted to default.
+* `edge_rotate_steadfast` adds anchor's fixed cover post to tenacious. In a
+  128-round, 23-scenario run it tied tenacious (81.4% vs 81.6%, paired −0.2pp,
+  interval −1.5 to +1.1), gaining on `known_peek` and `player_proxy` but
+  losing on some rush cases; it remains experimental.
+* `edge_rotate_vigil` holds its post only while facing an active bow opponent
+  and otherwise uses tenacious rotation. It tied tenacious (80.5% vs 80.7%,
+  paired −0.1pp, interval −1.4 to +1.2), with better `known_peek` and worse
+  `feigned_weakness`/`hp_disadvantage`; it remains experimental.
 * Shooting uses asymmetric visibility: an eye ray may hit any visible part of
   the target (torso, head, legs or feet), while the target can only see and
   attack the ranger if a ray from the target's eye hits some part of the
@@ -1003,7 +1012,11 @@ whisper and shallow-strike variants; none beat strike. The full
 tenacious (82.5%), anchor (80.5%), strike (79.8%) and bound (71.6%):
 tenacious gained on the rush scenarios (`zigzag_rush` 78.9% vs 62.5% for
 strike, `armored_rush` 92.2% vs 79.7%, `weapon_switch` 87.1% vs 75.8%) while
-remaining close on mobile/player-proxy scenarios.
+remaining close on mobile/player-proxy scenarios. The subsequent 128-round
+`pilot-20261214-steadfast128-shards8` and `pilot-20261214-vigil128-shards8`
+runs tested fixed-post/adaptive-post combinations against tenacious:
+steadfast 81.4% vs tenacious 81.6%, vigil 80.5% vs tenacious 80.7%, both
+paired intervals spanning zero.
 
 ### Spawn platforms
 
