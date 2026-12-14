@@ -1,0 +1,202 @@
+# Playtests and automated tournaments
+
+Run commands from the **repository root**. Use [the play server](../README.md#play-server)
+to fight the mobs yourself, [scenarios](#scenarios) to compare candidates
+against the same scripted opponents, or a [round-robin](#round-robins) to
+see which profiles beat each other. [Experiment results](../EXPERIMENTS.md)
+are recorded separately.
+
+## Player sessions
+
+`./gradlew runPlay` starts the arena server. Joining starts a series.
+See the [quick start](../README.md#play-server) for a blinded comparison,
+in-game commands and the post-session report.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `-Pprofiles` | [PlaySeries pool](../src/main/java/dev/alex/mobai/tournament/PlaySeries.java) | Comma-separated [ranger IDs](../docs/ranger.md) or `melee:rush`, `melee:cover`, `melee:edge`. |
+| `-Prounds` | `5` | Rounds each for the default ranger, `planner_tempo`, `planner` and `utility` if selected. |
+| `-PotherRounds` | `2` | Rounds each for all other selected opponents. |
+| `-Pblind` | `false` | Hide the profile on the nametag, sidebar and round messages. |
+| `-PplayMap` | All | Exact arena name or prefix, e.g. `canopy` or `canopy-2`. |
+| `-PplayTicks` | `2400` | Round time limit in ticks (20 ticks per second). |
+
+The server resets health, hunger and the selected kit each round. The
+`standard` kit includes a bow, diamond sword, full iron armour, 128 arrows,
+32 bread and a lava bucket. Switch with `/alexai kit <name>`: `archer` adds
+arrows and speed potions, `brawler` has a shield and golden apples, `potions`
+includes splash healing, and `builder` supplies blocks, ladders and water.
+
+**Manual tests in an existing world** use separate commands and logs:
+
+- `/alexai duel a` and `/alexai duel b` start individual rounds against
+  `kiter_finish` and the default ranger, with labels shuffled once at launch.
+  End a round with `/alexai duel stop`. See `human-<timestamp>/` and
+  `human-label-map.json` under `tournament/results/`.
+- `/alexai series start` runs a blinded pool of rangers. Use
+  `/alexai series next` or `/alexai series stop`. The results and
+  `mapping.json` are in `tournament/results/live-<timestamp>/`.
+
+## Scenarios
+
+For a quick comparison of two candidates against three player proxies
+(2 × 3 × 32 = 192 bouts):
+
+```sh
+./gradlew runTournament -Prounds=32 -Ptraces=false \
+  -Pprofiles=edge_rotate_cascade,edge_rotate_kestrel \
+  -Pscenarios=player_proxy,player_strafe,player_pounce
+```
+
+Use `-Pscenarios=all` for the whole suite. Each scenario supplies its own
+opponent, starting health, food, arena selection and spawn adjustments.
+Candidates play the same schedule. Self-play pairings are skipped.
+
+| Focus | Scenario IDs |
+|---|---|
+| Player proxies | `player_proxy`, `player_strafe`, `player_pounce` |
+| Melee pressure | `armored_rush`, `weapon_switch`, `wounded_rusher` |
+| Platform approaches | `covered_rush`, `zigzag_rush`, `spiral_rush` |
+| Sightlines and cover | `locked_angle`, `layered_aperture`, `wounded_camper`, `known_peek`, `blind_corner` |
+| Moving opponents | `equal_open`, `equal_forest`, `pressure_mirror`, `erratic_mobile` |
+| Health and recovery | `hp_advantage`, `hp_disadvantage`, `both_critical`, `recovering_enemy`, `recovering_retreat` |
+| Bait and retreat | `retreat_bait`, `feigned_weakness` |
+
+The three player proxies have 20 HP and full iron armour. `player_proxy`
+uses an erratic archer. `player_strafe` changes direction or pauses every
+12–35 ticks while drawing. It switches to a sword within seven blocks,
+or twelve against an opponent below 45% HP. `player_pounce` uses the same
+behaviour but starts closer, with the candidate at 40% HP. These are
+scripted stress tests; use real play sessions to assess how the AI feels.
+
+See [Scenario.java](../src/main/java/dev/alex/mobai/tournament/Scenario.java)
+for the exact matchups and [TournamentRunner.java](../src/main/java/dev/alex/mobai/tournament/TournamentRunner.java)
+for equipment, routes and temporary terrain.
+
+## Round-robins
+
+Omit `-Pscenarios` to play all distinct pairs of selected rangers:
+
+```sh
+./gradlew runTournament -Prounds=32 -Ptraces=false \
+  -Pprofiles=legacy,planner,edge_rotate_tenacious,edge_rotate_cascade,edge_rotate_kestrel
+```
+
+`-Pmode=melee` runs ranger vs duelist and duelist vs duelist.
+`-Pmode=both` adds ranger vs ranger. Select duelists with
+`-Pmelee=rush,cover,edge` (no `melee:` prefix here).
+
+### Headless settings
+
+- **Schedule:** `-Prounds` counts fights per pairing (default 20). Consecutive
+  fights swap sides on the same map. Use multiples of 32 for equal coverage
+  of both sides on all 16 arenas. Some scenarios restrict the map pool.
+- **Limit:** `-Pticks=1600` allows 80 seconds of game time. Leaving the
+  arena is a loss. `-Parenas=16` and `-Pconcurrent=16` allow one active
+  bout per arena. The server stops after the run.
+- **Speed:** tick sprint is on by default. Use `-Psprint=false` for
+  real-time pacing. Join `localhost:25566` to spectate; `/alexai duel watch`
+  returns you to the overview.
+- **Controls:** `-PrangerBread=false` removes bread. `-PrangerMelee=false`
+  disables ranger melee, or append `:bow` to just one ranger ID, e.g.
+  `-Pprofiles=edge_rotate_kestrel,edge_rotate_kestrel:bow`.
+- **Storage:** `-Ptraces=false` skips the per-round position files. Keep
+  traces for diagnosing individual fights; turn them off for large runs.
+
+## Parallel servers
+
+[`parallel.sh`](parallel.sh) builds once and starts eight servers on ports
+25566–25573. Each uses its own world, logs and results. The script accepts
+environment variables instead of Gradle options. For a full scenario run:
+
+```sh
+ROUNDS=192 TRACES=false HEAP=1100M SCENARIOS=all \
+PROFILES=edge_rotate_tenacious,edge_rotate_cascade,edge_rotate_kestrel \
+./tournament/parallel.sh
+```
+
+`HEAP` is **per server** (default `2G`). Use a multiple of 16 rounds to
+balance the shards. At 256 rounds each shard visits every arena for an
+unrestricted pairing. Run one sharded tournament at a time; the first
+shard also shares its port with the single-server runner.
+
+### 24-profile comparison
+
+This schedules 276 pairs × 64 fights = 17,664 bouts, twice per side on
+every arena. Keep the continued profile list free of spaces.
+
+```sh
+ROUNDS=64 TRACES=false HEAP=1100M \
+PROFILES=legacy,legacy_aim,guard,guard_mutual,kiter,kiter_search,evasive,orbit,\
+kiter_jink,kiter_finish,utility,planner,planner_tempo,planner_global,hybrid,\
+edge_peek,edge_rotate_sweep,edge_rotate_bound,edge_rotate_strike,edge_rotate_tenacious,\
+edge_rotate_flow,edge_rotate_vault,edge_rotate_cascade,edge_rotate_kestrel \
+./tournament/parallel.sh
+```
+
+## Reading results
+
+Start with `summary.md`. A win scores one point, a draw half and a loss
+zero. **Score is different from win rate.** Check draws and first contact
+alongside score, especially on obstructed maps.
+
+Use the actual run directory in place of `RUN` below:
+
+- Single server: `tournament/results/pilot-<timestamp>/`
+- Eight servers: `tournament/results/pilot-<timestamp>-shards8/aggregated/`
+
+Both contain `bouts.jsonl` and, with traces enabled, `round-*.jsonl`.
+The [merger](aggregate.py) checks for missing or duplicate rounds and
+unequal pair counts. See `shards.json` for its report.
+
+**Scenario results** (Python 3):
+
+```sh
+python3 tournament/analyze_scenarios.py RUN --paired --reference edge_rotate_cascade
+```
+
+`--paired` checks matching schedules and keeps both sides of each rematch
+together when estimating 95% intervals. They measure variation on the tested
+maps and opponents. Filter with `--scenarios player_strafe,player_pounce`,
+group by spawn with `--platforms`, or export per-scenario data with `--json`.
+
+**Round-robin results** (the environment setup uses `uv` on first install):
+
+```sh
+./tournament/analysis-env.sh
+tournament/.venv/bin/python tournament/analyze_roundrobin.py RUN \
+  --reference edge_rotate_tenacious --matrix
+```
+
+`--matrix` writes `matchups.csv` and `matchups.svg` in score order. Read
+each row against the numbered column; hover for the exact pairing. The
+Bradley–Terry fit uses decisive bouts and accounts for spawn side.
+
+**Investigating behaviour:** `python3 tournament/compare.py RUN --by opponent`
+also supports `--by arena`, `--by terrain`, `--by opening`, `--arena maze-2`
+and `--against planner,utility`. Trace-only measurements show `-` if traces
+are absent. For specialised comparisons, see [food controls](analyze_food.py)
+and [cover tuning](analyze_factorial.py).
+
+| Metric | Interpretation |
+|---|---|
+| `noContact`, `firstTick` | Bouts without target acquisition; mean first acquisition tick in bouts with contact. |
+| `stalled%`, `recovered%`, `replyTicks` | Four unanswered shots; whether and how soon the ranger replied. Estimated from two-tick traces. |
+| `peeks`, `changes` | Shots from cover and completed moves to a different post. |
+| `slipWalks`, `slipSprints`, `slipVaults` | Non-sprinting and sprinting dodges. Vaults are a subset of walks. |
+| `jumpPeeks`, `jumpShots` | Attempts to see over cover and shots released during those attempts. |
+| `planUs/tick` | Movement and decision time including path requests, divided by bout ticks. |
+
+## Arenas
+
+The play and headless servers build 16 arenas of 66×66 blocks. Layouts are
+`canopy`, `hills`, `maze`, `peaks`, `pillars`, `plains`, `procedural`,
+`ruins`, `town` and `village`. Some appear twice with different seeds.
+Starting sight isn't guaranteed. Before contact, mobs survey waypoints near
+the centre and then try a widening spiral without knowing the other spawn.
+
+Platform labels encode shape, size, rise, rail, overhang, position and stair
+direction. For example, `sq9x9-r5-crenel-oh0@13,13E` means a square 9×9 deck
+five blocks up, crenellated rails, flush supports and east-facing stairs at
+`13,13`. `oh1` marks a one-block overhang. Platform traits vary with layout,
+so a difference by platform alone doesn't establish the cause.

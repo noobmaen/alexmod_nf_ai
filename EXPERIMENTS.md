@@ -312,7 +312,7 @@ the stated reference.
   no shots by either side, 137 of those on Maze.
 - The last two columns give the row's score in its 64 direct fights
   against the named opponent. `aggregated/matchups.csv` and `matchups.svg`
-  contain the full matrix. See the [run command](README.md#parallel-servers).
+  contain the full matrix. See the [run command](tournament/README.md#24-profile-comparison).
 
 | Rank | Profile | W–L–D | Score | vs Tenacious | vs Kestrel |
 |---:|---|---:|---:|---:|---:|
