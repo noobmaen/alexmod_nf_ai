@@ -422,7 +422,8 @@ final class TournamentRunner {
             Mob other = leftCandidate ? b : a;
             SpawnPlatform guardPlatform = leftCandidate ? arena.platformA() : arena.platformB();
             SpawnPlatform otherPlatform = leftCandidate ? arena.platformB() : arena.platformA();
-            if (scenario.opponent().equals("melee:rush") || scenario.opponent().equals("bench_locked")) {
+            if (scenario.opponent().equals("melee:rush") || scenario.opponent().equals("bench_locked")
+                    || scenario.id().equals("player_proxy")) {
                 other.getAttribute(Attributes.MAX_HEALTH).setBaseValue(20);
                 other.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
                 other.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));

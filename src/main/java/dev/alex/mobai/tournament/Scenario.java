@@ -47,7 +47,9 @@ record Scenario(String id, float rangerHealth, float opponentHealth, int rangerF
                 new Scenario("erratic_mobile", 1.0F, 1.0F, 20, 20,
                         "bench_erratic", List.of("canopy", "hills", "town"), 0.0),
                 new Scenario("pressure_mirror", 0.70F, 0.70F, 20, 20,
-                        "planner_global", List.of("plains", "ruins", "maze"), 0.0));
+                        "planner_global", List.of("plains", "ruins", "maze"), 0.0),
+                new Scenario("player_proxy", 1.0F, 1.0F, 20, 20,
+                        "bench_erratic", List.of(), 0.0));
     }
 
     static Scenario byId(String id) {

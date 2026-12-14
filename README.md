@@ -101,7 +101,8 @@ The ranger's profiles are selectable the same way with
 `edge_rotate_initiative`, `edge_rotate_aperture`, `edge_rotate_lookahead`,
 `edge_rotate_master`, `edge_rotate_selective`, `edge_rotate_breakout`,
 `edge_rotate_strike`, `edge_rotate_volley`, `edge_rotate_breakaway`,
-`edge_rotate_warden`, `edge_rotate_watch`, `edge_rotate_precise`). The promoted default is `edge_rotate_bound`;
+`edge_rotate_warden`, `edge_rotate_watch`, `edge_rotate_precise`,
+`edge_rotate_predator`, `edge_rotate_tenacious`). The promoted default is `edge_rotate_bound`;
 `/summon alexai:ranger ~ ~ ~` uses it.
 
 ### Combat inventory
@@ -187,6 +188,12 @@ For five rounds against the sliding duelist on a wooded map:
 ```sh
 ./gradlew runPlay -Pprofiles=melee:edge -PplayMap=canopy -PotherRounds=5
 ```
+
+In `play-20261214-200136` the test player won 5 of 8 rounds against
+`bound`, `strike`, `master` and `precise` (two rounds each): `strike` went
+0–2, while the other three each went 1–1. The traces showed frequent
+close-range sword pressure and healing during long fights; the `player_proxy`
+scenario and the tenacious-escape experiment were added from those traces.
 
 The joiner is opped, is not made a spectator, and is automatically placed in
 the arena tournament: it builds the same 16-arena map as the headless harness
@@ -693,6 +700,8 @@ Available scenarios:
 * `armored_rush`, `weapon_switch`, `spiral_rush`, `wounded_rusher`
 * `covered_rush`, `zigzag_rush` (platform approach from the attacker's spawn)
 * `locked_angle`, `layered_aperture`, `wounded_camper`, `recovering_retreat`
+* `player_proxy` (mobile erratic archer with 20 HP and full iron armour, a
+  higher-durability stand-in for the observed player behaviour)
 
 All shards, both spawn sides and the arena rotation still apply. The scenario
 name and candidate are written to `bouts.jsonl`, and `summary.md` gains a
@@ -794,6 +803,16 @@ initiative and aperture behaviors together form `edge_rotate_master`.
   `pilot-20261214-precise-shards8` it scored 79.3% vs strike 78.4% (paired
   +0.8pp, interval −1.2 to +2.8), with a notable gain on `blind_corner` and a
   loss on `recovering_enemy`; it remains experimental.
+* `edge_rotate_predator` adds spot memory, health pressure/finish, a persistent
+  opponent model and the camper/bait pressure guard to strike. In the
+  23-scenario `pilot-20261214-predator32-shards8` screen it scored 76.6% vs
+  strike 79.3% (paired −2.65pp, interval −5.3 to −0.03), with a large loss in
+  `feigned_weakness`; it remains an experimental negative control.
+* `edge_rotate_tenacious` re-plans an escape immediately while a close melee
+  threat persists instead of pausing to redraw. It scored 76.3% vs strike
+  79.3% (paired −2.99pp, interval −5.9 to −0.04): it improved `known_peek`
+  (57.8% vs 45.3%) and `player_proxy` (79.7% vs 78.1%) but repeatedly
+  restarted escapes in rush scenarios, so it remains an experimental control.
 * Shooting uses asymmetric visibility: an eye ray may hit any visible part of
   the target (torso, head, legs or feet), while the target can only see and
   attack the ranger if a ray from the target's eye hits some part of the
@@ -934,7 +953,11 @@ bound, interval +9.4 to +14.0), warden 78.3%, master 74.8%, bound 67.7%,
 with zero no-contact bouts. `pilot-20261214-watch-shards8` and
 `pilot-20261214-precise-shards8` repeated the 22-scenario comparison for the
 longer-poise and direct-motion aim variants: watch 79.2% vs strike 78.7%,
-precise 79.3% vs strike 78.4%, neither differing significantly from strike.
+precise 79.3% vs strike 78.4%, neither differing significantly from strike. The
+23-scenario 32-round `pilot-20261214-predator32-shards8` screen added
+`player_proxy`: strike 79.3%, predator 76.6%, tenacious 76.3%, bound 71.9%;
+on `player_proxy` strike scored 78.1%, tenacious 79.7%, bound and predator
+73.4%.
 
 ### Spawn platforms
 

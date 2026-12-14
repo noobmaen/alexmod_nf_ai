@@ -112,6 +112,10 @@ public enum RangerProfile {
     EDGE_ROTATE_WATCH("edge_rotate_watch"),
     /** Strike with unsmoothed per-tick target motion for aim prediction. */
     EDGE_ROTATE_PRECISE("edge_rotate_precise"),
+    /** Strike combined with spot memory, health pressure, opponent model and bait guard. */
+    EDGE_ROTATE_PREDATOR("edge_rotate_predator"),
+    /** Strike that keeps escaping a close melee threat instead of pausing to draw. */
+    EDGE_ROTATE_TENACIOUS("edge_rotate_tenacious"),
     EDGE_ROTATE_LOOKAHEAD("edge_rotate_lookahead"),
     BENCH_LOCKED("bench_locked"),
     /** Benchmark: holds one post forever and aims at the habitual opening. */
@@ -188,7 +192,8 @@ public enum RangerProfile {
         return this == EDGE_ROTATE_SELECTIVE || this == EDGE_ROTATE_BREAKOUT
                 || this == EDGE_ROTATE_STRIKE || this == EDGE_ROTATE_VOLLEY
                 || this == EDGE_ROTATE_BREAKAWAY || this == EDGE_ROTATE_WARDEN
-                || this == EDGE_ROTATE_WATCH || this == EDGE_ROTATE_PRECISE;
+                || this == EDGE_ROTATE_WATCH || this == EDGE_ROTATE_PRECISE
+                || this == EDGE_ROTATE_PREDATOR || this == EDGE_ROTATE_TENACIOUS;
     }
 
     /** Use raw per-tick observed motion instead of smoothing the target velocity. */
@@ -200,7 +205,13 @@ public enum RangerProfile {
     boolean shootsRushers() {
         return this == EDGE_ROTATE_STRIKE || this == EDGE_ROTATE_VOLLEY
                 || this == EDGE_ROTATE_BREAKAWAY || this == EDGE_ROTATE_WARDEN
-                || this == EDGE_ROTATE_WATCH || this == EDGE_ROTATE_PRECISE;
+                || this == EDGE_ROTATE_WATCH || this == EDGE_ROTATE_PRECISE
+                || this == EDGE_ROTATE_PREDATOR || this == EDGE_ROTATE_TENACIOUS;
+    }
+
+    /** Continue an escape immediately while a melee threat is still close. */
+    boolean tenaciousEscape() {
+        return this == EDGE_ROTATE_TENACIOUS;
     }
 
     /** How long a prepared shot is held through a short occlusion. */
@@ -252,22 +263,25 @@ public enum RangerProfile {
 
     /** Whether the profile may react to a repeatedly punished cover spot. */
     public boolean spotAware() {
-        return this == EDGE_ROTATE_SPOT || this == EDGE_ROTATE_VETERAN || this == EDGE_ROTATE_GUARDED;
+        return this == EDGE_ROTATE_SPOT || this == EDGE_ROTATE_VETERAN || this == EDGE_ROTATE_GUARDED
+                || this == EDGE_ROTATE_PREDATOR;
     }
 
     /** Whether the profile lets health advantage change its aggression. */
     public boolean pressures() {
-        return this == EDGE_ROTATE_PRESSURE || this == EDGE_ROTATE_VETERAN || this == EDGE_ROTATE_GUARDED;
+        return this == EDGE_ROTATE_PRESSURE || this == EDGE_ROTATE_VETERAN || this == EDGE_ROTATE_GUARDED
+                || this == EDGE_ROTATE_PREDATOR;
     }
 
     /** Pressure is withheld while the opponent looks stationary or baiting. */
     public boolean guarded() {
-        return this == EDGE_ROTATE_GUARDED;
+        return this == EDGE_ROTATE_GUARDED || this == EDGE_ROTATE_PREDATOR;
     }
 
     /** Whether observations of the opponent survive a plan reset. */
     public boolean modelsOpponent() {
-        return this == EDGE_ROTATE_VETERAN || this == EDGE_ROTATE_GUARDED || this == BENCH_CAMPER;
+        return this == EDGE_ROTATE_VETERAN || this == EDGE_ROTATE_GUARDED
+                || this == EDGE_ROTATE_PREDATOR || this == BENCH_CAMPER;
     }
 
     /** A benchmark that never leaves its chosen post. */
