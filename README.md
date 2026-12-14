@@ -893,7 +893,8 @@ Arena names and logs include both platform labels, for example
 coordinates relative to the arena and stair direction:
 `sq9x9-r5-crenel-oh0@13,13E`. Use
 `python3 tournament/analyze_scenarios.py RUN --platforms` to group scores by
-starting platform.
+starting platform and summarize by shape, size, rise, rail, overhang, stair
+facing and corner quadrant.
 
 `village-1` and `village-2` (previously the third maze/hills copies) generate
 standard Minecraft plains villages in the arena centre using the vanilla
