@@ -183,11 +183,14 @@ the stated reference.
   (+4.7pp) but lost on `hp_disadvantage` and `feigned_weakness`.
 - Decision: keep vigil as experimental control; tenacious remains default.
 
-## 2026-12-14 20:50 — bulwark (targeted, in progress)
+## 2026-12-14 20:52 — bulwark (deficit-aware flanking)
 
 - Change: `edge_rotate_bulwark` suppresses offensive lane/initiative flanking
   while behind on normalised health.
-- Run: targeted 128-round comparison on `hp_disadvantage`, `retreat_bait`,
-  `feigned_weakness`, `equal_forest`, `known_peek`, `player_proxy`,
-  `pressure_mirror`.
-- Status: results pending; not yet evaluated or promoted.
+- Run: `pilot-20261214-bulwark128-shards8`, 7 defensive/mobile scenarios, 128
+  rounds/profile.
+- Result: tenacious 63.7%, bulwark 62.2%, bound 61.7%; paired
+  bulwark-vs-tenacious −1.6pp (CI −4.8 to +1.7). Bulwark improved
+  `hp_disadvantage` (61.3% vs tenacious 52.7%) but lost `known_peek`,
+  `retreat_bait` and `feigned_weakness`.
+- Decision: keep bulwark as experimental control; tenacious remains default.
