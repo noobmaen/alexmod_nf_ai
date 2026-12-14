@@ -52,8 +52,11 @@ reacting to an unseen hit and breaking off a lure. `canopy_steps` and
 They check that the ranger uses the interior stairs and finds the player,
 both after losing sight and from a blind opening on the opposite side.
 `forced_steps` seals the interior exit and checks that the ranger still
-gets through. The tests run in separate batches so each ranger can only
-see its own test player.
+gets through. `break_contact`, `rush_switch` and `deck_exit` check escape
+movement, equipment changes and keeping a viable draw. `lane_change` and `lead_window` require follow-up
+shots after moving. `aperture` and `layered_view` check a closing opening
+and a narrow one formed by two walls. The tests run in separate batches
+so each ranger can only see its own test player.
 
 Try the wider positioning experiment with
 `/summon alexai:ranger ~ ~ ~ {RangerProfile:"planner_global"}`.
@@ -91,7 +94,9 @@ The ranger's profiles are selectable the same way with
 `edge_rotate_careful`, `edge_rotate_deep`, `edge_rotate_shallow`,
 `edge_rotate_steady`, `edge_rotate_sweep`, `edge_rotate_bound`,
 `edge_rotate_spot`, `edge_rotate_pressure`, `edge_rotate_veteran`,
-`edge_rotate_guarded`). The promoted default is `edge_rotate_bound`;
+`edge_rotate_guarded`, `edge_rotate_escape`, `edge_rotate_lane`,
+`edge_rotate_initiative`, `edge_rotate_aperture`, `edge_rotate_lookahead`,
+`edge_rotate_master`, `edge_rotate_selective`). The promoted default is `edge_rotate_bound`;
 `/summon alexai:ranger ~ ~ ~` uses it.
 
 ### Combat inventory
@@ -128,7 +133,7 @@ also checks interrupted meals, old inventories, depletion and save/reload.
 
 ### Blinded series
 
-For the blinded live series against every variant:
+For the blinded live series against the standard profile pool:
 
 ```mcfunction
 /alexai series start
@@ -149,6 +154,17 @@ A dedicated server for fighting the AI yourself:
 ```sh
 ./gradlew runPlay
 ```
+
+For a blinded 18-round test of the default, selective and combined
+experiment, use:
+
+```sh
+./gradlew runPlay -Pblind=true -Pprofiles=edge_rotate_bound,edge_rotate_selective,edge_rotate_master -Prounds=6 -PotherRounds=6
+```
+
+`-Pblind=true` hides the profile on the nametag, sidebar and round messages.
+The results still include the profile for each round. To try the combined
+profile directly, use `/alexai fight edge_rotate_master`.
 
 For a focused tree-cover comparison, start the play server with:
 
@@ -289,7 +305,9 @@ Ranger and melee tactics can be compared headlessly:
   100 ticks whenever the opponent looks stationary or keeps opening the
   distance. That is the camper/bait pattern the AI benchmarks punish; a mobile
   bow opponent still gets the close-out.
-* `bench_camper`, `bench_erratic`, `bench_bait`, `bench_sustain` and
+* The [player-style experiments](#player-style-positioning-experiments)
+  test escape routes, changes of angle, pressure and narrow openings.
+* `bench_camper`, `bench_locked`, `bench_erratic`, `bench_bait`, `bench_sustain` and
   `bench_feign` are benchmark opponents, not candidates. They reproduce the
   habits that exploit a static AI and are excluded from the default lists.
 * `hybrid` switches from utility to lookahead after interruptions, repeated
@@ -594,7 +612,7 @@ edge_rotate_deep_48,edge_rotate_deep_56,edge_rotate_counter,edge_rotate_hunter \
 
 ### Adaptive cover, health pressure and benchmarks (2026-12-14)
 
-Three candidate profiles build on `edge_rotate_bound` without changing it:
+Four candidate profiles build on `edge_rotate_bound`:
 
 | Profile | Added behaviour |
 |---|---|
@@ -615,7 +633,8 @@ post.
 ranger's 28 HP and a player's 20 HP start level. Entering `PRESSURE` needs a
 0.22 lead; leaving it needs the lead to fall below 0.14. `FINISH` starts at 0.32
 opponent health with a 0.10 lead, or at 0.55 with a 0.35 lead, and shortens the
-preferred range to 13. `RECOVER` starts at 0.34 ranger health and lengthens the
+preferred range to at most 9 blocks (11 for `PRESSURE`), retaining shorter
+tactical ranges. `RECOVER` starts at 0.34 ranger health and lengthens the
 range. The opponent's health is read even while it is out of sight; its
 position never is.
 
@@ -637,13 +656,14 @@ The benchmark opponents are separate profiles:
 | Benchmark | Habit |
 |---|---|
 | `bench_camper` | Holds one post forever, never rotates, aims at your habitual opening |
+| `bench_locked` | Returns to a calibrated position and limits aim changes while tracking |
 | `bench_erratic` | Commits to irregular player-like action sequences |
 | `bench_bait` | Breaks contact on approach, waits, then returns |
 | `bench_sustain` | Hides and regenerates when wounded |
 | `bench_feign` | Looks beaten, then turns when followed |
 
-They share the normal ranger body, bow and inventory. A benchmark is not
-promoted and only enters a run when named explicitly.
+They use the ranger's bow and movement. Scenarios can override health and
+armour. A benchmark only enters a run when named or supplied by a scenario.
 
 ### Scenario tournaments
 
@@ -663,6 +683,8 @@ Available scenarios:
 * `hp_advantage`, `hp_disadvantage`, `recovering_enemy`
 * `both_critical`, `feigned_weakness`, `retreat_bait`
 * `blind_corner`, `known_peek`
+* `armored_rush`, `weapon_switch`, `spiral_rush`, `wounded_rusher`
+* `locked_angle`, `layered_aperture`, `wounded_camper`, `recovering_retreat`
 
 All shards, both spawn sides and the arena rotation still apply. The scenario
 name and candidate are written to `bouts.jsonl`, and `summary.md` gains a
@@ -689,8 +711,12 @@ python3 tournament/analyze_play.py tournament/results/play-<timestamp>
 
 It reports movement fraction, settled-aim fraction, direction reversals, mean
 draw time, stationary spots and the ranger's repeat/relocation counters.
+For new sessions it separates bow draws from other item use and prints
+results and execution metrics by profile. For older traces it uses all
+item-use samples. The aim rates use consecutive samples within a draw,
+with yaw differences wrapped at 180°. Pass `--json` for per-round details.
 
-The three adaptive profiles are experiments, not a promoted default. A
+The adaptive profiles are experiments, not a promoted default. A
 16-bout smoke run is enough to verify the harness, not to rank them: the
 predictive camper is still a hard control, and it can win the opening before
 the ranger ever reaches a peek. Run the full scenario set with both spawn sides
@@ -703,10 +729,114 @@ SCENARIOS=equal_open,equal_forest,hp_advantage,hp_disadvantage,recovering_enemy,
 ./tournament/parallel.sh
 ```
 
-The next geometry step is an aperture search: score standable positions by the
-fraction of the body visible in return while still allowing a shot, rather than
-starting from one solid column. The current single-column cover test remains
-the correctness guarantee for full concealment.
+### Player-style positioning experiments
+
+These are separate additions to `edge_rotate_bound`. The escape, lane,
+initiative and aperture behaviors together form `edge_rotate_master`.
+
+* `edge_rotate_escape` estimates contact time from visible movement, recent
+  sightings and draw progress. It compares melee exchanges using observed
+  armor, health and damage. When outmatched it can prepare a walkable descent,
+  sprint to an exit with room beyond it, or defend actual contact without
+  chasing knockback. A bounded follow-up window prevents continuous running.
+* `edge_rotate_lane` remembers recent projectile damage even outside peeks.
+  It measures whether another position would require an aim change from the
+  last observed opponent's perspective, credits productive exchanges, and
+  penalizes dangerous angles in ordinary movement and post selection.
+* `edge_rotate_initiative` measures time without a release **during a lead**.
+  It can interrupt unproductive holds, use a short lateral route, then search
+  farther after 100 ticks. It gives a working cover cycle time to finish.
+  When a new shot opens it allows one draw, interrupted by incoming fire,
+  lost sight or a close threat in the combined profile.
+* `edge_rotate_aperture` samples short walkable strips on the current level.
+  It refines positions to 0.05 blocks, including a fine sweep between blocked
+  samples after losing sight. It checks a simulated trajectory, estimates
+  reverse exposure with nine body samples, and favors openings that tolerate
+  a little movement. After release it yields to mobile movement for 30 ticks.
+  This is a local search, not an exhaustive map scan.
+  The single-column test still certifies full concealment; a shot still needs
+  current sight. `alexai:layered_view` checks a sub-block opening formed by
+  two offset walls.
+* `edge_rotate_lookahead` isolates three-action search versus bound's immediate
+  utility scoring. It is not part of `master`.
+* `edge_rotate_selective` uses the combined tactics but keeps the default
+  movement during a mobile bow exchange. It can switch when the opponent
+  settles, rushes in armour, puts the bow away, or the exchange stalls.
+
+The rush scenarios use a 20 HP iron-armored duelist with player-like movement
+and a diamond sword. `weapon_switch` shows a bow until the final approach;
+`spiral_rush` uses the real internal stairs. `bench_locked` is a 20 HP
+iron-armored ranger that returns to its calibrated spot and retains aim
+through occlusion. Its tracking limit of 1.66°/tick is the 90th percentile
+of two-tick aim changes per tick during item use in `play-20261214-163619`.
+The fixed-angle scenes temporarily install a mirrored test floor and restore
+the arena afterward. These opponents are proxies, not recordings of a player.
+
+```sh
+./gradlew runTournament -Prounds=32 -Pticks=1600 -Ptraces=false \
+  -Pprofiles=edge_rotate_bound,edge_rotate_master,edge_rotate_selective,edge_rotate_escape \
+  -Pscenarios=armored_rush,weapon_switch,spiral_rush,wounded_rusher,locked_angle,layered_aperture,wounded_camper,recovering_retreat,known_peek,hp_advantage,equal_open,equal_forest,retreat_bait,erratic_mobile
+python3 tournament/analyze_scenarios.py tournament/results/pilot-YYYYMMDD-HHMMSS --paired
+```
+
+Scenario candidates share map order and spawn offsets. `--paired` checks
+the schedule, groups both sides of each rematch together and reports
+approximate 95% intervals for differences in score, with fixed scenario
+weights. They describe repeat runs on these maps and opponents. Restrict
+the comparison with e.g. `--scenarios equal_open,equal_forest,erratic_mobile`.
+Draws count as half a win. The JSON report includes per-scenario metrics.
+
+`metricsLeft` and
+`metricsRight` in `bouts.jsonl` and `metrics` in `rounds.jsonl` distinguish
+stance time (recorded for **all** profiles) from actual actions. `escapeStarts`
+counts accepted routes; `escapes` requires a larger visible gap of at least
+eight blocks. `contactDamage` counts damage from the opponent within 30 ticks
+of visible close contact. `laneChanges` requires a different, reacquired angle.
+`laneShots` and `initiativeShots` include the first release within 35 ticks of
+ending the maneuver. `longestLeadDrought` measures the longest stretch of lead
+ticks without a bow release; `recoveredDuringLead` measures opponent HP gained.
+`trace.jsonl` in play sessions includes visibility, held items and maneuver.
+
+### Player-style comparison (2026-12-14)
+
+`pilot-20261214-ranger-selective-shards8` completed 40,960 bouts, 256 for
+each of eight profiles in each of 20 scenarios. All bouts reached contact.
+Scores count draws as half a win. The intervals below are paired differences
+against `edge_rotate_bound`, in percentage points.
+
+| Profile suffix | Score | Difference | Approx. 95% interval |
+|---|---:|---:|---:|
+| `bound` | 66.9% | — | — |
+| `selective` | 73.6% | +6.63 | +5.3 to +8.0 |
+| `master` | 73.1% | +6.21 | +4.9 to +7.6 |
+| `escape` | 70.8% | +3.92 | +2.6 to +5.2 |
+| `lane` | 69.3% | +2.40 | +1.2 to +3.6 |
+| `aperture` | 67.3% | +0.37 | −0.8 to +1.6 |
+| `initiative` | 66.5% | −0.40 | −1.6 to +0.8 |
+| `lookahead` | 66.5% | −0.45 | −1.7 to +0.8 |
+
+Most of the gain came from `armored_rush`, `weapon_switch` and `spiral_rush`:
+selective scored 72.6% versus bound's 37.9%. Across the other 17 scenarios
+the difference was +1.7 points. On `locked_angle`, selective scored 77.5%
+versus 62.5%, but `layered_aperture` was 91.8% versus 94.3%. The isolated
+lane and aperture profiles scored 98.4% and 97.7% there; combining the
+behaviours did not preserve those results.
+
+In `hp_advantage`, the mean longest gap between releases during a lead fell
+from 323 ticks to 218 with selective and 192 with master. The opponent still
+recovered 12.4 and 11.5 HP respectively, versus 11.2 HP against bound.
+Across `equal_open`, `equal_forest` and `erratic_mobile`, selective scored
+73.9% versus 77.1% for bound (difference −3.2 points, interval −6.6 to +0.3).
+`edge_rotate_bound` remains the default. Try selective in a blinded play
+series before deciding whether the rush gains outweigh the mobile tradeoff.
+
+```sh
+ROUNDS=256 TICKS=1600 TRACES=false HEAP=1200M \
+PROFILES=edge_rotate_bound,edge_rotate_master,edge_rotate_selective,edge_rotate_escape,edge_rotate_lane,edge_rotate_aperture,edge_rotate_initiative,edge_rotate_lookahead \
+SCENARIOS=armored_rush,weapon_switch,spiral_rush,wounded_rusher,locked_angle,layered_aperture,wounded_camper,recovering_retreat,known_peek,hp_advantage,equal_open,equal_forest,retreat_bait,erratic_mobile,hp_disadvantage,recovering_enemy,both_critical,blind_corner,feigned_weakness,pressure_mirror \
+./tournament/parallel.sh
+python3 tournament/analyze_scenarios.py tournament/results/pilot-YYYYMMDD-HHMMSS-shards8 --paired
+```
 
 ### Spawn platforms
 
