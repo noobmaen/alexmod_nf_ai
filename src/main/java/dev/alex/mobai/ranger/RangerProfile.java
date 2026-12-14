@@ -142,7 +142,7 @@ public enum RangerProfile {
     BENCH_FEIGN("bench_feign", true, true, false, false, false, true, true, true, true, 23),
     HYBRID("hybrid");
 
-    public static final RangerProfile DEFAULT = EDGE_ROTATE_STRIKE;
+    public static final RangerProfile DEFAULT = EDGE_ROTATE_TENACIOUS;
 
     // Experimental edge settings, kept immutably shared so ticks allocate none.
     private static final EdgeTuning QUICK = new EdgeTuning(1, 0, 0.08, 0.08, true, true);

@@ -11,7 +11,7 @@ There is no natural spawning. Creative and Spectator players are ignored.
 
 * **Sight:** a fully visible player can be spotted up to 112 blocks away. Vanilla
   visibility modifiers apply. A lost target is hunted around its last known
-  position. The default `edge_rotate_strike` tries a new region after three
+  position. The default `edge_rotate_tenacious` tries a new region after three
   seconds out of sight and remembers its opponent for up to two minutes.
   Outside duels `planner_global` allows 45 seconds and `planner_tempo` allows 15.
 * **Choosing fights:** the ranger treats its initial position as home. It limits
@@ -105,8 +105,8 @@ The ranger's profiles are selectable the same way with
 `edge_rotate_predator`, `edge_rotate_tenacious`, `edge_rotate_anchor`,
 `edge_rotate_swerve`, `edge_rotate_sentinel`, `edge_rotate_provisioner`,
 `edge_rotate_whisper`, `edge_rotate_shallow_strike`). The promoted default is
-`edge_rotate_strike`; `/summon alexai:ranger ~ ~ ~` uses it. The former
-default `edge_rotate_bound` remains selectable.
+`edge_rotate_tenacious`; `/summon alexai:ranger ~ ~ ~` uses it.
+`edge_rotate_strike` and the earlier `edge_rotate_bound` remain selectable.
 
 ### Combat inventory
 
@@ -151,7 +151,7 @@ For the blinded live series against the standard profile pool:
 ```
 
 The series gives each included variant two matches and the strong variants
-(`edge_rotate_strike`, `planner_tempo`, `planner`, `utility`) two extra. Labels are shuffled; the mapping is written under
+(`edge_rotate_tenacious`, `planner_tempo`, `planner`, `utility`) two extra. Labels are shuffled; the mapping is written under
 `tournament/results/live-<timestamp>/mapping.json` and not shown until the end.
 The sidebar tracks the current label, match number, player/ranger wins and
 remaining matches; each ranger has an aqua `Ranger <label>` nametag.
@@ -203,7 +203,7 @@ the arena tournament: it builds the same 16-arena map as the headless harness
 (now floating at `y=30`), teleports the player into a random arena for each
 round, alternates which corner the player starts from, and pits them against
 the selected bots in shuffled order. Four benchmark
-variants (`edge_rotate_strike`, `planner_tempo`, `planner`, `utility`) get 5 rounds each; all other
+variants (`edge_rotate_tenacious`, `planner_tempo`, `planner`, `utility`) get 5 rounds each; all other
 ranger and melee variants get 2. Rounds end on death, leaving the arena or a
 2-minute cap. The sidebar shows progress and score; results and a per-profile
 summary are written to `tournament/results/play-<timestamp>/`.
@@ -838,8 +838,11 @@ initiative and aperture behaviors together form `edge_rotate_master`.
   also restarted escapes after opening the gap and lost ground; the refined
   version scored 73.9% vs strike 68.3% across nine rush/mobile/player-proxy
   scenarios (`pilot-20261214-tenacious128-shards8`, paired +5.6pp, interval
-  +2.9 to +8.2), gaining 10–15pp on every rush scenario. Full-suite
-  validation is in progress.
+  +2.9 to +8.2), gaining 10–15pp on every rush scenario. The full
+  128-round, 23-scenario validation (`pilot-20261214-tenacious-full128-shards8`,
+  2,944 bouts per profile) scored tenacious 82.5%, anchor 80.5%, strike 79.8%
+  and bound 71.6%; tenacious beat strike by +2.7pp (paired interval +1.4 to
+  +4.1) and was promoted to default.
 * Shooting uses asymmetric visibility: an eye ray may hit any visible part of
   the target (torso, head, legs or feet), while the target can only see and
   attack the ranger if a ray from the target's eye hits some part of the
@@ -938,9 +941,11 @@ Across `equal_open`, `equal_forest` and `erratic_mobile`, selective scored
 128-round scenario runs kept `edge_rotate_strike` and `edge_rotate_anchor`
 about 8pp ahead of bound (79.1% vs 70.9%, paired interval +6.7 to +9.8pp),
 and the new `player_proxy` scenario put strike and anchor about 15pp ahead of
-bound; `edge_rotate_strike` is now promoted to default. Human play samples are
-still small (the test player went 5–3 against bound/strike/master/precise in
-`play-20261214-200136`), so further live series remain useful.
+bound; `edge_rotate_strike` was promoted, and the subsequent 128-round
+`tenacious-full128` run then promoted `edge_rotate_tenacious` (+2.7pp over
+strike). Human play samples are still small (the test player went 5–3 against
+bound/strike/master/precise in `play-20261214-200136`), so further live series
+remain useful.
 
 ```sh
 ROUNDS=256 TICKS=1600 TRACES=false HEAP=1200M \
@@ -993,7 +998,12 @@ on `player_proxy` strike scored 78.1%, tenacious 79.7%, bound and predator
 versus bound 70.9%, with eight no-contact bouts out of 8,832. Mobile-screen
 128-round runs (`mobile128`, `mobile2-128`, `peek128`) confirmed strike and
 anchor at 59–63% versus bound ~55%, and tested swerve, sentinel, provisioner,
-whisper and shallow-strike variants; none beat strike.
+whisper and shallow-strike variants; none beat strike. The full
+128-round `pilot-20261214-tenacious-full128-shards8` run then compared
+tenacious (82.5%), anchor (80.5%), strike (79.8%) and bound (71.6%):
+tenacious gained on the rush scenarios (`zigzag_rush` 78.9% vs 62.5% for
+strike, `armored_rush` 92.2% vs 79.7%, `weapon_switch` 87.1% vs 75.8%) while
+remaining close on mobile/player-proxy scenarios.
 
 ### Spawn platforms
 
