@@ -224,8 +224,11 @@ final class ManeuverPlan {
                 double score;
                 if (escape) {
                     // A lateral exit from a dead end is often better than the
-                    // most distant parapet. Prefer room for a second move.
+                    // most distant parapet. Prefer room for a second move and,
+                    // for breakaway trials, a corner that breaks their sight.
                     score = gap - distance * 0.25 + 2.5 * exits(level, mob, pos);
+                    if (mob.profile().breaksEscapeSight()
+                            && !PositionQuery.clearSight(level, mob, end, seen)) score += 4.0;
                 } else {
                     if (wide && ExchangeMemory.sameLane(seen, eye, end)) continue;
                     double lateral = offset.dot(across);

@@ -99,7 +99,7 @@ The ranger's profiles are selectable the same way with
 `edge_rotate_guarded`, `edge_rotate_escape`, `edge_rotate_lane`,
 `edge_rotate_initiative`, `edge_rotate_aperture`, `edge_rotate_lookahead`,
 `edge_rotate_master`, `edge_rotate_selective`, `edge_rotate_breakout`,
-`edge_rotate_strike`, `edge_rotate_volley`). The promoted default is `edge_rotate_bound`;
+`edge_rotate_strike`, `edge_rotate_volley`, `edge_rotate_breakaway`). The promoted default is `edge_rotate_bound`;
 `/summon alexai:ranger ~ ~ ~` uses it.
 
 ### Combat inventory
@@ -776,6 +776,9 @@ initiative and aperture behaviors together form `edge_rotate_master`.
   rusher unless the shot is lethal, escaping before contact instead.
 * `edge_rotate_volley` is strike with vertical target lead for sprint-jumping
   opponents. It tied strike overall in the paired comparison.
+* `edge_rotate_breakaway` adds a bonus for escape destinations that break the
+  opponent's sightline. It tied strike overall (76.5% vs 77.4%, paired −0.9pp,
+  interval −2.8 to +1.1) with mixed scenario effects and remains experimental.
 * `edge_rotate_breakout` is an earlier evacuation experiment that leaves a
   high deck when a closing opponent goes underneath. It lost ground in the
   rush screens and remains experimental only.
@@ -875,6 +878,36 @@ SCENARIOS=armored_rush,weapon_switch,spiral_rush,wounded_rusher,locked_angle,lay
 ./tournament/parallel.sh
 python3 tournament/analyze_scenarios.py tournament/results/pilot-YYYYMMDD-HHMMSS-shards8 --paired
 ```
+
+### Platform-effect tournament (2026-12-14)
+
+`pilot-20261214-platforms-shards8` ran 11,264 bouts: 128 per profile and
+scenario over the 22 scenarios, 4 profiles and all 16 varied arenas (one
+`peaks` and two `village` arenas). `edge_rotate_strike` scored 75.4% (paired
++9.36pp vs bound, 95% interval +7.7 to +11.0), selective 74.2%, master 73.4%
+and bound 66.1%. Of the 11,264 bouts, 1,542 were draws and 312 lacked contact;
+all 312 were on the first corner-placed town spawns for the three stationary
+benchmark scenarios. Moving the town platforms back to the central street
+axis (`de8b22c`) produced 0 no-contact bouts in a 384-bout follow-up.
+
+Starting-platform traits on the strike profile (all scenarios pooled; traits
+are confounded with arena layout and opponent mix):
+
+| Trait | Higher score | Lower score |
+|---|---|---|
+| Rail | open 83.7% | crenel 70.9%, parapet 70.7% |
+| Deck | flush `oh0` 77.6% | overhang `oh1` 72.7% |
+| Size | 7×11 87.8% | 11×11 65.2% |
+| Shape | cross 81.0%, rect 79.2%, octagon 76.4% | square 70.8% |
+| Rise | r5 78.5% | r6 70.1%, r4 68.2% |
+| Stair | S 81.4%, N 76.2% | E 71.6%, W 75.8% |
+| Quadrant | NE 80.6% | SW 69.3% |
+
+On the `peaks` arena specifically, strike scored 85.0% vs bound 71.9%
+(80 bouts each profile; all reached contact). The follow-up
+`pilot-20261214-breakaway-shards8` (5,632 bouts, 64 per profile/scenario)
+compared the sight-breaking escape variant: strike 77.4%, breakaway 76.5%,
+master 74.9%, bound 68.3%.
 
 ### Spawn platforms
 

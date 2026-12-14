@@ -104,6 +104,8 @@ public enum RangerProfile {
     /** Strike with vertical target lead for sprint-jumping opponents. */
     EDGE_ROTATE_VOLLEY("edge_rotate_volley", false, true, false, true, false,
             true, true, true, true, 23),
+    /** Strike, preferring escapes that break the opponent's line of sight. */
+    EDGE_ROTATE_BREAKAWAY("edge_rotate_breakaway"),
     EDGE_ROTATE_LOOKAHEAD("edge_rotate_lookahead"),
     BENCH_LOCKED("bench_locked"),
     /** Benchmark: holds one post forever and aims at the habitual opening. */
@@ -178,12 +180,19 @@ public enum RangerProfile {
 
     boolean selective() {
         return this == EDGE_ROTATE_SELECTIVE || this == EDGE_ROTATE_BREAKOUT
-                || this == EDGE_ROTATE_STRIKE || this == EDGE_ROTATE_VOLLEY;
+                || this == EDGE_ROTATE_STRIKE || this == EDGE_ROTATE_VOLLEY
+                || this == EDGE_ROTATE_BREAKAWAY;
     }
 
     /** Leave the peek cycle to fire when a visible opponent is charging without a bow. */
     boolean shootsRushers() {
-        return this == EDGE_ROTATE_STRIKE || this == EDGE_ROTATE_VOLLEY;
+        return this == EDGE_ROTATE_STRIKE || this == EDGE_ROTATE_VOLLEY
+                || this == EDGE_ROTATE_BREAKAWAY;
+    }
+
+    /** Prefer escape destinations that break the opponent's own sightline. */
+    boolean breaksEscapeSight() {
+        return this == EDGE_ROTATE_BREAKAWAY;
     }
 
     private boolean combined() {
