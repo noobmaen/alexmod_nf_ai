@@ -36,7 +36,6 @@ final class OpponentModel {
     private int directionChanges;
     private int retreats;
     private int approaches;
-    private double lastGap = -1;
 
     private float maxHealth = 20;
     private float lastHealth = -1;
@@ -67,7 +66,6 @@ final class OpponentModel {
         directionChanges = 0;
         retreats = 0;
         approaches = 0;
-        lastGap = -1;
         maxHealth = 20;
         lastHealth = -1;
         minFraction = 1;
@@ -105,21 +103,22 @@ final class OpponentModel {
         if (lastSeenTick == now - 1 && lastEye != null) {
             Vec3 move = eye.subtract(lastEye).horizontal();
             double length = move.length();
-            moved += length;
+            // Count samples in the same units. Forget old habits as a camper
+            // becomes a rusher, and measure retreat independently of our movement.
+            moved *= 0.97;
+            still *= 0.97;
             if (length > 0.02) {
+                moved++;
                 if (lastMove.dot(move) < -0.002) directionChanges++;
                 lastMove = move;
+            } else still++;
+            double radial = move.dot(eye.subtract(mob.getEyePosition()).horizontal().normalize());
+            if (radial > 0.05) retreats++;
+            else if (radial < -0.05) approaches++;
+            if (sightings % 40 == 0) {
+                retreats /= 2;
+                approaches /= 2;
             }
-        } else if (lastSeenTick == now - 1) {
-            still++;
-        }
-        if (lastSeenTick == now - 1 && lastGap >= 0) {
-            double gap = eye.distanceTo(mob.getEyePosition());
-            if (gap > lastGap + 0.05) retreats++;
-            else if (gap < lastGap - 0.05) approaches++;
-            lastGap = gap;
-        } else {
-            lastGap = eye.distanceTo(mob.getEyePosition());
         }
         lastEye = eye;
         lastSeenTick = now;
@@ -232,7 +231,36 @@ final class OpponentModel {
 
     /** True when the opponent tends to open the distance while in view. */
     boolean retreats() {
-        return sightings > 20 && retreats > approaches * 1.4;
+        return sightings > 20 && retreats >= 5 && retreats > approaches * 1.4;
+    }
+
+    /** Compare both observations to the same point. A zigzag or a few ticks
+     * behind a tree shouldn't erase a sustained approach to our position. */
+    boolean closingOn(Vec3 here) {
+        if (lastEye == null) return false;
+        double gap = lastEye.subtract(here).horizontalDistance();
+        for (Sample sample : samples) {
+            int age = lastSeenTick - sample.tick;
+            if (age > 90) continue;
+            if (age < 12) break;
+            double gain = sample.eye.subtract(here).horizontalDistance() - gap;
+            if (gain >= Math.max(4, age * 0.11)) return true;
+        }
+        return false;
+    }
+
+    /** Horizontal closing speed in blocks per tick over a recent sighting window. */
+    double closingSpeed(Vec3 here) {
+        if (lastEye == null) return 0.22;
+        double gap = lastEye.subtract(here).horizontalDistance();
+        double speed = 0;
+        for (Sample sample : samples) {
+            int age = lastSeenTick - sample.tick;
+            if (age < 12 || age > 60) continue;
+            double gain = sample.eye.subtract(here).horizontalDistance() - gap;
+            speed = Math.max(speed, gain / age);
+        }
+        return Math.clamp(speed, 0.12, 0.30);
     }
 
     /**

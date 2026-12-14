@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:layered_view",
+  "environment": "alexai:layered_view",
+  "structure": "alexai:field",
+  "max_ticks": 35
+}

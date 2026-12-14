@@ -49,8 +49,8 @@ final class CombatStance {
     /** A preference to shorten or lengthen the fight, applied to a base range. */
     double range(double base) {
         return switch (mode) {
-            case FINISH -> Math.min(base, 13);
-            case PRESSURE -> Math.min(base, 16);
+            case FINISH -> Math.min(base, 9);
+            case PRESSURE -> Math.min(base, 11);
             case RECOVER -> Math.max(base, 26);
             default -> base;
         };

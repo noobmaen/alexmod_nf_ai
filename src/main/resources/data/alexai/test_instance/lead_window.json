@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:lead_window",
+  "environment": "alexai:lead_window",
+  "structure": "alexai:field",
+  "max_ticks": 120
+}

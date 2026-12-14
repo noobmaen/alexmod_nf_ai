@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:deck_exit",
+  "environment": "alexai:deck_exit",
+  "structure": "alexai:field",
+  "max_ticks": 35
+}

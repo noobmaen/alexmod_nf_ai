@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:lane_change",
+  "environment": "alexai:lane_change",
+  "structure": "alexai:field",
+  "max_ticks": 110
+}

@@ -51,6 +51,15 @@ public final class RangerTests {
         tests.register("sweep", () -> RangerTests::sweep);
         tests.register("stance", () -> RangerTests::stance);
         tests.register("spot_memory", () -> RangerTests::spotMemory);
+        tests.register("break_contact", () -> RangerTests::breakContact);
+        tests.register("rush_switch", () -> RangerTests::rushSwitch);
+        tests.register("rush_fire", () -> RangerTests::rushFire);
+        tests.register("aperture", () -> RangerTests::aperture);
+        tests.register("layered_view", () -> RangerTests::layeredView);
+        tests.register("deck_exit", () -> RangerTests::deckExit);
+        tests.register("breakout", () -> RangerTests::breakout);
+        tests.register("lane_change", () -> RangerTests::laneChange);
+        tests.register("lead_window", () -> RangerTests::leadWindow);
         tests.register("edge_peek", () -> test -> tree(test, RangerProfile.EDGE_PEEK));
         tests.register("edge_rotate", () -> test -> tree(test, RangerProfile.EDGE_ROTATE));
         tests.register(bus);
@@ -94,7 +103,7 @@ public final class RangerTests {
         // A lead this size would not open PRESSURE, but hysteresis keeps it.
         test.assertTrue(stance.update(28, 28, 16, 20) == CombatStance.Mode.PRESSURE, "Pressure flapped at the margin");
         test.assertTrue(stance.update(28, 28, 6, 20) == CombatStance.Mode.FINISH, "Wounded opponent was not a finish");
-        test.assertTrue(stance.range(23) <= 13, "Finish did not shorten the range");
+        test.assertTrue(stance.range(12) < 12 && stance.range(7) <= 7, "Finish lengthened the tactical range");
         stance.reset();
         test.assertTrue(stance.update(8, 28, 20, 20) == CombatStance.Mode.RECOVER, "Wounded ranger did not recover");
         test.assertTrue(stance.update(13, 28, 20, 20) == CombatStance.Mode.RECOVER, "Recovery flapped at the margin");
@@ -103,18 +112,24 @@ public final class RangerTests {
     }
 
     private static void spotMemory(GameTestHelper test) {
+        Vec3 observer = new Vec3(0, 1.6, 0);
+        Vec3 exposed = new Vec3(14, 1.6, 0);
+        test.assertTrue(ExchangeMemory.sameLane(observer, exposed, exposed.add(5, 0, 0.3)),
+                "A depth-only movement escaped a calibrated lane");
+        test.assertTrue(!ExchangeMemory.sameLane(observer, exposed, exposed.add(0, 0, 4)),
+                "A new angle was treated as the same exposure");
         PositionMemory memory = new PositionMemory();
         Vec3 spot = new Vec3(10.5, 30, 10.5);
         memory.recordRelease(spot, 10);
         memory.recordRelease(spot, 50);
         memory.recordRelease(spot, 90);
         test.assertTrue(memory.maxStreak >= 3, "Repeated spacing was not counted");
-        test.assertTrue(!memory.shouldRelocate(spot), "Unpunished repetition was treated as compromised");
+        test.assertTrue(!memory.shouldRelocate(spot, 91), "Unpunished repetition was treated as compromised");
         memory.recordHitTaken(95);
         test.assertTrue(memory.punishedRecently(95), "Recent punishment was not recorded");
         memory.recordRelease(spot, 130);
         memory.recordRelease(spot, 170);
-        test.assertTrue(memory.shouldRelocate(spot), "Punished repeat did not compromise the spot");
+        test.assertTrue(memory.shouldRelocate(spot.add(0.35, 0, 0), 171), "Punished repeat did not compromise the spot");
         memory.beginDynamic(200, 50);
         test.assertTrue(memory.dynamic(220) && !memory.dynamic(260), "Dynamic fallback window was wrong");
         memory.relocated();
@@ -126,7 +141,7 @@ public final class RangerTests {
         exposure.recordHitTaken(15);
         exposure.recordAppearance(bare, 50);
         exposure.recordAppearance(bare, 90);
-        test.assertTrue(exposure.shouldRelocate(bare), "Punished appearance without a release was ignored");
+        test.assertTrue(exposure.shouldRelocate(bare, 91), "Punished appearance without a release was ignored");
         // One punished peek is enough to vary the next appearance, unless the
         // spot is also producing hits of its own.
         PositionMemory first = new PositionMemory();
@@ -141,6 +156,198 @@ public final class RangerTests {
                 && guarded.modelsOpponent(), "Guarded profile flags are inconsistent");
         test.assertTrue(!RangerProfile.EDGE_ROTATE_VETERAN.guarded(), "Veteran was unexpectedly guarded");
         test.succeed();
+    }
+
+    private static void breakContact(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 20, 1, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_MASTER);
+        FakePlayer player = opponent(test, new Vec3(24.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIAMOND_SWORD));
+        OpponentModel model = new OpponentModel();
+        simulate(test, ranger, player, 35, tick -> {
+            model.observe(ranger, player, true);
+            if (tick == 24) {
+                test.assertTrue(model.stationary() && !model.retreats(), "Our retreat was attributed to the player");
+                test.assertTrue(ranger.metrics().escapes > 0 && ranger.distanceTo(player) >= 7,
+                        "Failed to make space before drawing");
+            }
+            test.assertTrue(ranger.meleeHits == 0, "Chose to trade despite a clear escape");
+        });
+    }
+
+    private static void rushSwitch(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 20, 1, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_SELECTIVE);
+        FakePlayer player = opponent(test, new Vec3(25.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        simulate(test, ranger, player, 26, tick -> {
+            if (tick == 6) {
+                test.assertTrue(ranger.exchanges.mobileDuel() && ranger.metrics().escapeStarts == 0,
+                        "Abandoned an ordinary bow exchange");
+                player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIAMOND_SWORD));
+                player.snapTo(ranger.position().add(4, 0, 0));
+            }
+            if (tick == 26) test.assertTrue(ranger.metrics().escapes > 0 && ranger.meleeHits == 0,
+                    "Ignored an observed switch at close range");
+        });
+    }
+
+    private static void rushFire(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 20, 1, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_STRIKE);
+        FakePlayer player = opponent(test, new Vec3(34.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIAMOND_SWORD));
+        simulate(test, ranger, player, 45, tick -> {
+            if (tick == 45) test.assertTrue(ranger.arrowsFired > 0,
+                    "Stayed in cover against a visible sword rusher instead of shooting");
+        });
+    }
+
+    private static void deckExit(GameTestHelper test) {
+        BlockPos deck = test.absolutePos(new BlockPos(15, 6, 12));
+        ArenaBuilder.platform(test.getLevel(), deck, deck.getY() - 5, 1);
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 16, 6, 10);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_ESCAPE);
+        FakePlayer player = opponent(test, new Vec3(13.5, 3, 14.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIAMOND_SWORD));
+        simulate(test, ranger, player, 24, tick -> {
+            if (tick == 6) player.snapTo(test.absoluteVec(new Vec3(13.5, 4, 13.5)));
+            if (tick == 15) player.snapTo(test.absoluteVec(new Vec3(13.5, 5, 12.5)));
+            if (tick == 24) {
+                test.assertTrue(ranger.metrics().exitTicks > 0, "Never prepared the open staircase");
+                test.assertTrue(ranger.position().x > deck.getX() + 1.5, "Drifted toward the spiral");
+                test.assertTrue(ranger.arrowsFired > 0, "Preparing to leave cancelled a safe draw");
+            }
+        });
+    }
+
+    private static void breakout(GameTestHelper test) {
+        BlockPos deck = test.absolutePos(new BlockPos(55, 6, 12));
+        ArenaBuilder.platform(test.getLevel(), deck, deck.getY() - 5, -1);
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 55, 6, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_BREAKOUT);
+        ranger.setHomeTo(test.absolutePos(new BlockPos(33, 1, 12)), 48);
+        FakePlayer player = opponent(test, new Vec3(30.5, 1, 17.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        simulate(test, ranger, player, 130, tick -> {
+            if (tick == 18) {
+                test.assertTrue(ranger.getTarget() == player && ranger.metrics().breakoutStarts == 0,
+                        "Left the platform during a visible ranged approach");
+                test.assertTrue(ranger.getY() >= deck.getY(), "Gave up the deck too early");
+            }
+            if (tick < 39) {
+                player.snapTo(test.absoluteVec(new Vec3(30.5 + 0.28 * tick, 1, 17.5)));
+            }
+            if (tick == 39) {
+                // Opponent closes on the platform, then commits underneath it.
+                player.snapTo(test.absoluteVec(new Vec3(53.5, 1, 12.5)));
+                test.assertTrue(!ranger.hasLineOfSight(player), "Under-deck position was still visible");
+            }
+            if (tick == 130) {
+                test.assertTrue(ranger.metrics().breakoutStarts == 1 && ranger.metrics().descents == 1,
+                        "Did not leave after the opponent committed underneath");
+                Vec3 seen = test.absoluteVec(new Vec3(36.94, 1, 17.5));
+                test.assertTrue(ranger.getY() < deck.getY() - 2
+                                && ranger.position().subtract(seen).horizontalDistance() > 6,
+                        "Stayed on the deck or exited through the sighting");
+            }
+        });
+    }
+
+    private static void laneChange(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 18, 1, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_LANE);
+        FakePlayer player = opponent(test, new Vec3(35.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        simulate(test, ranger, player, 100, tick -> {
+            if (tick == 6) {
+                test.assertTrue(ranger.getTarget() == player, "Did not see the opening");
+                // Inject an expensive exchange outside the explicit peek cycle.
+                ranger.exchanges.hurt(ranger, 10, true);
+            }
+            if (tick == 100) {
+                test.assertTrue(ranger.metrics().laneChanges > 0, "Never broke the original sight line");
+                test.assertTrue(ranger.arrowsFired > 0, "Continued relocating without shooting");
+            }
+        });
+    }
+
+    private static void leadWindow(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 18, 1, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_INITIATIVE);
+        FakePlayer player = opponent(test, new Vec3(33.5, 1, 12.5));
+        player.setHealth(32);
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        simulate(test, ranger, player, 110, tick -> {
+            if (tick == 6) {
+                test.assertTrue(ranger.getTarget() == player, "Never saw the wounded opponent");
+                for (int z = 10; z <= 14; z++) {
+                    for (int y = 1; y <= 3; y++) test.setBlock(24, y, z, Blocks.STONE);
+                }
+            }
+            if (tick == 30) test.assertTrue(ranger.arrowsFired == 0, "Released through the screen");
+            if (tick == 110) {
+                test.assertTrue(ranger.metrics().initiativeStarts > 0, "Ignored a stalled lead");
+                test.assertTrue(ranger.metrics().initiativeShots > 0, "Left the new opening before release");
+                test.assertTrue(player.getHealth() < 32, "Failed to hit through the new opening");
+            }
+        });
+    }
+
+    private static void aperture(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 12, 1, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_APERTURE);
+        FakePlayer player = opponent(test, new Vec3(29.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        for (int z = 8; z <= 16; z++) test.setBlock(14, 1, z, Blocks.STONE);
+        simulate(test, ranger, player, 40, tick -> {
+            if (tick == 28) {
+                test.assertTrue(ranger.metrics().apertureTicks > 0, "Missed a usable low opening");
+                test.assertTrue(ranger.arrowsFired > 0, "Held the opening without releasing");
+                for (int z = 8; z <= 16; z++) test.setBlock(14, 2, z, Blocks.STONE);
+            }
+            if (tick == 40) test.assertTrue(!ranger.maneuver().equals("aperture"), "Kept a sealed opening");
+        });
+    }
+
+    /** Two offset walls project a gap narrower than the coarse search spacing.
+     * The only input to the isolated planner is a remembered observation. */
+    private static void layeredView(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 10, 1, 16);
+        ranger.inventory().set(0, ItemStack.EMPTY);
+        ranger.inventory().set(1, ItemStack.EMPTY);
+        ranger.setHomeTo(ranger.blockPosition(), 40);
+        ranger.setTarget(test.spawn(EntityTypes.COW, 40, 1, 12));
+        ranger.snapTo(test.absoluteVec(new Vec3(10.6, 1, 16.8)));
+        for (int y = 1; y <= 3; y++) {
+            for (int i = 0; i < 4; i++) {
+                test.setBlock(24, y, 11 - i, Blocks.STONE);
+                test.setBlock(22, y, 13 + i, Blocks.STONE);
+            }
+        }
+        SightHistory sight = new SightHistory();
+        sight.lastSeen = test.absoluteVec(new Vec3(26.6, 2.62, 11.5));
+        sight.lastCenter = test.absoluteVec(new Vec3(26.6, 1.9, 11.5));
+        sight.unseen = 1;
+        // A stalled exchange also warrants a search without a charged draw.
+        for (int i = 0; i < 3; i++) ranger.exchanges.obstructed();
+        var level = test.getLevel();
+        test.assertTrue(!PositionQuery.clearSight(level, ranger, ranger.getEyePosition(), sight.lastSeen),
+                "Layered fixture started with an open view");
+        AperturePlan search = new AperturePlan();
+        test.onEachTick(() -> {
+            search.tick(level, ranger, sight);
+            if (test.getTick() == 24) {
+                test.assertTrue(ranger.metrics().apertureTicks > 0
+                                && PositionQuery.clearSight(level, ranger, ranger.getEyePosition(), sight.lastSeen)
+                                && RangerBow.preview(level, ranger, ranger.getEyePosition(), sight),
+                        "Could not steer into a layered opening");
+                test.succeed();
+            }
+        });
     }
 
     private static void ranger(GameTestHelper test) {

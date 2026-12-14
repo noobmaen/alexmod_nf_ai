@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:break_contact",
+  "environment": "alexai:break_contact",
+  "structure": "alexai:field",
+  "max_ticks": 45
+}

@@ -90,6 +90,22 @@ public enum RangerProfile {
     EDGE_ROTATE_VETERAN("edge_rotate_veteran"),
     /** Veteran with pressure withheld against camping or retreating opponents. */
     EDGE_ROTATE_GUARDED("edge_rotate_guarded"),
+    /** Independent experiments on the bound movement and cover settings. */
+    EDGE_ROTATE_ESCAPE("edge_rotate_escape"),
+    EDGE_ROTATE_LANE("edge_rotate_lane"),
+    EDGE_ROTATE_INITIATIVE("edge_rotate_initiative"),
+    EDGE_ROTATE_APERTURE("edge_rotate_aperture"),
+    EDGE_ROTATE_MASTER("edge_rotate_master"),
+    /** Combined tactics with the bound cycle retained during mobile bow exchanges. */
+    EDGE_ROTATE_SELECTIVE("edge_rotate_selective"),
+    EDGE_ROTATE_BREAKOUT("edge_rotate_breakout"),
+    /** Selective tactics, with direct fire while an opponent visibly charges without a bow. */
+    EDGE_ROTATE_STRIKE("edge_rotate_strike"),
+    /** Strike with vertical target lead for sprint-jumping opponents. */
+    EDGE_ROTATE_VOLLEY("edge_rotate_volley", false, true, false, true, false,
+            true, true, true, true, 23),
+    EDGE_ROTATE_LOOKAHEAD("edge_rotate_lookahead"),
+    BENCH_LOCKED("bench_locked"),
     /** Benchmark: holds one post forever and aims at the habitual opening. */
     BENCH_CAMPER("bench_camper", true, true, false, false, false, false, false, true, false, 26),
     /** Benchmark: short, irregular player-like action sequences. */
@@ -160,6 +176,40 @@ public enum RangerProfile {
         return this == EDGE_PEEK || this == BENCH_CAMPER || rotates();
     }
 
+    boolean selective() {
+        return this == EDGE_ROTATE_SELECTIVE || this == EDGE_ROTATE_BREAKOUT
+                || this == EDGE_ROTATE_STRIKE || this == EDGE_ROTATE_VOLLEY;
+    }
+
+    /** Leave the peek cycle to fire when a visible opponent is charging without a bow. */
+    boolean shootsRushers() {
+        return this == EDGE_ROTATE_STRIKE || this == EDGE_ROTATE_VOLLEY;
+    }
+
+    private boolean combined() {
+        return this == EDGE_ROTATE_MASTER || selective();
+    }
+
+    boolean escapes() {
+        return this == EDGE_ROTATE_ESCAPE || combined();
+    }
+
+    boolean avoidsLanes() {
+        return this == EDGE_ROTATE_LANE || combined();
+    }
+
+    boolean initiative() {
+        return this == EDGE_ROTATE_INITIATIVE || combined();
+    }
+
+    boolean apertures() {
+        return this == EDGE_ROTATE_APERTURE || combined();
+    }
+
+    boolean adaptiveMovement() {
+        return escapes() || avoidsLanes() || initiative() || apertures();
+    }
+
     /** The benchmark this profile implements, or {@code null} for a real candidate. */
     public BenchmarkStyle benchmark() {
         return switch (this) {
@@ -168,6 +218,7 @@ public enum RangerProfile {
             case BENCH_BAIT -> BenchmarkStyle.BAIT;
             case BENCH_SUSTAIN -> BenchmarkStyle.SUSTAIN;
             case BENCH_FEIGN -> BenchmarkStyle.FEIGN;
+            case BENCH_LOCKED -> BenchmarkStyle.LOCKED;
             default -> null;
         };
     }
@@ -209,6 +260,7 @@ public enum RangerProfile {
 
     /** Settings for the edge-peek cycle; only the edge variants differ. */
     public EdgeTuning edgeTuning() {
+        if (adaptiveMovement() || this == EDGE_ROTATE_LOOKAHEAD) return DEEP_MAX;
         return switch (this) {
             case EDGE_ROTATE_QUICK -> QUICK;
             case EDGE_ROTATE_PATIENT -> PATIENT;
@@ -351,7 +403,8 @@ public enum RangerProfile {
     }
 
     boolean directStep() {
-        return this == EDGE_ROTATE_GLIDE || this == EDGE_ROTATE_BOUND || this == EDGE_ROTATE_BOUND_DIRECT
+        return adaptiveMovement() || this == EDGE_ROTATE_LOOKAHEAD
+                || this == EDGE_ROTATE_GLIDE || this == EDGE_ROTATE_BOUND || this == EDGE_ROTATE_BOUND_DIRECT
                 || this == EDGE_ROTATE_SKIP || this == EDGE_ROTATE_SPOT || this == EDGE_ROTATE_PRESSURE
                 || this == EDGE_ROTATE_VETERAN || this == EDGE_ROTATE_GUARDED;
     }

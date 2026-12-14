@@ -26,7 +26,7 @@ final class MeleeMoveControl extends EdgeMoveControl<Melee> {
         super.tick();
         if (!moving && operation != Operation.JUMPING) return;
 
-        mob.setZza(1.0F);
+        mob.setZza(mob.armored ? 0.98F : 1.0F);
         if (mob.isSprinting()) {
             mob.setYRot(yaw(direction));
             if (moving && mob.onGround() && mob.tickCount >= nextJump && canJump((ServerLevel) mob.level(), direction)) {

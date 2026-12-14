@@ -9,6 +9,7 @@ import net.minecraft.world.phys.Vec3;
 /** Per-opponent observations. No player reference or hidden position enters the planner. */
 final class SightHistory {
     Vec3 lastSeen;
+    Vec3 lastCenter;
     Vec3 motion = Vec3.ZERO;
     Vec3 cover;
     int unseen;
@@ -31,6 +32,7 @@ final class SightHistory {
             motion = unseen > 0 || delta.lengthSqr() > 1 ? Vec3.ZERO : motion.lerp(tracked, 0.45);
         }
         lastSeen = eye;
+        lastCenter = center;
         unseen = 0;
         exposed++;
         clearTicks++;

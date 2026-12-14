@@ -2,6 +2,7 @@ package dev.alex.mobai.ranger;
 
 /** Behavioural benchmark opponents used to probe a candidate AI. */
 enum BenchmarkStyle {
+    LOCKED,
     /** Holds one post, never rotates, and aims at the opponent's habitual spot. */
     CAMPER,
     /** Commits to short, irregular player-like action sequences. */

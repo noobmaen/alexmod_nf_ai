@@ -132,11 +132,11 @@ final class PositionMemory {
      * a human can land a lucky shot. Two punished visits, or a long unanswered
      * series after a hit, are.
      */
-    boolean shouldRelocate(Vec3 peek) {
-        Spot spot = nearest(peek, Integer.MAX_VALUE);
+    boolean shouldRelocate(Vec3 peek, int now) {
+        Spot spot = nearest(peek, now);
         if (spot == null) return false;
         if (spot.punished >= 2) return true;
-        if (spot.punished >= 1 && spot.streak >= 3) return true;
+        if (spot.punished >= 1 && spot.streak >= 2 && spot.hitsDealt == 0) return true;
         return spot.punished >= 1 && spot.releases >= 4 && spot.hitsDealt == 0;
     }
 

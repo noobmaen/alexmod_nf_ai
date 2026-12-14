@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:aperture",
+  "environment": "alexai:aperture",
+  "structure": "alexai:field",
+  "max_ticks": 50
+}

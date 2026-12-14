@@ -96,15 +96,16 @@ final class MeleeGoal extends Goal {
             if (visible) approach.observe(target, mob.tickCount);
         }
 
+        if (mob.armored && visible && mob.distanceToSqr(target) < 5 * 5) mob.inventory().equip(Items.DIAMOND_SWORD);
         if (visible && mob.isWithinMeleeAttackRange(target)) {
             if (edge) approach.contact();
-            mob.inventory().equip(Items.IRON_SWORD);
+            if (!mob.armored) mob.inventory().equip(Items.IRON_SWORD);
             mob.getNavigation().stop();
             mob.setSprinting(false);
             if (mob.tickCount >= nextAttack) {
                 mob.swingForAttack(InteractionHand.MAIN_HAND);
                 mob.doHurtTarget(level, target);
-                nextAttack = mob.tickCount + 20;
+                nextAttack = mob.tickCount + (mob.armored ? 13 : 20);
             }
             return;
         }
@@ -127,7 +128,7 @@ final class MeleeGoal extends Goal {
             }
         }
         if (mob.getNavigation().isDone() || mob.tickCount % 10 == 0) {
-            mob.getNavigation().moveTo(target, 1.2);
+            mob.getNavigation().moveTo(target, mob.armored ? 1 : 1.2);
         }
     }
 

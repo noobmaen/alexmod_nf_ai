@@ -2,6 +2,7 @@ package dev.alex.mobai.ranger;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.food.FoodConstants;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.level.gamerules.GameRules;
@@ -31,11 +32,11 @@ public final class RangerFood {
         saturation = Math.min(food, saturation + meal.saturation());
     }
 
-    void exhaust(float amount) {
+    public void exhaust(float amount) {
         exhaustion = Math.min(40, exhaustion + amount);
     }
 
-    void travel(Ranger mob, Vec3 start) {
+    public void travel(Mob mob, Vec3 start) {
         if (mob.isPassenger()) return;
         boolean submerged = mob.isSwimming() || mob.isUnderWater();
         boolean water = submerged || mob.isInWater();
@@ -45,7 +46,7 @@ public final class RangerFood {
         exhaust((water ? FoodConstants.EXHAUSTION_SWIM : FoodConstants.EXHAUSTION_SPRINT) * cm * 0.01F);
     }
 
-    void tick(ServerLevel level, Ranger mob) {
+    public void tick(ServerLevel level, Mob mob) {
         Difficulty difficulty = level.getDifficulty();
         if (exhaustion > FoodConstants.EXHAUSTION_DROP) {
             exhaustion -= FoodConstants.EXHAUSTION_DROP;

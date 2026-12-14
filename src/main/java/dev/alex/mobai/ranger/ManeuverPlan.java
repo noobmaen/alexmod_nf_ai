@@ -1,0 +1,299 @@
+package dev.alex.mobai.ranger;
+
+import dev.alex.mobai.ai.CoverEdge;
+import dev.alex.mobai.ai.PositionQuery;
+import dev.alex.mobai.ai.SpatialIndex;
+import java.util.ArrayList;
+import java.util.Comparator;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.phys.Vec3;
+
+/** Short commitments that can interrupt a peek, draw or chase. A failed
+ * route always hands the tick back to the ordinary fighting controller. */
+final class ManeuverPlan {
+    private enum Intent { ESCAPE, LANE, INITIATIVE }
+    private record Option(BlockPos feet, double score) {}
+    private static final int[] HEIGHTS = {0, 1, -1, 2, -2, -3, -4, -5};
+    private final AperturePlan aperture = new AperturePlan();
+    private final BreakoutPlan breakout = new BreakoutPlan();
+    private Path path;
+    private Intent intent;
+    private int deadline;
+    private int nextEscape;
+    private int nextFlank;
+    private int nextCheck;
+    private Vec3 progress;
+    private Vec3 origin;
+    private Vec3 observer;
+    private int side = 1;
+    private int drawUntil;
+    private boolean holdWindow;
+    private Vec3 exit;
+    private int nextExitScan;
+
+    boolean escaping() { return intent == Intent.ESCAPE || breakout.active(); }
+
+    void released(Ranger mob) {
+        if (intent != null) stop(mob);
+        drawUntil = 0;
+        aperture.released(mob.tickCount);
+    }
+
+    boolean tick(ServerLevel level, Ranger mob, SightHistory sight, OpponentModel opponent,
+                 RangerPlan movement, EdgePlan edge) {
+        ExchangeMemory memory = mob.exchanges;
+        if (mob.profile() == RangerProfile.EDGE_ROTATE_BREAKOUT && intent == null
+                && breakout.tick(level, mob, sight, opponent, movement)) {
+            aperture.reset();
+            return true;
+        }
+        if (memory.mobileDuel()) {
+            if (intent != null) stop(mob);
+            drawUntil = 0;
+            return false;
+        }
+        RangerProfile profile = mob.profile();
+        int now = mob.tickCount;
+        double gap = sight.lastSeen.distanceTo(mob.getEyePosition());
+        boolean danger = profile.escapes() && memory.threatens(mob, sight);
+        int charge = mob.getUseItem().is(Items.BOW) ? mob.getTicksUsingItem() : 0;
+        boolean charged = charge >= 20;
+        boolean ready = charged && sight.unseen == 0 && sight.partialTicks == 0 && sight.exposed >= 2;
+        if (intent != null) {
+            if (escaping() && sight.unseen == 0 && gap >= Math.max(8, origin.distanceTo(observer) + 1)) {
+                memory.metrics.escapes++;
+                stop(mob);
+            } else if (intent == Intent.LANE && sight.unseen == 0 && !ExchangeMemory.sameLane(observer, origin, mob.getEyePosition())
+                    && memory.risk(mob.getEyePosition(), sight.lastSeen) == 0 && origin.distanceTo(mob.getEyePosition()) > 4) {
+                memory.metrics.laneChanges++;
+                stop(mob);
+            } else if (intent == Intent.INITIATIVE && sight.exposed >= 2 && !danger && gap >= 6
+                    && RangerBow.preview(level, mob, mob.getEyePosition(), sight)) {
+                stop(mob);
+                mob.setSprinting(false);
+                // Replanning immediately can walk us back behind the wall
+                // before release. Give this window one draw, unless threatened.
+                holdWindow = true;
+                drawUntil = now + 22;
+            } else if (now >= deadline || path != mob.getNavigation().getPath() || path.isDone()
+                    || escaping() && sight.unseen == 0 && mob.isWithinMeleeAttackRange(mob.getTarget())
+                    || !escaping() && (danger || gap < 5 || intent == Intent.INITIATIVE && memory.leadAge() == 0)
+                    || now >= nextCheck && progress.distanceToSqr(mob.position()) < 0.25) {
+                stop(mob);
+            } else {
+                if (now >= nextCheck) checkProgress(mob);
+                return run(mob, sight);
+            }
+        }
+        if (now < drawUntil && holdWindow && (danger || sight.unseen > 0
+                || RangerPlan.incomingArrow(level, mob) != null)) drawUntil = 0;
+        if (now < drawUntil && sight.unseen == 0 && gap > 2.8 && !mob.isSprinting()
+                && !mob.getMainHandItem().is(Items.IRON_SWORD) && !memory.obstructedRepeatedly()) {
+            mob.exchanges.action = "followup";
+            return true;
+        }
+        if (danger) {
+            // While the pursuer is below us, keep the draw but drift toward
+            // the lip of a real walkable descent instead of a parapet.
+            if (mob.onGround() && sight.unseen == 0 && gap > 3 && sight.lastSeen.y < mob.getEyeY() - 0.6) {
+                if (now >= nextExitScan && SpatialIndex.of(level).requestWalk()) {
+                    nextExitScan = now + 15;
+                    exit = descent(level, mob, sight.lastSeen);
+                }
+                if (exit != null && !memory.obstructedRepeatedly() && (charge > 0 || gap > 5)
+                        && CoverEdge.clearWalk(level, mob, mob.position(), exit)) {
+                    mob.edgeStep(exit);
+                    mob.setSprinting(false);
+                    memory.action = "exit";
+                    memory.metrics.exitTicks++;
+                    return true;
+                }
+            }
+            // A sprint can't outrun an equally fast pursuer indefinitely.
+            // Finish a viable draw, or defend actual contact, before leaving.
+            boolean lethalDraw = mob.getTarget() != null && mob.getTarget().getHealth() <= 5.5F;
+            boolean deferDraw = profile.shootsRushers() && memory.armoredRush() && !lethalDraw;
+            if (sight.unseen == 0 && (mob.isWithinMeleeAttackRange(mob.getTarget())
+                    || !deferDraw && !memory.obstructedRepeatedly() && (charge >= 10 && gap > 3
+                    || gap > 5 && sight.lastSeen.y < mob.getEyeY() - 2))) return false;
+            if (now >= nextEscape && mob.onGround() && mob.getFoodData().hasEnoughFood()) {
+                nextEscape = now + 5;
+                if (start(level, mob, sight, movement, Intent.ESCAPE)) return run(mob, sight);
+            }
+            return false;
+        }
+        if (gap < 5 || gap > 60 || sight.unseen > 100) return false;
+        double risk = memory.risk(mob.getEyePosition(), sight.lastSeen);
+        boolean usingCover = edge != null && edge.active();
+        if (usingCover) {
+            risk = Math.max(risk, edge.risk(mob, sight.lastSeen));
+            // A normal hide/draw/return cycle can take 45-55 ticks. Never
+            // interpret our own concealment alone as the opponent escaping.
+            if (risk < 5 && !memory.stalled()) return false;
+        }
+        boolean lane = profile.avoidsLanes() && (risk >= 9 || risk >= 5 && (opponent.stationary() || !memory.mobileDuel())
+                || opponent.stationary() && memory.stalled() && (sight.unseen > 25 || sight.partialTicks > 0));
+        boolean press = profile.initiative() && memory.leadAge() >= 30
+                && (sight.unseen > 30 || sight.partialTicks > 10 || memory.stalled() || memory.leadAge() >= 60);
+        if ((lane || press) && now >= nextFlank && mob.onGround() && mob.getFoodData().hasEnoughFood()
+                && (!ready || memory.obstructedRepeatedly()) && !(charge >= 12 && sight.unseen < 28 && !memory.stalled())) {
+            nextFlank = now + 9;
+            if (start(level, mob, sight, movement, lane ? Intent.LANE : Intent.INITIATIVE)) return run(mob, sight);
+        }
+        return profile.apertures() && !usingCover && !lane && risk < 4 && gap > 8 && sight.unseen <= 24
+                && aperture.tick(level, mob, sight);
+    }
+
+    private void stop(Ranger mob) {
+        if (mob.getNavigation().getPath() == path) mob.getNavigation().stop();
+        if (escaping()) {
+            nextEscape = mob.tickCount + 27;
+            holdWindow = false;
+            drawUntil = mob.tickCount + 22;
+            mob.setSprinting(false);
+        } else {
+            nextFlank = mob.tickCount + 60;
+            mob.exchanges.flanked(intent == Intent.INITIATIVE, mob.tickCount);
+        }
+        path = null;
+        intent = null;
+    }
+
+    private void checkProgress(Ranger mob) {
+        nextCheck = mob.tickCount + 10;
+        progress = mob.position();
+    }
+
+    private boolean run(Ranger mob, SightHistory sight) {
+        mob.exchanges.action = switch (intent) {
+            case ESCAPE -> "escape";
+            case LANE -> "lane";
+            case INITIATIVE -> "initiative";
+        };
+        if (intent == Intent.INITIATIVE) mob.exchanges.metrics.initiativeTicks++;
+        // Draw while approaching the last few steps of a new window.
+        boolean near = path.getNodeCount() - path.getNextNodeIndex() <= 2;
+        boolean window = sight.unseen == 0 && sight.partialTicks == 0 && !mob.exchanges.obstructedRepeatedly();
+        mob.setSprinting(escaping() || !near && !(window && intent == Intent.INITIATIVE));
+        return true;
+    }
+
+    private boolean start(ServerLevel level, Ranger mob, SightHistory sight, RangerPlan movement, Intent wanted) {
+        SpatialIndex budget = SpatialIndex.of(level);
+        if (!budget.requestWalk()) return false;
+        boolean escape = wanted == Intent.ESCAPE;
+        boolean wide = wanted == Intent.LANE || mob.exchanges.leadAge() >= 100;
+        Vec3 eye = mob.getEyePosition();
+        Vec3 seen = sight.lastSeen;
+        Vec3 away = eye.subtract(seen).horizontal().normalize();
+        if (away.lengthSqr() < 0.1) away = new Vec3(1, 0, 0);
+        Vec3 across = new Vec3(-away.z, 0, away.x).scale(side);
+        double initial = eye.distanceTo(seen);
+        var choices = new ArrayList<Option>();
+        if (escape && exit != null && mob.tickCount < nextExitScan + 16) {
+            // The first step may be off-axis from every radial sample.
+            // Follow it down only if the route still leads away from contact.
+            for (Direction dir : Direction.Plane.HORIZONTAL) {
+                BlockPos rim = BlockPos.containing(exit);
+                BlockPos end = rim;
+                for (int i = 1; i <= 5; i++) {
+                    BlockPos next = end.relative(dir).below();
+                    if (!mob.isWithinHome(next) || !PositionQuery.canStand(level, mob, next)) break;
+                    end = next;
+                }
+                if (rim.getY() - end.getY() >= 2 && Vec3.atBottomCenterOf(end).distanceTo(seen) > initial + 2) {
+                    choices.add(new Option(end, 40));
+                }
+            }
+        }
+        for (int i = 0; i < 24; i++) {
+            double angle = i * Math.PI / 4;
+            double distance = i < 8 ? 4 : i < 16 ? 7 : wide ? 13 : 10;
+            Vec3 offset = away.scale(Math.cos(angle) * distance).add(across.scale(Math.sin(angle) * distance));
+            BlockPos base = BlockPos.containing(mob.position().add(offset));
+            for (int dy : HEIGHTS) {
+                BlockPos pos = base.above(dy);
+                if (!mob.isWithinHome(pos) || !PositionQuery.canStand(level, mob, pos)) continue;
+                Vec3 end = Vec3.atBottomCenterOf(pos).add(0, mob.getEyeHeight(), 0);
+                double gap = end.distanceTo(seen);
+                if (escape && gap < initial + 2 || !escape && gap < 6) continue;
+                double score;
+                if (escape) {
+                    // A lateral exit from a dead end is often better than the
+                    // most distant parapet. Prefer room for a second move.
+                    score = gap - distance * 0.25 + 2.5 * exits(level, mob, pos);
+                } else {
+                    if (wide && ExchangeMemory.sameLane(seen, eye, end)) continue;
+                    double lateral = offset.dot(across);
+                    boolean clear = PositionQuery.clearSight(level, mob, end, seen);
+                    boolean window = clear && RangerBow.preview(level, mob, end, sight);
+                    score = (window ? 12 : clear ? 4 : 0) - Math.abs(gap - 11) * 0.6
+                            + Math.abs(lateral) * (wide ? 0.8 : 0.35) + lateral * 0.12
+                            - distance * 0.32 - mob.exchanges.risk(end, seen) * 2;
+                    if (sight.cover != null && PositionQuery.clearSight(level, mob, end, sight.cover)) score += 5;
+                    if (!clear && RangerPlan.lowerExposed(level, mob, end.subtract(0, mob.getEyeHeight(), 0), seen)) score -= 8;
+                }
+                choices.add(new Option(pos, score));
+                break;
+            }
+        }
+        choices.sort(Comparator.comparingDouble(Option::score).reversed());
+        side = -side;
+        for (int i = 0; i < Math.min(4, choices.size()); i++) {
+            if (i > 0 && !budget.requestWalk()) break;
+            BlockPos pos = choices.get(i).feet;
+            if (!(escape ? movement.escape(mob, pos, seen) : movement.divert(mob, pos, seen))) continue;
+            path = mob.getNavigation().getPath();
+            if (path == null || path.isDone()) continue;
+            intent = wanted;
+            deadline = mob.tickCount + (escape ? 27 : wide ? 58 : 36);
+            origin = eye;
+            observer = seen;
+            checkProgress(mob);
+            aperture.reset();
+            switch (wanted) {
+                case ESCAPE -> mob.exchanges.metrics.escapeStarts++;
+                case LANE -> mob.exchanges.metrics.laneStarts++;
+                case INITIATIVE -> mob.exchanges.metrics.initiativeStarts++;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static int exits(ServerLevel level, Ranger mob, BlockPos pos) {
+        int count = 0;
+        for (Direction dir : Direction.Plane.HORIZONTAL) {
+            BlockPos step = pos.relative(dir);
+            if (PositionQuery.canStand(level, mob, step) && PositionQuery.canStand(level, mob, step.relative(dir))) count++;
+        }
+        return count;
+    }
+
+    private static Vec3 descent(ServerLevel level, Ranger mob, Vec3 seen) {
+        Vec3 best = null;
+        double high = 0;
+        BlockPos here = mob.blockPosition();
+        for (Direction dir : Direction.Plane.HORIZONTAL) {
+            for (int ahead = 0; ahead <= 5; ahead++) {
+                for (int side = -3; side <= 3; side++) {
+                    BlockPos rim = here.relative(dir, ahead).relative(dir.getClockWise(), side);
+                    BlockPos first = rim.relative(dir).below();
+                    if (!PositionQuery.canStand(level, mob, first)
+                            || !PositionQuery.canStand(level, mob, first.relative(dir).below())) continue;
+                    Vec3 stop = Vec3.atBottomCenterOf(rim);
+                    double score = stop.subtract(seen).horizontalDistance() - mob.position().distanceTo(stop) * 0.4;
+                    if (score <= high || stop.subtract(seen).horizontalDistance() < mob.position().subtract(seen).horizontalDistance()
+                            || !CoverEdge.clearWalk(level, mob, mob.position(), stop)) continue;
+                    high = score;
+                    best = stop;
+                }
+            }
+        }
+        return best;
+    }
+}

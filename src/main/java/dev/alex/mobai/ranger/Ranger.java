@@ -16,6 +16,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.food.FoodConstants;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -36,6 +37,9 @@ public final class Ranger extends Monster implements Duelist {
     final CoverMemory terrain = new CoverMemory();
     /** Coordination spots and the exchanges they produced. */
     final PositionMemory positions = new PositionMemory();
+    ExchangeMemory exchanges = new ExchangeMemory();
+    public ExchangeMemory.Metrics metrics() { return exchanges.metrics; }
+    public String maneuver() { return exchanges.action; }
     private final CombatStance stance = new CombatStance();
     boolean pressureBlocked;
     private int bout;
@@ -149,6 +153,9 @@ public final class Ranger extends Monster implements Duelist {
             // if the opponent was never visible from the ranger's side. Falls
             // and starvation have no attacker and must not punish a spot.
             if (source.getEntity() != null) positions.recordHitTaken(tickCount);
+            if (getTarget() != null && source.getEntity() == getTarget()) {
+                exchanges.hurt(this, before - getHealth(), source.getDirectEntity() instanceof Projectile);
+            }
         }
     }
 
@@ -267,6 +274,9 @@ public final class Ranger extends Monster implements Duelist {
         goalSelector.addGoal(1, new RangerGoal(this));
         survey = new BoutSurvey(this, level -> profile == RangerProfile.PLANNER_GLOBAL
                 ? RegionPlan.opening(level, this) : null) {
+            @Override public boolean canUse() {
+                return profile != RangerProfile.BENCH_LOCKED && super.canUse();
+            }
             @Override protected Path approach(ServerLevel level, BlockPos pos) {
                 Path path = super.approach(level, pos);
                 Path alternate = BlindDescent.bypass(level, Ranger.this, path, null);

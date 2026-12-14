@@ -1,6 +1,8 @@
 package dev.alex.mobai.ranger;
 
+import dev.alex.mobai.ai.CoverEdge;
 import dev.alex.mobai.ai.Duelist;
+import dev.alex.mobai.ai.PositionQuery;
 import dev.alex.mobai.ai.SpatialIndex;
 import java.util.EnumSet;
 import net.minecraft.server.level.ServerLevel;
@@ -21,6 +23,10 @@ final class RangerGoal extends Goal {
     private final RangerPlan plan = new RangerPlan();
     private final BlindDescent descent = new BlindDescent();
     private EdgePlan edge;
+    private ManeuverPlan maneuver;
+    private boolean maneuvering;
+    private Vec3 lockedAim;
+    private Vec3 lockedFeet;
     private final Engagement engagement = new Engagement();
     private final OpponentModel opponent = new OpponentModel();
     private SightHistory sight = new SightHistory();
@@ -73,6 +79,13 @@ final class RangerGoal extends Goal {
 
     /** Commit to the normal item-use time unless an opponent closes the gap. */
     private boolean eat(ServerLevel level, boolean visible) {
+        if (mob.getTarget() != null && !mob.exchanges.mobileDuel() && mob.getFoodData().hasEnoughFood()
+                && (maneuver != null && maneuver.escaping()
+                || mob.profile().escapes() && mob.exchanges.threatens(mob, sight)
+                || mob.profile().initiative() && mob.stance().pressuring() && mob.getFoodData().getFoodLevel() > 10)) {
+            if (mob.getUseItem().is(Items.BREAD)) mob.stopUsingItem();
+            return false;
+        }
         if (mob.getUseItem().is(Items.BREAD)) {
             if (!visible || mob.distanceToSqr(mob.getTarget()) >= 8 * 8) {
                 if (edge != null && !edge.tuck(level, mob, sight)) edge = null;
@@ -195,6 +208,11 @@ final class RangerGoal extends Goal {
             // A new opponent starts with a clean exchange history, not the
             // previous fight's cadence or compromised posts.
             opponent.reset();
+            maneuver = mob.profile().adaptiveMovement() ? new ManeuverPlan() : null;
+            maneuvering = false;
+            lockedAim = null;
+            lockedFeet = mob.position();
+            mob.exchanges = new ExchangeMemory();
             mob.positions.reset();
             mob.stance().reset();
             mob.pressureTicks = 0;
@@ -217,7 +235,8 @@ final class RangerGoal extends Goal {
             else eat(level, false);
             return;
         }
-        if (mob.getLastHurtMob() == target && mob.getLastHurtMobTimestamp() != lastLandedHit) {
+        boolean landed = mob.getLastHurtMob() == target && mob.getLastHurtMobTimestamp() != lastLandedHit;
+        if (landed) {
             // A landed arrow ends the hunt; the next dry spell may start a new one.
             lastLandedHit = mob.getLastHurtMobTimestamp();
             nextHunt = 0;
@@ -234,6 +253,8 @@ final class RangerGoal extends Goal {
         // Health is readable even through terrain. Geometry never is.
         opponent.observe(mob, target, visible);
         mob.stance().update(mob.getHealth(), mob.getMaxHealth(), target.getHealth(), target.getMaxHealth());
+        mob.exchanges.observe(mob, target, sight, landed, opponent);
+        if (visible && mob.profile() == RangerProfile.BENCH_LOCKED) trackOpening(level);
         // A player who stands still or repeatedly opens the distance is not a
         // target for a close-out: that is exactly the camper/bait pattern the
         // AI benchmarks punish. Guarded profiles keep the pressure stance for
@@ -274,7 +295,10 @@ final class RangerGoal extends Goal {
         mob.getLookControl().setLookAt(look.x, look.y, look.z, 65, 50);
         long start = mob.bout() == 0 ? 0 : System.nanoTime();
         chooseAction(level, target, visible);
-        if (!visible && descent.redirect(level, mob, sight.lastSeen)) {
+        boolean poised = mob.profile().shootsRushers() && !visible && sight.unseen <= 12
+                && mob.exchanges.rushesMelee() && mob.getNavigation().isDone();
+        if (!visible && !poised && !(maneuver != null && maneuver.escaping())
+                && descent.redirect(level, mob, sight.lastSeen)) {
             edge = null;
             plan.reset();
             mob.stopUsingItem();
@@ -294,13 +318,17 @@ final class RangerGoal extends Goal {
             boolean peek = edge != null && edge.peeking();
             if (!peek && sight.exposed < 2) return;
             nextAttempt = mob.tickCount + (peek ? 1 : 4);
-            if (RangerBow.release(level, mob, target, sight.motion)) {
+            if (RangerBow.release(level, mob, target, sight.motion, lockedAim)) {
+                if (maneuver != null) maneuver.released(mob);
+                mob.exchanges.shot(mob);
                 plan.released();
                 repositionUntil = 0;
                 mob.stopUsingItem();
                 nextDraw = mob.tickCount + 6;
                 if (peek) edge.released(level, mob, sight);
-            } else if (!mob.profile().persistentDraw()) {
+            } else {
+                mob.exchanges.obstructed();
+                if (mob.profile().persistentDraw()) return;
                 // The old behaviour abandons the draw and sprints sideways. The
                 // persistent variant keeps the bow charged and lets the normal
                 // strafe open an angle for the next release attempt.
@@ -309,9 +337,40 @@ final class RangerGoal extends Goal {
         }
     }
 
+    /** The fixed-angle benchmark keeps its previous direction through occlusion.
+     * 1.66 degrees/tick was the play trace's 90th percentile while using an item. */
+    private void trackOpening(ServerLevel level) {
+        Vec3 start = mob.getEyePosition().subtract(0, 0.1, 0);
+        Vec3 point = PositionQuery.clearSight(level, mob, start, sight.lastCenter)
+                ? sight.lastCenter : sight.lastSeen;
+        Vec3 direction = point.subtract(start).normalize();
+        if (lockedAim == null) lockedAim = direction;
+        double angle = Math.acos(Math.clamp(lockedAim.dot(direction), -1, 1));
+        if (angle <= Math.toRadians(0.5)) return;
+        double turn = Math.toRadians(1.66);
+        if (angle <= turn) {
+            lockedAim = direction;
+            return;
+        }
+        Vec3 tangent = direction.subtract(lockedAim.scale(lockedAim.dot(direction))).normalize();
+        if (tangent.lengthSqr() == 0) tangent = new Vec3(-lockedAim.z, 0, lockedAim.x).normalize();
+        if (tangent.lengthSqr() == 0) tangent = new Vec3(1, 0, 0);
+        lockedAim = lockedAim.scale(Math.cos(turn)).add(tangent.scale(Math.sin(turn)));
+    }
+
     private void chooseAction(ServerLevel level, LivingEntity target, boolean visible) {
         boolean sword = mob.getMainHandItem().is(Items.IRON_SWORD);
         double gap = visible ? mob.distanceToSqr(target) : Double.POSITIVE_INFINITY;
+        boolean noBow = mob.inventory().find(Items.BOW) < 0;
+        if (maneuver != null && !noBow && maneuver.tick(level, mob, sight, opponent, plan, edge)) {
+            edge = null;
+            chaseUntil = 0;
+            mob.inventory().equip(Items.BOW);
+            if (!maneuvering) plan.reset();
+            maneuvering = true;
+            return;
+        }
+        maneuvering = false;
         // Navigation can finish in an adjacent cell just outside actual reach.
         // Give the other plan a turn instead of restarting that same chase forever.
         if (sword && visible && chaseUntil > 0 && mob.tickCount >= chaseUntil && !mob.isWithinMeleeAttackRange(target)) {
@@ -324,7 +383,11 @@ final class RangerGoal extends Goal {
         boolean engage = ranged
                 ? sword && mob.tickCount < chaseUntil && gap < 4 * 4
                 : gap <= 3.5 * 3.5 || sword && mob.tickCount < chaseUntil && gap < 8 * 8;
-        boolean noBow = mob.inventory().find(Items.BOW) < 0;
+        if (mob.profile().escapes() && !mob.exchanges.mobileDuel() && !noBow && !mob.exchanges.canTrade(mob)) {
+            // A trapped ranger may defend itself, but never chase the knockback.
+            canSwitch = visible && mob.isWithinMeleeAttackRange(target);
+            engage = canSwitch && !(mob.getUseItem().is(Items.BOW) && mob.getTicksUsingItem() >= 19);
+        }
         if (visible && (canSwitch && engage || noBow) && mob.inventory().equip(Items.IRON_SWORD)) {
             melee(level, target, !sword);
             return;
@@ -335,6 +398,13 @@ final class RangerGoal extends Goal {
             return;
         }
         if (sword) plan.reset();
+        if (mob.profile() == RangerProfile.BENCH_LOCKED) {
+            mob.getNavigation().stop();
+            mob.setSprinting(false);
+            if (mob.onGround() && mob.position().distanceToSqr(lockedFeet) < 36
+                    && CoverEdge.clearWalk(level, mob, mob.position(), lockedFeet)) mob.edgeStep(lockedFeet);
+            return;
+        }
         plan.model(opponent, mob.profile().modelsOpponent() || mob.profile().spotAware()
                 || mob.profile().pressures());
         // A compromised post hands this fight back to mobile manoeuvre for a
@@ -427,6 +497,8 @@ final class RangerGoal extends Goal {
     @Override
     public void stop() {
         descent.cancel(mob);
+        maneuver = null;
+        lockedAim = null;
         edge = null;
         hunting = false;
         lastLandedHit = 0;

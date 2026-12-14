@@ -33,6 +33,14 @@ final class EdgePlan {
         return edge != null && phase == Phase.PEEK;
     }
 
+    boolean active() {
+        return edge != null;
+    }
+
+    double risk(Ranger mob, Vec3 observer) {
+        return edge == null ? 0 : mob.exchanges.risk(edge.peek().add(0, mob.getEyeHeight(), 0), observer);
+    }
+
     /** Finish stepping behind a known post at item-use speed. Revalidate it
      * against new sightings and hand it back to the normal cycle after eating. */
     boolean tuck(ServerLevel level, Ranger mob, SightHistory sight) {
@@ -48,7 +56,18 @@ final class EdgePlan {
         int now = mob.tickCount;
         tuning = mob.profile().edgeTuning();
         Vec3 eye = sight.lastSeen;
-        double gap = mob.getEyePosition().distanceTo(eye);        // A benchmark camper keeps its post long after a player would assume
+        double gap = mob.getEyePosition().distanceTo(eye);
+        // Peeking behind a post is for an opponent who can shoot back. If a
+        // visible player is charging with a sword (or sprinting in armour),
+        // waiting out the cover cycle only gives away the approach.
+        if (mob.profile().shootsRushers() && mob.getTarget() != null
+                && (sight.unseen == 0
+                    ? !mob.getTarget().isUsingItem()
+                        && (!mob.getTarget().isHolding(Items.BOW) || mob.exchanges.armoredRush())
+                    : mob.exchanges.rushesMelee())) {
+            return abandon(mob);
+        }
+        // A benchmark camper keeps its post long after a player would assume
         // the ranger has given up; everyone else keeps the original limits.
         int farLimit = mob.profile().camping() ? 76 : 56;
         int unseenLimit = mob.profile().camping() ? 240 : 60;
@@ -62,6 +81,7 @@ final class EdgePlan {
             retry = now + 16;
             edge = CoverEdge.find(level, mob, mob.terrain, eye, now < avoidUntil ? avoid : null, null, false, tuning);
             if (edge == null) return false;
+            if (mob.profile().avoidsLanes() && !mob.exchanges.mobileDuel() && risk(mob, eye) >= 5) return abandon(mob);
             movement.reset();
             phase = Phase.APPROACH;
             deadline = now + 55;
@@ -80,7 +100,7 @@ final class EdgePlan {
         // post or the other side; if neither is reachable, stop feeding them
         // the same shot and hand the fight to the mobile planner.
         if (phase == Phase.HIDE && mob.profile().spotAware() && edge != null
-                && (mob.positions.shouldRelocate(edge.peek())
+                && (mob.positions.shouldRelocate(edge.peek(), now)
                     || mob.positions.punishedSpot(edge.peek(), now))) {
             mob.positions.relocationWanted();
             if (rotate(level, mob, eye, false) || switchSide(level, mob, eye)) {

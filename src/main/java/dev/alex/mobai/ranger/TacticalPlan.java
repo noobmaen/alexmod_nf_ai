@@ -95,8 +95,8 @@ final class TacticalPlan {
             action = Action.DRAW;
         }
         double range = misses >= 2 || model.interruptions() >= 2 ? 7 : 12;
-        if (movement.hunting()) range = 13;
-        if (tempo && model.evasions() > 0 && !mob.pressureActive()) range = 5;
+        if (movement.hunting() && !mob.pressureActive()) range = 13;
+        if (tempo && model.evasions() > 0 && !(mob.pressureActive() && mob.stance().recovering())) range = 5;
         if (mob.pressureActive()) range = mob.stance().range(range);
         // Don't keep trying to shorten the distance at the edge of the home range.
         boolean canAdvance = mob.getHomePosition().distToCenterSqr(mob.position()) < 32 * 32;

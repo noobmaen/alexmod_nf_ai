@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:rush_fire",
+  "environment": "minecraft:default",
+  "structure": "alexai:field",
+  "max_ticks": 60
+}

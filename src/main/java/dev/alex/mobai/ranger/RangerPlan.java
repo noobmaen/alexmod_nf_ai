@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
 
@@ -84,6 +85,22 @@ final class RangerPlan {
         if (mob.profile().advances()) return advance(level, mob, sight);
         if (mob.profile().erratic()) return erratic(level, mob, sight);
         if (mob.profile().orbits()) return orbit(mob, sight);
+        LivingEntity lurking = mob.getTarget();
+        boolean poised = sight.unseen <= 12 && mob.exchanges.rushesMelee();
+        if (mob.profile().shootsRushers() && !blocked && lurking != null && mob.onGround()
+                && (sight.unseen == 0 ? !lurking.isHolding(Items.BOW) || mob.exchanges.rushesMelee() : poised)) {
+            double gap = mob.getEyePosition().distanceTo(sight.lastSeen);
+            // Stand and shoot an opponent who brought a sword to a bow fight.
+            // A short blind gap keeps the bow drawn at the last sighting, so
+            // an attacker stepping out is met immediately instead of after a
+            // cover cycle or a chase. Only close into melee when they reach us.
+            if (gap >= 5 && gap <= 70) {
+                mob.getNavigation().stop();
+                takingCover = false;
+                nextPlan = mob.tickCount + 4;
+                return false;
+            }
+        }
         if (mob.profile().tactical()) {
             if (tactics == null) tactics = new TacticalPlan();
             if (model == null) model = new OpponentModel();
@@ -129,7 +146,7 @@ final class RangerPlan {
             case CIRCLE -> takingCover && !navigation.isDone() && !mob.isUsingItem();
             default -> throw new IllegalStateException("Withdrawal managed separately");
         };
-        return move(level, mob, sight, blocked, run, mob.profile().optimalRange());
+        return move(level, mob, sight, blocked, run, mob.pressureActive() ? range : mob.profile().optimalRange());
     }
 
     boolean maneuver(ServerLevel level, Ranger mob, SightHistory sight, boolean sprint, boolean reposition, double range) {
@@ -403,6 +420,9 @@ final class RangerPlan {
                     default -> throw new IllegalStateException("Withdrawal managed separately");
                 };
                 score += y * 0.8;
+                if (mob.profile().avoidsLanes() && !mob.exchanges.mobileDuel() && mode != Mode.RETREAT) {
+                    score -= Math.min(20, mob.exchanges.risk(eye, sight.lastSeen) * 2);
+                }
                 boolean clear = PositionQuery.clearSight(level, mob, eye, sight.lastSeen);
                 if (mode == Mode.REPOSITION || mode == Mode.CIRCLE) {
                     if (!clear) score -= 12;
@@ -519,6 +539,11 @@ final class RangerPlan {
     boolean divert(Ranger mob, BlockPos destination, Vec3 danger) {
         mode = null;
         // The next ordinary move must replace this temporary route.
+        return route(mob, destination, danger);
+    }
+
+    boolean escape(Ranger mob, BlockPos destination, Vec3 danger) {
+        mode = Mode.RETREAT;
         return route(mob, destination, danger);
     }
 
