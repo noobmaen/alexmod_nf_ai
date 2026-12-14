@@ -2,19 +2,34 @@ package dev.alex.mobai.tournament;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.data.worldgen.features.TreeFeatures;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
+import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
+import net.minecraft.world.level.levelgen.structure.pools.JigsawPlacement;
+import net.minecraft.world.level.levelgen.structure.pools.alias.PoolAliasLookup;
+import net.minecraft.world.level.levelgen.structure.structures.JigsawStructure;
 import net.minecraft.world.phys.Vec3;
 
 /** Builds the arena grid with optional relief, layered cover and a town. */
 public final class ArenaBuilder {
     private static final String[] LAYOUT_NAMES =
-            {"canopy", "pillars", "pit", "ruins", "procedural", "plains", "hills", "maze", "town"};
+            {"canopy", "pillars", "pit", "ruins", "procedural", "plains", "hills", "maze", "town", "village"};
     private static final int CANOPY = 0;
     private static final int PILLARS = 1;
     private static final int PIT = 2;
@@ -24,10 +39,11 @@ public final class ArenaBuilder {
     private static final int HILLS = 6;
     private static final int MAZE = 7;
     private static final int TOWN = 8;
+    private static final int VILLAGE = 9;
     /** No fully flat control map: every arena has terrain, obstacles or trees. */
     private static final int[] SEQUENCE = {
             MAZE, HILLS, PROCEDURAL, PLAINS, RUINS, MAZE, HILLS, TOWN,
-            PLAINS, RUINS, CANOPY, CANOPY, PILLARS, PIT, MAZE, HILLS
+            PLAINS, RUINS, CANOPY, CANOPY, PILLARS, PIT, VILLAGE, VILLAGE
     };
     private static final int SIZE = 66;
     private static final int SPACING = 88;
@@ -46,6 +62,39 @@ public final class ArenaBuilder {
     private static final BlockState PLANKS = Blocks.OAK_PLANKS.defaultBlockState();
     private static final BlockState LOG = Blocks.OAK_LOG.defaultBlockState();
 
+    private record Style(SpawnPlatform.Shape shape, int width, int depth, int rise,
+                         SpawnPlatform.Rail rail, int overhang) {}
+
+    private record Placement(int ax, int az, int adx, int adz, Style a,
+                             int bx, int bz, int bdx, int bdz, Style b) {}
+
+    private static final Style CLASSIC =
+            new Style(SpawnPlatform.Shape.SQUARE, 9, 9, 5, SpawnPlatform.Rail.PARAPET, 1);
+    private static final Style FLUSH =
+            new Style(SpawnPlatform.Shape.SQUARE, 9, 9, 5, SpawnPlatform.Rail.PARAPET, 0);
+    private static final Style CRENEL =
+            new Style(SpawnPlatform.Shape.SQUARE, 9, 9, 5, SpawnPlatform.Rail.CRENEL, 0);
+    private static final Style BIG_CRENEL =
+            new Style(SpawnPlatform.Shape.SQUARE, 11, 11, 6, SpawnPlatform.Rail.CRENEL, 1);
+    private static final Style WIDE_LOW =
+            new Style(SpawnPlatform.Shape.RECT, 11, 7, 4, SpawnPlatform.Rail.PARAPET, 0);
+    private static final Style LONG_OPEN =
+            new Style(SpawnPlatform.Shape.RECT, 7, 11, 5, SpawnPlatform.Rail.OPEN, 0);
+    private static final Style WIDE_OVER =
+            new Style(SpawnPlatform.Shape.RECT, 11, 9, 6, SpawnPlatform.Rail.OPEN, 1);
+    private static final Style NARROW_CRENEL =
+            new Style(SpawnPlatform.Shape.RECT, 7, 9, 4, SpawnPlatform.Rail.CRENEL, 0);
+    private static final Style CROSS_OPEN =
+            new Style(SpawnPlatform.Shape.CROSS, 9, 9, 5, SpawnPlatform.Rail.OPEN, 0);
+    private static final Style CROSS_CRENEL =
+            new Style(SpawnPlatform.Shape.CROSS, 9, 9, 4, SpawnPlatform.Rail.CRENEL, 1);
+    private static final Style OCT_OPEN =
+            new Style(SpawnPlatform.Shape.OCTAGON, 9, 9, 5, SpawnPlatform.Rail.OPEN, 1);
+    private static final Style OCT_CRENEL =
+            new Style(SpawnPlatform.Shape.OCTAGON, 11, 9, 6, SpawnPlatform.Rail.CRENEL, 1);
+    private static final Style OCT_PARAPET =
+            new Style(SpawnPlatform.Shape.OCTAGON, 11, 11, 4, SpawnPlatform.Rail.PARAPET, 0);
+
     private ArenaBuilder() {}
 
     static List<Arena> build(ServerLevel level, int count) {
@@ -57,12 +106,84 @@ public final class ArenaBuilder {
             int x = BASE_X + (i % columns) * SPACING;
             int z = BASE_Z + (i / columns) * SPACING;
             int copy = copies[layout]++;
-            String name = LAYOUT_NAMES[layout] + (copy == 0 ? "" : "-" + (copy + 1));
-            Arena arena = new Arena(name, new BlockPos(x, FLOOR_Y, z), SIZE);
+            BlockPos min = new BlockPos(x, FLOOR_Y, z);
+            Placement placement = placement(i);
+            SpawnPlatform platformA = platform(min, placement.ax, placement.az,
+                    placement.adx, placement.adz, placement.a);
+            SpawnPlatform platformB = platform(min, placement.bx, placement.bz,
+                    placement.bdx, placement.bdz, placement.b);
+            String base = LAYOUT_NAMES[layout] + "-" + (copy + 1);
+            String name = base + "-" + platformA.kind() + "_vs_" + platformB.kind();
+            Arena arena = new Arena(name, min, SIZE, platformA, platformB);
+            validate(arena);
             prepare(level, arena, layout, i);
             arenas.add(arena);
         }
         return arenas;
+    }
+
+    private static SpawnPlatform platform(BlockPos min, int x, int z, int dx, int dz, Style style) {
+        Vec3 spawn = new Vec3(min.getX() + x + 0.5, min.getY() + style.rise, min.getZ() + z + 0.5);
+        return new SpawnPlatform(style.shape, style.width, style.depth, style.rise, style.rail,
+                style.overhang, dx, dz, spawn);
+    }
+
+    /** Deliberately varied platform positions, sizes, shapes, rails and overhangs. */
+    private static Placement placement(int index) {
+        return switch (index % 16) {
+            case 0 -> new Placement(15, 17, 1, 0, CLASSIC, 50, 48, -1, 0, BIG_CRENEL);
+            case 1 -> new Placement(15, 45, 1, 0, WIDE_LOW, 49, 18, -1, 0, OCT_CRENEL);
+            case 2 -> new Placement(15, 33, 1, 0, CRENEL, 49, 33, -1, 0, WIDE_OVER);
+            case 3 -> new Placement(33, 15, 0, 1, LONG_OPEN, 33, 49, 0, -1, CROSS_OPEN);
+            case 4 -> new Placement(16, 14, 1, 0, OCT_OPEN, 38, 50, 0, -1, FLUSH);
+            case 5 -> new Placement(48, 14, -1, 0, BIG_CRENEL, 16, 49, 1, 0, NARROW_CRENEL);
+            case 6 -> new Placement(17, 33, 0, 1, CLASSIC, 48, 30, 0, -1, CRENEL);
+            case 7 -> new Placement(15, 15, 1, 0, CROSS_CRENEL, 50, 50, -1, 0, OCT_CRENEL);
+            case 8 -> new Placement(33, 16, 1, 0, LONG_OPEN, 33, 50, -1, 0, CROSS_OPEN);
+            case 9 -> new Placement(18, 48, 0, -1, FLUSH, 48, 17, 0, 1, OCT_OPEN);
+            case 10 -> new Placement(16, 17, 1, 0, CRENEL, 49, 47, 0, -1, CLASSIC);
+            case 11 -> new Placement(34, 15, 0, 1, WIDE_LOW, 33, 49, 0, -1, OCT_CRENEL);
+            case 12 -> new Placement(15, 34, 1, 0, BIG_CRENEL, 50, 34, -1, 0, NARROW_CRENEL);
+            case 13 -> new Placement(18, 16, 1, 0, CROSS_OPEN, 47, 49, 0, -1, LONG_OPEN);
+            case 14 -> new Placement(13, 13, 1, 0, CRENEL, 52, 52, -1, 0, FLUSH);
+            default -> new Placement(13, 52, 1, 0, CROSS_OPEN, 52, 13, -1, 0, OCT_OPEN);
+        };
+    }
+
+    private static void validate(Arena arena) {
+        int minX = arena.min().getX(), minZ = arena.min().getZ();
+        int maxX = minX + arena.size() - 1, maxZ = minZ + arena.size() - 1;
+        int ground = arena.min().getY();
+        for (SpawnPlatform p : new SpawnPlatform[]{arena.platformA(), arena.platformB()}) {
+            if (p.width() % 2 == 0 || p.depth() % 2 == 0 || p.width() < 7 || p.depth() < 7
+                    || p.supportU() < 3 || p.supportV() < 3 || p.rise() < 4 || p.rise() > 6
+                    || p.floorY() != ground) {
+                throw new IllegalStateException("Invalid platform " + p + " in " + arena.name());
+            }
+            for (int u = -p.halfWidth(); u <= p.halfWidth(); u++) {
+                for (int v = -p.halfDepth(); v <= p.halfDepth(); v++) {
+                    if (Math.abs(u) <= 2 && Math.abs(v) <= 2 && !p.inDeck(u, v)) {
+                        throw new IllegalStateException("Platform core missing at " + u + "," + v
+                                + " in " + arena.name());
+                    }
+                    if (!p.inDeck(u, v)) continue;
+                    BlockPos cell = p.cell(u, v, ground);
+                    if (cell.getX() <= minX || cell.getX() >= maxX
+                            || cell.getZ() <= minZ || cell.getZ() >= maxZ) {
+                        throw new IllegalStateException("Platform outside " + arena.name() + ": " + p);
+                    }
+                }
+            }
+            for (int i = 0; i <= p.steps() + 2; i++) {
+                for (int v = 0; v <= 1; v++) {
+                    BlockPos cell = p.cell(p.halfWidth() + 1 + i, v, ground);
+                    if (cell.getX() <= minX || cell.getX() >= maxX
+                            || cell.getZ() <= minZ || cell.getZ() >= maxZ) {
+                        throw new IllegalStateException("Platform stairs outside " + arena.name() + ": " + p);
+                    }
+                }
+            }
+        }
     }
 
     /** 0 flat, 1 one-block ripple, 2 hills/valleys with a cliff, 3 rolling woodland. */
@@ -80,7 +201,7 @@ public final class ArenaBuilder {
         int maxX = min.getX() + arena.size() - 1;
         int maxZ = min.getZ() + arena.size() - 1;
         int relief = relief(layout);
-        boolean natural = relief > 0 || layout == CANOPY || layout == MAZE;
+        boolean natural = relief > 0 || layout == CANOPY || layout == MAZE || layout == VILLAGE;
         load(level, min.getX() - 16, min.getZ() - 16, maxX + 16, maxZ + 16);
 
         for (int x = min.getX() - 2; x <= maxX + 2; x++) {
@@ -145,9 +266,67 @@ public final class ArenaBuilder {
             case HILLS -> pillars(level, arena, random, relief, 8, seedIndex);
             case MAZE -> maze(level, arena, random);
             case TOWN -> town(level, arena, random, relief, seedIndex);
+            case VILLAGE -> village(level, arena);
             default -> { }
         }
         spawnPlatforms(level, arena);
+    }
+
+    /** Place a vanilla plains village in the centre, clipped to the arena walls. */
+    private static void village(ServerLevel level, Arena arena) {
+        try {
+            var registry = level.registryAccess();
+            var holder = registry.lookupOrThrow(Registries.STRUCTURE).getOrThrow(BuiltinStructures.VILLAGE_PLAINS);
+            if (!(holder.value() instanceof JigsawStructure jigsaw)) return;
+            ChunkGenerator generator = level.getChunkSource().getGenerator();
+            RandomState randomState = level.getChunkSource().randomState();
+            int startX = arena.center().getX();
+            int startZ = arena.center().getZ();
+            // Generate on the world's actual ground height so terrain-matching
+            // street pieces join correctly, then lift the finished pieces onto
+            // this floating arena.
+            int worldGround = generator.getFirstFreeHeight(startX, startZ,
+                    net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG, level, randomState);
+            BlockPos start = new BlockPos(startX, worldGround, startZ);
+            var context = new Structure.GenerationContext(registry, generator, generator.getBiomeSource(),
+                    randomState.createClimateSampler(SamplerContext.EMPTY_UNCACHED), randomState,
+                    level.getStructureTemplateManager(), level.getSeed(), ChunkPos.containing(start), level,
+                    biome -> true);
+            var stub = JigsawPlacement.addPieces(context, jigsaw.getStartPool(), Optional.empty(), 6,
+                    start, true, Optional.empty(), new JigsawStructure.MaxDistance(26),
+                    PoolAliasLookup.EMPTY, JigsawStructure.DEFAULT_DIMENSION_PADDING,
+                    JigsawStructure.DEFAULT_LIQUID_SETTINGS);
+            if (stub.isEmpty()) {
+                System.out.println("[alexai-tournament] " + arena.name() + " village=failed");
+                return;
+            }
+            PiecesContainer pieces = stub.get().getPiecesBuilder().build();
+            if (pieces == null) {
+                System.out.println("[alexai-tournament] " + arena.name() + " village=failed");
+                return;
+            }
+            int lift = arena.min().getY() - worldGround;
+            BlockPos placedStart = start.above(lift);
+            for (StructurePiece piece : pieces.pieces()) piece.move(0, lift, 0);
+            BoundingBox clip = new BoundingBox(
+                    arena.min().getX() + 1, arena.min().getY() - 6, arena.min().getZ() + 1,
+                    arena.min().getX() + arena.size() - 2, arena.min().getY() + 30,
+                    arena.min().getZ() + arena.size() - 2);
+            for (StructurePiece piece : pieces.pieces()) {
+                if (piece instanceof PoolElementStructurePiece pool) {
+                    pool.place(level, level.structureManager(), generator, level.getRandom(),
+                            clip, placedStart, false);
+                }
+            }
+            BoundingBox bounds = pieces.calculateBoundingBox();
+            // Decorative entities would distract the duelists.
+            for (Mob mob : level.getEntitiesOfClass(Mob.class, arena.bounds().inflate(2))) mob.discard();
+            System.out.println("[alexai-tournament] " + arena.name() + " village=plains pieces="
+                    + pieces.pieces().size() + " bounds=" + bounds.minX() + "," + bounds.minY() + ","
+                    + bounds.minZ() + ".." + bounds.maxX() + "," + bounds.maxY() + "," + bounds.maxZ());
+        } catch (RuntimeException failure) {
+            System.out.println("[alexai-tournament] " + arena.name() + " village=failed " + failure);
+        }
     }
 
     private static void ponds(ServerLevel level, Arena arena, RandomSource random) {
@@ -330,9 +509,11 @@ public final class ArenaBuilder {
 
     private static double spawnBlend(Arena arena, int x, int z) {
         double blend = 1;
-        for (Vec3 spawn : new Vec3[]{arena.spawnA(), arena.spawnB()}) {
+        for (SpawnPlatform platform : new SpawnPlatform[]{arena.platformA(), arena.platformB()}) {
+            Vec3 spawn = platform.spawn();
             double distance = Math.hypot(x + 0.5 - spawn.x, z + 0.5 - spawn.z);
-            double t = Math.clamp((distance - 4) / 12.0, 0, 1);
+            double radius = Math.max(platform.halfWidth(), platform.halfDepth()) + 1.0;
+            double t = Math.clamp((distance - radius) / 8.0, 0, 1);
             blend = Math.min(blend, t * t * (3 - 2 * t));
         }
         return blend;
@@ -685,10 +866,113 @@ public final class ArenaBuilder {
     }
 
     // ------------------------------------------------------- spawn platforms
+    private static final int[][] STAIR_RING = {
+            {-2, 0}, {-2, 1}, {-2, 2}, {-1, 2}, {0, 2}, {1, 2}, {2, 2}, {2, 1},
+            {2, 0}, {2, -1}, {2, -2}, {1, -2}, {0, -2}, {-1, -2}, {-2, -2}, {-2, -1}
+    };
+
     private static void spawnPlatforms(ServerLevel level, Arena arena) {
-        platform(level, BlockPos.containing(arena.spawnA()), arena.min().getY(), 1);
-        platform(level, BlockPos.containing(arena.spawnB()), arena.min().getY(), -1);
+        for (SpawnPlatform platform : new SpawnPlatform[]{arena.platformA(), arena.platformB()}) {
+            buildPlatform(level, arena, platform);
+            System.out.println("[alexai-tournament] " + arena.name() + " platform="
+                    + platform.label(arena.min()) + " shape=" + platform.shape()
+                    + " size=" + platform.width() + "x" + platform.depth()
+                    + " rise=" + platform.rise() + " rail=" + platform.rail()
+                    + " overhang=" + platform.overhang() + " stair=" + platform.stairLabel()
+                    + " spawn=" + String.format(java.util.Locale.ROOT, "%.1f,%.1f,%.1f",
+                    platform.spawn().x, platform.spawn().y, platform.spawn().z));
+        }
         System.out.println("[alexai-tournament] " + arena.name() + " spawnPlatforms=2");
+    }
+
+    private static void buildPlatform(ServerLevel level, Arena arena, SpawnPlatform p) {
+        int ground = arena.min().getY();
+        int deck = ground + p.rise() - 1;
+        int hu = p.halfWidth(), hv = p.halfDepth();
+        int steps = p.steps();
+
+        // Footprint, undercroft, floor and deck.
+        for (int u = -hu; u <= hu; u++) {
+            for (int v = -hv; v <= hv; v++) {
+                if (!p.inDeck(u, v)) continue;
+                level.setBlock(p.cell(u, v, ground - 1), STONE, 2);
+                for (int y = ground; y < deck; y++) level.setBlock(p.cell(u, v, y), AIR, 2);
+            }
+        }
+        for (int u = -hu; u <= hu; u++) {
+            for (int v = -hv; v <= hv; v++) {
+                if (!p.inDeck(u, v)) continue;
+                level.setBlock(p.cell(u, v, deck), STONE, 2);
+                for (int y = deck + 1; y <= deck + 5; y++) level.setBlock(p.cell(u, v, y), AIR, 2);
+            }
+        }
+
+        // Central service column and the support ring. With an overhang the
+        // deck extends past the support ring, leaving an exposed lip.
+        for (int u = -1; u <= 1; u++) {
+            for (int v = -1; v <= 1; v++) {
+                for (int y = ground - 2; y < deck; y++) level.setBlock(p.cell(u, v, y), WALL, 2);
+            }
+        }
+        for (int u = -hu; u <= hu; u++) {
+            for (int v = -hv; v <= hv; v++) {
+                if (!p.onSupport(u, v)) continue;
+                for (int y = ground + 2; y < deck; y++) level.setBlock(p.cell(u, v, y), WALL, 2);
+            }
+        }
+
+        // Internal spiral stairs down through the deck opening.
+        int spiral = Math.min(steps, STAIR_RING.length - 1);
+        for (int i = 0; i <= spiral; i++) {
+            level.setBlock(p.cell(STAIR_RING[i][0], STAIR_RING[i][1], deck - 1 - i), STONE, 2);
+        }
+        for (int i = spiral + 1; i < STAIR_RING.length; i++) {
+            level.setBlock(p.cell(STAIR_RING[i][0], STAIR_RING[i][1], ground - 1), STONE, 2);
+        }
+        for (int u : new int[]{-2, -1}) {
+            for (int v = 0; v <= 1; v++) level.setBlock(p.cell(u, v, deck), AIR, 2);
+        }
+        for (int i = 0; i <= Math.min(2, spiral); i++) {
+            level.setBlock(p.cell(STAIR_RING[i][0], STAIR_RING[i][1], deck), AIR, 2);
+        }
+
+        // Outer staircase along +u with a cleared landing on the ground.
+        for (int i = 0; i <= steps; i++) {
+            int y = deck - 1 - i;
+            for (int v = 0; v <= 1; v++) {
+                for (int sy = ground - 2; sy <= y; sy++) {
+                    level.setBlock(p.cell(hu + 1 + i, v, sy), STONE, 2);
+                }
+                for (int sy = y + 1; sy <= y + 4; sy++) {
+                    level.setBlock(p.cell(hu + 1 + i, v, sy), AIR, 2);
+                }
+            }
+        }
+        int landing = hu + 1 + steps;
+        for (int d = 1; d <= 2; d++) {
+            for (int v = 0; v <= 1; v++) {
+                level.setBlock(p.cell(landing + d, v, ground - 1), STONE, 2);
+                for (int sy = ground; sy <= ground + 4; sy++) {
+                    level.setBlock(p.cell(landing + d, v, sy), AIR, 2);
+                }
+            }
+        }
+
+        // Parapet, crenellations or an open deck edge.
+        for (int u = -hu; u <= hu; u++) {
+            for (int v = -hv; v <= hv; v++) {
+                if (!p.inDeck(u, v) || p.stairGap(u, v)) continue;
+                boolean edge = !p.inDeck(u + 1, v) || !p.inDeck(u - 1, v)
+                        || !p.inDeck(u, v + 1) || !p.inDeck(u, v - 1);
+                if (!edge) continue;
+                boolean block = switch (p.rail()) {
+                    case PARAPET -> true;
+                    case OPEN -> false;
+                    case CRENEL -> ((Math.abs(u) + Math.abs(v)) & 1) == 0;
+                };
+                if (block) level.setBlock(p.cell(u, v, deck + 1), WALL, 2);
+            }
+        }
     }
 
     /** Shared with the stair-descent GameTests. */
@@ -950,10 +1234,13 @@ public final class ArenaBuilder {
     }
 
     private static boolean spawnPocket(Arena arena, int x, int z) {
-        var a = arena.spawnA();
-        var b = arena.spawnB();
-        return (Math.abs(x + 0.5 - a.x) < 8 && Math.abs(z + 0.5 - a.z) < 8)
-                || (Math.abs(x + 0.5 - b.x) < 8 && Math.abs(z + 0.5 - b.z) < 8);
+        return inSpawnPocket(arena.platformA(), x, z) || inSpawnPocket(arena.platformB(), x, z);
+    }
+
+    private static boolean inSpawnPocket(SpawnPlatform platform, int x, int z) {
+        double radius = platform.clearRadius();
+        Vec3 spawn = platform.spawn();
+        return Math.abs(x + 0.5 - spawn.x) <= radius && Math.abs(z + 0.5 - spawn.z) <= radius;
     }
 
     private static void load(ServerLevel level, int minX, int minZ, int maxX, int maxZ) {

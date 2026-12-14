@@ -47,7 +47,11 @@ final class PlaySetup {
         this.level = level;
         var maps = ArenaBuilder.build(level, Integer.getInteger("alexai.play.arenas", 16));
         String map = System.getProperty("alexai.play.map", "").trim();
-        this.arenas = maps.stream().filter(a -> map.isEmpty() || a.name().equalsIgnoreCase(map)).toList();
+        String prefix = map.toLowerCase(java.util.Locale.ROOT);
+        this.arenas = maps.stream().filter(a -> prefix.isEmpty()
+                || a.name().equalsIgnoreCase(map)
+                || a.name().toLowerCase(java.util.Locale.ROOT).startsWith(prefix + "-")
+                || a.name().toLowerCase(java.util.Locale.ROOT).startsWith(prefix + "_")).toList();
         if (arenas.isEmpty()) throw new IllegalArgumentException("Unknown play map: " + map);
         // Duels are repeatable; a death should not cost the player their kit.
         level.getGameRules().set(GameRules.KEEP_INVENTORY, true, server);

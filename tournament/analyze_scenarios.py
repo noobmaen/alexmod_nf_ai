@@ -96,6 +96,7 @@ def main():
     parser.add_argument("run", type=Path)
     parser.add_argument("--reference", default="edge_rotate_bound")
     parser.add_argument("--paired", action="store_true", help="compare matched opposite-side rematches")
+    parser.add_argument("--platforms", action="store_true", help="group results by starting spawn platform")
     parser.add_argument("--scenarios", help="restrict to a comma-separated scenario list")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
@@ -130,11 +131,30 @@ def main():
                 for scenario in scenarios:
                     table[scenario][candidate]["paired"] = paired_comparison(grouped, [scenario], candidate, reference)
 
+    platform_table = None
+    if args.platforms:
+        platform_table = {}
+        for candidate in candidates:
+            groups = defaultdict(list)
+            for row in rows:
+                if row["candidate"] != candidate:
+                    continue
+                field = "platformLeft" if row["left"] == candidate else "platformRight"
+                label = row.get(field)
+                if label:
+                    groups[label].append(row)
+            platform_table[candidate] = {
+                label: cell_stats(group, candidate) for label, group in sorted(groups.items())
+            }
+
     if args.json:
-        print(json.dumps({
+        report = {
             "path": str(path), "reference": reference,
             "overall": overall, "scenarios": table,
-        }, indent=2))
+        }
+        if platform_table is not None:
+            report["platforms"] = platform_table
+        print(json.dumps(report, indent=2))
         return
 
     print(f"run={path} reference={reference}")
@@ -167,6 +187,19 @@ def main():
             print(f"{candidate:24}" + "".join(f"{v:10.2f}" for v in values)
                   + f"{cell['plan_us_tick']:10.1f}{cell['no_contact']:10d}")
         print()
+    if platform_table is not None:
+        print()
+        print("## Score by starting spawn platform")
+        labels = sorted({label for by_candidate in platform_table.values() for label in by_candidate})
+        width = max([len(text) for text in labels] + [8])
+        print(f"{'platform':{width}}" + "".join(f"{c.replace('edge_rotate_', ''):>14}" for c in candidates))
+        for label in labels:
+            line = f"{label:{width}}"
+            for candidate in candidates:
+                cell = platform_table[candidate].get(label)
+                line += f"{100 * cell['score']:13.1f}%" if cell and cell["n"] else f"{'-':>14}"
+            print(line)
+    print()
     print(f"## Differences vs {reference} by scenario")
     for scenario in scenarios:
         ref = table[scenario][reference]

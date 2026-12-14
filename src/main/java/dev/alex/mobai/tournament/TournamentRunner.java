@@ -41,7 +41,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.util.RandomSource;
+
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -383,13 +383,8 @@ final class TournamentRunner {
             this.spec = spec;
             this.arena = spec.arena();
             // The queue already swaps contenders. Keep the physical sides fixed.
-            // Vary the start along the deck. Trees can still obstruct first contact.
-            int seed = spec.scenario() == null ? spec.boutId() : (spec.round() - 1) % roundsPerPairing;
-            RandomSource placement = RandomSource.create(seed * 0x9E3779B9L + 17L);
-            this.a = spawn(arena, inward(arena.spawnA(), 1 + placement.nextInt(2), 1),
-                    spec.left(), spec.boutId());
-            this.b = spawn(arena, inward(arena.spawnB(), 1 + placement.nextInt(2), -1),
-                    spec.right(), spec.boutId());
+            this.a = spawn(arena, arena.spawnA(), spec.left(), spec.boutId());
+            this.b = spawn(arena, arena.spawnB(), spec.right(), spec.boutId());
             int evicted = evictOthers(spec.arena(), a, b);
             if (evicted > 0) {
                 System.out.println("[alexai-tournament] evicted " + evicted + " foreign duelists from " + spec.arena().name());
@@ -417,11 +412,6 @@ final class TournamentRunner {
             }
         }
 
-        /** Move toward the arena centre. */
-        private static Vec3 inward(Vec3 spawn, int blocks, int direction) {
-            return spawn.add(direction * blocks, 0, 0);
-        }
-
         /**
          * Apply the scenario's starting health and food. The candidate is the
          * pairing's first contender regardless of which physical side it drew.
@@ -430,6 +420,8 @@ final class TournamentRunner {
             boolean leftCandidate = candidate != null && candidate.equals(spec.left());
             Mob guard = leftCandidate ? a : b;
             Mob other = leftCandidate ? b : a;
+            SpawnPlatform guardPlatform = leftCandidate ? arena.platformA() : arena.platformB();
+            SpawnPlatform otherPlatform = leftCandidate ? arena.platformB() : arena.platformA();
             if (scenario.opponent().equals("melee:rush") || scenario.opponent().equals("bench_locked")) {
                 other.getAttribute(Attributes.MAX_HEALTH).setBaseValue(20);
                 other.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
@@ -440,11 +432,9 @@ final class TournamentRunner {
             if (other instanceof Melee melee && scenario.opponent().equals("melee:rush")) {
                 BlockPos opening = null;
                 if (scenario.id().equals("spiral_rush")) {
-                    int dir = leftCandidate ? 1 : -1;
-                    BlockPos deck = BlockPos.containing(leftCandidate ? arena.spawnA() : arena.spawnB());
-                    opening = deck;
-                    guard.snapTo(Vec3.atBottomCenterOf(deck.offset(dir, 0, -2)));
-                    melee.snapTo(Vec3.atBottomCenterOf(deck.offset(-2 * dir, -3, 2)));
+                    opening = guardPlatform.centerBlock();
+                    guard.snapTo(guardPlatform.local(1, -2, 0));
+                    melee.snapTo(guardPlatform.local(-2, 2, -3));
                     // The defender is already holding the deck. Don't let
                     // pre-contact surveying take it down the opposite stairs.
                     deckGuard = guard;
@@ -452,13 +442,12 @@ final class TournamentRunner {
                 }
                 boolean covered = scenario.id().equals("covered_rush");
                 if (covered || scenario.id().equals("zigzag_rush")) {
-                    BlockPos deck = BlockPos.containing(leftCandidate ? arena.spawnA() : arena.spawnB());
-                    guard.snapTo(Vec3.atBottomCenterOf(deck));
-                    melee.snapTo(leftCandidate ? arena.spawnB() : arena.spawnA());
+                    guard.snapTo(guardPlatform.spawn());
+                    melee.snapTo(otherPlatform.spawn());
                     deckGuard = guard;
                     guard.setNoAi(true);
                     int seed = ((spec.round() - 1) % roundsPerPairing) / 2;
-                    rush = new PlatformRush(level, melee, guard, deck, leftCandidate ? 1 : -1, seed, covered);
+                    rush = new PlatformRush(level, melee, guard, otherPlatform, guardPlatform, seed, covered);
                     melee.setRushRoute(rush);
                 }
                 melee.armoredRush(scenario.id().equals("weapon_switch"), opening);
@@ -595,7 +584,9 @@ final class TournamentRunner {
             else winner = "draw";
             String reason = aDead || bDead ? "death" : (aOut || bOut) ? "left" : "timeout";
 
-            Result result = new Result(spec.round(), arena.name(), spec.left().id(), spec.right().id(), winner, ticks,
+            Result result = new Result(spec.round(), arena.name(),
+                    arena.platformLeft(), arena.platformRight(),
+                    spec.left().id(), spec.right().id(), winner, ticks,
                     startA + healed(a) - a.getHealth(), startB + healed(b) - b.getHealth(),
                     shots(a), shots(b), samples == 0 ? 0.0 : distanceSum / samples,
                     visibleA, visibleB, idleA, idleB, samples, reason,
@@ -746,7 +737,8 @@ final class TournamentRunner {
     private void writeBout(Result r, Mob a, Mob b, PlatformRush rush) {
         try {
             boutsOut.write(String.format(Locale.ROOT,
-                    "{\"round\":%d,\"arena\":\"%s\",\"left\":\"%s\",\"right\":\"%s\",\"winner\":\"%s\",\"ticks\":%d,"
+                    "{\"round\":%d,\"arena\":\"%s\",\"platformLeft\":\"%s\",\"platformRight\":\"%s\","
+                            + "\"left\":\"%s\",\"right\":\"%s\",\"winner\":\"%s\",\"ticks\":%d,"
                             + "\"damageToLeft\":%.1f,\"damageToRight\":%.1f,\"shotsLeft\":%d,\"shotsRight\":%d,"
                             + "\"meanDistance\":%.2f,\"samples\":%d,"
                             + "\"visibleLeft\":%d,\"visibleRight\":%d,\"idleVisibleLeft\":%d,\"idleVisibleRight\":%d,"
@@ -773,7 +765,8 @@ final class TournamentRunner {
                             + "\"recoverTicksLeft\":%d,\"recoverTicksRight\":%d,"
                             + "\"recoveredLeft\":%b,\"recoveredRight\":%b,"
                             + "\"metricsLeft\":%s,\"metricsRight\":%s,\"reason\":\"%s\"%s}\n",
-                    r.round(), r.arena(), r.left(), r.right(), r.winner(), r.ticks(),
+                    r.round(), r.arena(), r.platformLeft(), r.platformRight(),
+                    r.left(), r.right(), r.winner(), r.ticks(),
                     r.damageToLeft(), r.damageToRight(), r.shotsLeft(), r.shotsRight(),
                     r.meanDistance(), r.samples(), r.visibleLeft(), r.visibleRight(), r.idleLeft(), r.idleRight(),
                     r.blindLeft(), r.blindRight(), r.blindIdleLeft(), r.blindIdleRight(),
@@ -945,7 +938,8 @@ final class TournamentRunner {
         String id() { return bowOnly ? profile + ":bow" : profile; }
     }
 
-    private record Result(int round, String arena, String left, String right, String winner, int ticks,
+    private record Result(int round, String arena, String platformLeft, String platformRight,
+                          String left, String right, String winner, int ticks,
                           float damageToLeft, float damageToRight, int shotsLeft, int shotsRight, double meanDistance,
                           int visibleLeft, int visibleRight, int idleLeft, int idleRight, int samples, String reason,
                           int blindLeft, int blindRight, int blindIdleLeft, int blindIdleRight,

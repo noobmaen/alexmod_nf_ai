@@ -291,7 +291,8 @@ final class PlaySeries {
         }
         try {
             out.write(String.format(Locale.ROOT,
-                    "{\"round\":%d,\"arena\":\"%s\",\"profile\":\"%s\",\"result\":\"%s\",\"reason\":\"%s\","
+                    "{\"round\":%d,\"arena\":\"%s\",\"platformLeft\":\"%s\",\"platformRight\":\"%s\","
+                            + "\"profile\":\"%s\",\"result\":\"%s\",\"reason\":\"%s\","
                             + "\"ticks\":%d,\"playerHealth\":%.1f,\"opponentHealth\":%.1f,\"shots\":%d,"
                             + "\"opponentFood\":%d,\"bread\":%d,\"healed\":%.2f,\"bypasses\":%d,"
                             + "\"peeks\":%d,\"changes\":%d,\"swaps\":%d,\"tries\":%d,\"edges\":%d,"
@@ -300,7 +301,10 @@ final class PlaySeries {
                             + "\"relocations\":%d,\"relocationFails\":%d,"
                             + "\"pressureTicks\":%d,\"finishTicks\":%d,\"recoverTicks\":%d,"
                             + "\"targetRecovered\":%b,\"metrics\":%s}\n",
-                    index, arena == null ? "" : arena.name(), spec, result, reason, ticks,
+                    index, arena == null ? "" : arena.name(),
+                    arena == null ? "" : arena.platformLeft(),
+                    arena == null ? "" : arena.platformRight(),
+                    spec, result, reason, ticks,
                     Math.max(0, player.getHealth()), health, shots,
                     current instanceof Ranger ranger ? ranger.getFoodData().getFoodLevel() : -1,
                     current instanceof Ranger ranger ? ranger.breadEaten : 0,

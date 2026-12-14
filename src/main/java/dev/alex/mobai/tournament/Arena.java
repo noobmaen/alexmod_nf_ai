@@ -5,7 +5,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /** One bounded arena. {@code min} is the interior floor block position (feet height). */
-record Arena(String name, BlockPos min, int size) {
+record Arena(String name, BlockPos min, int size, SpawnPlatform platformA, SpawnPlatform platformB) {
     BlockPos center() {
         return new BlockPos(min.getX() + size / 2, min.getY(), min.getZ() + size / 2);
     }
@@ -14,13 +14,19 @@ record Arena(String name, BlockPos min, int size) {
     static final int SPAWN_RISE = 5;
 
     Vec3 spawnA() {
-        double inset = size * 0.15;
-        return new Vec3(min.getX() + inset, min.getY() + SPAWN_RISE, min.getZ() + size / 2.0 + 0.5);
+        return platformA.spawn();
     }
 
     Vec3 spawnB() {
-        double inset = size * 0.15;
-        return new Vec3(min.getX() + size - inset, min.getY() + SPAWN_RISE, min.getZ() + size / 2.0 + 0.5);
+        return platformB.spawn();
+    }
+
+    String platformLeft() {
+        return platformA.label(min);
+    }
+
+    String platformRight() {
+        return platformB.label(min);
     }
 
     AABB bounds() {
