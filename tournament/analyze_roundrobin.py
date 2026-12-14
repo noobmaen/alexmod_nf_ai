@@ -5,9 +5,9 @@ Usage:
     python tournament/analyze_roundrobin.py <run-or-aggregated-dir> \
         [--reference edge_rotate] [--exclude rush,cover,edge]
 
-Needs numpy, pandas and statsmodels:
-    uv venv /tmp/edge-analysis && uv pip install --python /tmp/edge-analysis/bin/python \
-        numpy pandas statsmodels
+Needs numpy, pandas and statsmodels from the in-repository environment:
+    tournament/analysis-env.sh
+    tournament/.venv/bin/python tournament/analyze_roundrobin.py ...
 """
 import argparse
 from collections import defaultdict

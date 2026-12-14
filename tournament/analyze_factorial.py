@@ -13,9 +13,9 @@ Cells (movePost, swapSide, deepPeek):
     edge_rotate_deep_flip      0 1 1
     edge_rotate_deep_hold      0 0 1
 
-Needs numpy, pandas and statsmodels:
-    uv venv /tmp/edge-analysis && uv pip install --python /tmp/edge-analysis/bin/python \
-        numpy pandas statsmodels
+Needs numpy, pandas and statsmodels from the in-repository environment:
+    tournament/analysis-env.sh
+    tournament/.venv/bin/python tournament/analyze_factorial.py ...
 """
 import argparse
 from pathlib import Path

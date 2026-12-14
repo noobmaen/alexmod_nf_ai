@@ -321,18 +321,19 @@ The launcher always uses eight shards; `ROUNDS` should be divisible by 16.
 Single-server `runTournament` still works, and its manual
 `-Pshard`/`-Pshards` split remains available.
 
-For richer statistics than `compare.py`, the repository includes:
+For richer statistics than `compare.py`, the repository includes a persistent
+analysis environment at `tournament/.venv` (ignored by Git, recreated by the
+script):
 
 ```sh
-uv venv /tmp/alexai-analysis
-uv pip install --python /tmp/alexai-analysis/bin/python numpy pandas statsmodels
+tournament/analysis-env.sh          # once per checkout; idempotent
 
 # Any round-robin or echo of several variants:
-/tmp/alexai-analysis/bin/python tournament/analyze_roundrobin.py \
+tournament/.venv/bin/python tournament/analyze_roundrobin.py \
   tournament/results/pilot-.../aggregated --reference edge_rotate
 
 # The 2x2x2 edge tuning cells (movePost, swapSide, deepPeek):
-/tmp/alexai-analysis/bin/python tournament/analyze_factorial.py \
+tournament/.venv/bin/python tournament/analyze_factorial.py \
   tournament/results/pilot-.../aggregated --write
 ```
 

@@ -45,3 +45,6 @@ repo/
 
 ### Tournament artifacts ###
 tournament/results/
+
+### Tournament analysis environment ###
+tournament/.venv/

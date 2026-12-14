@@ -1,0 +1,7 @@
+# Analysis environment for tournament/*.py, kept inside the repository so it
+# survives across sessions. Create or refresh it with:
+#     tournament/analysis-env.sh
+# The venv itself (tournament/.venv) is ignored by Git.
+numpy==2.5.5
+pandas==3.1.2
+statsmodels==0.15.0
