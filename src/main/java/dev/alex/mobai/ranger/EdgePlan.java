@@ -53,9 +53,15 @@ final class EdgePlan {
         return true;
     }
 
-    boolean tick(ServerLevel level, Ranger mob, SightHistory sight, RangerPlan movement) {
+    boolean tick(ServerLevel level, Ranger mob, SightHistory sight, RangerPlan movement,
+                 OpponentModel opponent) {
         int now = mob.tickCount;
         tuning = mob.profile().edgeTuning();
+        if (mob.profile().adaptivePost() && mob.getTarget() != null
+                && mob.getTarget().isHolding(Items.BOW) && !mob.exchanges.rushesMelee()
+                && !opponent.retreats()) {
+            tuning = mob.profile().holdTuning();
+        }
         Vec3 eye = sight.lastSeen;
         if (mob.profile().dodgesInCover() && mob.onGround() && now >= nextArrowScan) {
             nextArrowScan = now + 2;

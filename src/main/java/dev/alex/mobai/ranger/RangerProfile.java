@@ -128,6 +128,10 @@ public enum RangerProfile {
     EDGE_ROTATE_WHISPER("edge_rotate_whisper"),
     /** Strike that rotates normally but peeks only until the eye clears cover. */
     EDGE_ROTATE_SHALLOW_STRIKE("edge_rotate_shallow_strike"),
+    /** Tenacious escape with anchor's fixed cover post. */
+    EDGE_ROTATE_STEADFAST("edge_rotate_steadfast"),
+    /** Tenacious that holds its post only against active bow opponents. */
+    EDGE_ROTATE_VIGIL("edge_rotate_vigil"),
     EDGE_ROTATE_LOOKAHEAD("edge_rotate_lookahead"),
     BENCH_LOCKED("bench_locked"),
     /** Benchmark: holds one post forever and aims at the habitual opening. */
@@ -210,7 +214,8 @@ public enum RangerProfile {
                 || this == EDGE_ROTATE_PREDATOR || this == EDGE_ROTATE_TENACIOUS
                 || this == EDGE_ROTATE_ANCHOR || this == EDGE_ROTATE_SWERVE
                 || this == EDGE_ROTATE_SENTINEL || this == EDGE_ROTATE_PROVISIONER
-                || this == EDGE_ROTATE_WHISPER || this == EDGE_ROTATE_SHALLOW_STRIKE;
+                || this == EDGE_ROTATE_WHISPER || this == EDGE_ROTATE_SHALLOW_STRIKE
+                || this == EDGE_ROTATE_STEADFAST || this == EDGE_ROTATE_VIGIL;
     }
 
     /** Use raw per-tick observed motion instead of smoothing the target velocity. */
@@ -226,7 +231,8 @@ public enum RangerProfile {
                 || this == EDGE_ROTATE_PREDATOR || this == EDGE_ROTATE_TENACIOUS
                 || this == EDGE_ROTATE_ANCHOR || this == EDGE_ROTATE_SWERVE
                 || this == EDGE_ROTATE_SENTINEL || this == EDGE_ROTATE_PROVISIONER
-                || this == EDGE_ROTATE_WHISPER || this == EDGE_ROTATE_SHALLOW_STRIKE;
+                || this == EDGE_ROTATE_WHISPER || this == EDGE_ROTATE_SHALLOW_STRIKE
+                || this == EDGE_ROTATE_STEADFAST || this == EDGE_ROTATE_VIGIL;
     }
 
     /** Leave cover briefly to sidestep an arrow predicted to hit. */
@@ -236,7 +242,17 @@ public enum RangerProfile {
 
     /** Continue an escape immediately while a melee threat is still close. */
     boolean tenaciousEscape() {
-        return this == EDGE_ROTATE_TENACIOUS;
+        return this == EDGE_ROTATE_TENACIOUS || this == EDGE_ROTATE_STEADFAST
+                || this == EDGE_ROTATE_VIGIL;
+    }
+
+    /** Hold the current post against active bow opponents, rotate against hiders. */
+    boolean adaptivePost() {
+        return this == EDGE_ROTATE_VIGIL;
+    }
+
+    EdgeTuning holdTuning() {
+        return MAX_HOLD;
     }
 
     /** How long a prepared shot is held through a short occlusion. */
@@ -326,7 +342,8 @@ public enum RangerProfile {
 
     /** Settings for the edge-peek cycle; only the edge variants differ. */
     public EdgeTuning edgeTuning() {
-        if (this == EDGE_ROTATE_ANCHOR || this == EDGE_ROTATE_SENTINEL) return MAX_HOLD;
+        if (this == EDGE_ROTATE_ANCHOR || this == EDGE_ROTATE_SENTINEL
+                || this == EDGE_ROTATE_STEADFAST) return MAX_HOLD;
         if (this == EDGE_ROTATE_WHISPER) return WHISPER;
         if (this == EDGE_ROTATE_SHALLOW_STRIKE) return SHALLOW;
         if (adaptiveMovement() || this == EDGE_ROTATE_LOOKAHEAD) return DEEP_MAX;

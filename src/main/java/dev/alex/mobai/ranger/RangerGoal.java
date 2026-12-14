@@ -461,7 +461,7 @@ final class RangerGoal extends Goal {
             plan.hunting(hunt);
             if (!hunt) {
                 if (edge == null) edge = new EdgePlan();
-                if (edge.tick(level, mob, sight, plan)) return;
+                if (edge.tick(level, mob, sight, plan, opponent)) return;
             } else {
                 edge = null;
             }
