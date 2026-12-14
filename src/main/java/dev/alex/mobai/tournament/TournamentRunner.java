@@ -132,7 +132,9 @@ final class TournamentRunner {
                 .toList();
         List<Scenario> scenarioSpecs = new ArrayList<>();
         String scenarioList = System.getProperty("alexai.tournament.scenarios", "").trim();
-        if (!scenarioList.isEmpty()) {
+        if (scenarioList.equalsIgnoreCase("all")) {
+            scenarioSpecs.addAll(Scenario.all());
+        } else if (!scenarioList.isEmpty()) {
             for (String id : scenarioList.split(",")) {
                 if (!id.isBlank()) scenarioSpecs.add(Scenario.byId(id.trim()));
             }
@@ -423,7 +425,7 @@ final class TournamentRunner {
             SpawnPlatform guardPlatform = leftCandidate ? arena.platformA() : arena.platformB();
             SpawnPlatform otherPlatform = leftCandidate ? arena.platformB() : arena.platformA();
             if (scenario.opponent().equals("melee:rush") || scenario.opponent().equals("bench_locked")
-                    || scenario.id().equals("player_proxy")) {
+                    || scenario.id().equals("player_proxy") || scenario.opponent().equals("bench_skirmisher")) {
                 other.getAttribute(Attributes.MAX_HEALTH).setBaseValue(20);
                 other.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
                 other.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
@@ -465,7 +467,8 @@ final class TournamentRunner {
             if (scenario.shrink() > 0) {
                 Vec3 pa = closer(a, a.position(), scenario.shrink());
                 Vec3 pb = closer(b, b.position(), scenario.shrink());
-                if (other instanceof Melee || scenario.id().equals("recovering_retreat")) {
+                if (other instanceof Melee || scenario.id().equals("recovering_retreat")
+                        || scenario.opponent().equals("bench_skirmisher")) {
                     // A rush or retreat needs a visible ground start, not a rooftop
                     // or enclosed room. Prefer an open ground pair around the centre.
                     Vec3[] pair = openPair(a, b, scenario.shrink());

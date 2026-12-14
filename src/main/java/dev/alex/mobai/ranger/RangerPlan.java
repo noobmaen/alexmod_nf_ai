@@ -79,6 +79,7 @@ final class RangerPlan {
     /** Returns true when the ranger commits to running instead of drawing. */
     boolean tick(ServerLevel level, Ranger mob, SightHistory sight, boolean blocked, int cooldown) {
         BenchmarkStyle bench = mob.profile().benchmark();
+        if (bench == BenchmarkStyle.SKIRMISHER) return benchmark.strafe(level, mob, sight, this);
         if (bench == BenchmarkStyle.BAIT || bench == BenchmarkStyle.SUSTAIN || bench == BenchmarkStyle.FEIGN) {
             return benchmark.tick(level, mob, sight, this);
         }

@@ -45,6 +45,8 @@ public final class RangerTests {
         tests.register("ranger_food", () -> RangerTests::food);
         tests.register("refuge", () -> RangerTests::refuge);
         tests.register("footwork", () -> RangerTests::footwork);
+        tests.register("slip", () -> test -> slip(test, false));
+        tests.register("vault", () -> test -> slip(test, true));
         tests.register("canopy_steps", () -> test -> canopySteps(test, false, false));
         tests.register("blind_steps", () -> test -> canopySteps(test, true, false));
         tests.register("forced_steps", () -> test -> canopySteps(test, false, true));
@@ -63,6 +65,8 @@ public final class RangerTests {
         tests.register("lead_window", () -> RangerTests::leadWindow);
         tests.register("edge_peek", () -> test -> tree(test, RangerProfile.EDGE_PEEK));
         tests.register("edge_rotate", () -> test -> tree(test, RangerProfile.EDGE_ROTATE));
+        tests.register("timed_peek", () -> RangerTests::timedPeek);
+        tests.register("jump_peek", () -> RangerTests::jumpPeek);
         tests.register(bus);
     }
 
@@ -472,6 +476,61 @@ public final class RangerTests {
         });
     }
 
+    /** A new wall cuts off a draw; only the top of a jump can see over it. */
+    private static void jumpPeek(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_KESTREL);
+        FakePlayer player = opponent(test, new Vec3(33.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        simulate(test, ranger, player, 44, tick -> {
+            if (tick == 11) {
+                test.assertTrue(ranger.isUsingItem(), "Expected an initial draw");
+                for (int z = 1; z <= 23; z++) {
+                    for (int y = 1; y <= 2; y++) test.setBlock(14, y, z, Blocks.BRICKS);
+                }
+                test.assertTrue(!ranger.hasLineOfSight(player), "Wall did not break sight");
+            }
+            if (tick == 44) {
+                test.assertTrue(ranger.metrics().jumpPeeks == 1 && ranger.metrics().jumpShots == 1
+                                && player.getHealth() < 80,
+                        "Did not convert the vertical window into a hit: " + ranger.metrics().jumpPeeks
+                                + "/" + ranger.metrics().jumpShots);
+            }
+        });
+    }
+
+    /** A tree between two visits: step while charging, reach the opening
+     * with a full draw, and immediately get back behind the trunk. */
+    private static void timedPeek(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 10);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_SYNC);
+        for (int y = 1; y <= 4; y++) test.setBlock(10, y, 12, Blocks.OAK_LOG);
+        FakePlayer player = opponent(test, new Vec3(35.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        simulate(test, ranger, player, 90, new IntConsumer() {
+            Vec3 hidden;
+            boolean moved;
+            int first;
+            boolean returned;
+
+            @Override public void accept(int tick) {
+                if (ranger.peekShots == 0 && ranger.getUseItem().is(Items.BOW)) {
+                    if (hidden == null && fullyHidden(test, ranger, player.getEyePosition())) hidden = ranger.position();
+                    if (hidden != null && ranger.getTicksUsingItem() < 20 && hidden.distanceTo(ranger.position()) > 0.15) {
+                        moved = true;
+                        test.assertTrue(!ranger.hasLineOfSight(player), "Cleared the trunk too early");
+                    }
+                }
+                if (first == 0 && ranger.peekShots > 0) first = tick;
+                if (first > 0 && tick <= first + 6 && fullyHidden(test, ranger, player.getEyePosition())) returned = true;
+                if (tick == 90) {
+                    test.assertTrue(moved && returned && ranger.peekShots >= 2 && player.getHealth() < 80,
+                            "Expected two timed peeks and a safe return: " + moved + "/" + returned + "/" + ranger.peekShots);
+                }
+            }
+        });
+    }
+
     private static void tree(GameTestHelper test, RangerProfile profile) {
         Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 10);
         ranger.setProfile(profile);
@@ -640,6 +699,43 @@ public final class RangerTests {
                     reacquired = true;
                 }
                 if (tick == 260) test.assertTrue(reacquired, "Never found a clear view of the camper");
+            }
+        });
+    }
+
+    /** A harmless pass shouldn't cancel a draw. Use the free movement
+     * immediately after release, or jump if the crossing comes earlier. */
+    private static void slip(GameTestHelper test, boolean vault) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        ranger.setProfile(vault ? RangerProfile.EDGE_ROTATE_VAULT : RangerProfile.EDGE_ROTATE_FLOW);
+        FakePlayer player = opponent(test, new Vec3(36.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        simulate(test, ranger, player, 35, new IntConsumer() {
+            boolean crossing;
+            Vec3 from;
+
+            @Override public void accept(int tick) {
+                if (ranger.getTicksUsingItem() == 6) {
+                    var miss = test.spawn(EntityTypes.ARROW, 23, 2, 16);
+                    miss.setOwner(player);
+                    miss.setDeltaMovement(-3, 0, 0);
+                }
+                if (ranger.getTicksUsingItem() == (vault ? 13 : 19) && !crossing) {
+                    test.assertTrue(ranger.directSteps == 0, "Reacted to a distant miss");
+                    from = ranger.position();
+                    var incoming = test.spawn(EntityTypes.ARROW, 26, 2, 12);
+                    incoming.setOwner(player);
+                    incoming.snapTo(from.add(19, vault ? 1.3 : 1.65, 0));
+                    incoming.setDeltaMovement(-3, 0, 0);
+                    crossing = true;
+                }
+                if (tick == 35) {
+                    test.assertTrue(crossing && ranger.arrowsFired == 1 && ranger.directSteps == 1
+                                    && ranger.metrics().slipWalks == 1,
+                            "Did not combine release with a sidestep: " + ranger.arrowsFired + "/" + ranger.directSteps);
+                    boolean cleared = vault ? ranger.metrics().slipVaults == 1 : Math.abs(ranger.getZ() - from.z) > 0.6;
+                    test.assertTrue(cleared && ranger.getHealth() == ranger.getMaxHealth(), "Did not clear the crossing");
+                }
             }
         });
     }

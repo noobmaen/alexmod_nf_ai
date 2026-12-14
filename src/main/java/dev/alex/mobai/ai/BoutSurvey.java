@@ -12,6 +12,7 @@ import net.minecraft.world.level.pathfinder.Path;
 public class BoutSurvey extends Goal {
     private static final int[][] OFFSETS = {{0, 0}, {0, 9}, {9, 0}, {0, -9}, {-9, 0}};
     private static final int[] HEIGHTS = {0, 1, -1, 2, -2};
+    private static final int[] RELIEF = {0, 1, -1, 2, -2, 3, -3, 4, -4, 5, 6, 7, 8, 9, 10, 11, 12};
     private final PathfinderMob mob;
     private final Function<ServerLevel, BlockPos> opening;
     private int waypoint;
@@ -48,14 +49,25 @@ public class BoutSurvey extends Goal {
         if (!mob.onGround() || !SpatialIndex.of(level).requestWalk()) return;
         retry = now + 6;
         BlockPos base = waypoint == 0 ? opening.apply(level) : null;
-        if (base == null) {
+        // A whole circuit can be underground, unreachable, or lead back
+        // to the current cell. Interleave a widening spiral after that
+        // circuit. Each attempt still costs at most one ordinary path.
+        boolean explore = waypoint >= OFFSETS.length && (waypoint - OFFSETS.length) % 2 == 0;
+        if (explore) {
+            int index = (waypoint - OFFSETS.length) / 2;
+            double angle = index * 2.399963; // golden angle; vary bearings on successive circuits
+            int radius = 6 + 5 * (index % 6);
+            base = mob.getHomePosition().offset((int) Math.round(Math.cos(angle) * radius), 0,
+                    (int) Math.round(Math.sin(angle) * radius));
+        } else if (base == null) {
             int[] offset = OFFSETS[waypoint % OFFSETS.length];
             base = mob.getHomePosition().offset(offset[0], 0, offset[1]);
         }
         waypoint++;
-        for (int dy : HEIGHTS) {
+        for (int dy : explore ? RELIEF : HEIGHTS) {
             BlockPos pos = base.above(dy);
             if (!mob.isWithinHome(pos) || !PositionQuery.canStand(level, mob, pos)) continue;
+            if (pos.distToCenterSqr(mob.position()) < 2) return;
             var path = approach(level, pos);
             if (path != null && path.canReach() && navigation.moveTo(path, 1)) {
                 mob.setSprinting(true);

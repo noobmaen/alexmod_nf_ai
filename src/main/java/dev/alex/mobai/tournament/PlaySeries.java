@@ -87,13 +87,13 @@ final class PlaySeries {
                         + "evasive,orbit,kiter_evade,kiter_press,kiter_jink,kiter_weave,kiter_duel,"
                         + "kiter_finish,utility,planner,planner_tempo,planner_global,hybrid,edge_peek,edge_rotate,edge_rotate_sweep,"
                         + "edge_rotate_bound,edge_rotate_strike,edge_rotate_tenacious,edge_rotate_anchor,edge_rotate_spot,"
-                        + "edge_rotate_pressure,edge_rotate_veteran,edge_rotate_guarded,"
+                        + "edge_rotate_pressure,edge_rotate_veteran,edge_rotate_guarded," + RangerProfile.DEFAULT.id() + ","
                         + "melee:rush,melee:cover,melee:edge").split(",")) {
             if (!id.isBlank()) specs.add(id.trim());
         }
         // The strongest variants get a longer sample; every other bot is a short check.
         List<String> strong = Arrays.asList(System.getProperty("alexai.play.strong",
-                "planner_tempo,planner,utility,edge_rotate_tenacious").split(","));
+                "planner_tempo,planner,utility," + RangerProfile.DEFAULT.id()).split(","));
         int strongRounds = Math.max(1, Integer.getInteger("alexai.play.rounds", 5));
         int otherRounds = Math.max(1, Integer.getInteger("alexai.play.otherRounds", 2));
         for (String spec : specs) {

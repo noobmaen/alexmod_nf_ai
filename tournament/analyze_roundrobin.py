@@ -10,7 +10,7 @@ Needs numpy, pandas and statsmodels from the in-repository environment:
     tournament/.venv/bin/python tournament/analyze_roundrobin.py ...
 """
 import argparse
-from collections import defaultdict
+from html import escape
 from pathlib import Path
 
 import numpy as np
@@ -18,22 +18,74 @@ import pandas as pd
 import statsmodels.api as sm
 import statsmodels.formula.api as smf
 
-# Arena groups used by the analysis output. Unknown arenas keep their own name.
+# Arena groups used by the analysis output. Unknown layouts fall under "other".
 GROUPS = {
-    "canopy": "forest", "canopy-2": "forest",
-    "maze": "maze", "maze-2": "maze", "maze-3": "maze",
-    "ruins": "ruins", "ruins-2": "ruins",
-    "procedural": "structured", "procedural-2": "structured",
-    "town": "town",
-    "hills": "open", "hills-2": "open", "hills-3": "open",
-    "pillars": "open", "pit": "open", "plains": "open", "plains-2": "open",
+    "canopy": "forest", "maze": "maze", "ruins": "ruins", "procedural": "structured",
+    "town": "town", "village": "village", "peaks": "peaks",
+    "hills": "open", "pillars": "open", "pit": "open", "plains": "open",
 }
+
+
+def write_matrix(path, games, reference):
+    """Order both axes by overall score. Leave unplayed matchups blank."""
+    standings = games.groupby("v").score.mean().sort_values(ascending=False)
+    matrix = games.pivot_table(index="v", columns="o", values="score", aggfunc="mean")
+    matrix = matrix.reindex(index=standings.index, columns=standings.index)
+    matrix.insert(0, "overall", standings)
+    matrix.mul(100).to_csv(path / "matchups.csv", index_label="profile", float_format="%.2f")
+
+    labels = [v.removeprefix("edge_rotate_") for v in standings.index]
+    start = max(322, 148 + 10 * max(map(len, labels)))
+    size = 38 * len(labels)
+    width, height = max(720, start + size + 34), size + 220
+    svg = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
+        '<style>text {font-family:sans-serif; font-variant-numeric:tabular-nums} g:hover rect {stroke:#17273a}</style>',
+        '<rect width="100%" height="100%" fill="#fafbfc"/>',
+    ]
+
+    def text(x, y, value, font=14, anchor="start", color="#213044", weight=400):
+        svg.append(f'<text x="{x}" y="{y}" text-anchor="{anchor}" font-size="{font}" '
+                   f'fill="{color}" font-weight="{weight}">{escape(str(value))}</text>')
+
+    text(30, 40, "Woodland Ranger    /    Head-to-head score", 26, weight=700)
+    text(30, 71, f"{len(labels)} variants   ·   {len(games)//2:,} bouts   ·   "
+                 f"{games.arena.nunique()} arenas   ·   Draws count half", 16)
+    text(30, 110, "#", weight=700)
+    text(66, 110, "Profile", weight=700)
+    text(start - 16, 110, "Score", anchor="end", weight=700)
+    for i, (name, row) in enumerate(matrix.iterrows()):
+        bold = 700 if i == 0 or name == reference else 400
+        y = 128 + i * 38
+        text(30, y + 23, i + 1, weight=bold)
+        text(66, y + 23, labels[i], 16, weight=bold)
+        text(start - 16, y + 23, f"{row.overall:.1%}", 15, "end", weight=bold)
+        text(start + i * 38 + 18, 110, i + 1, 14, "middle", weight=bold)
+        for j, other in enumerate(standings.index):
+            x = start + j * 38
+            score = row[other]
+            if pd.isna(score):
+                text(x + 18, y + 23, "—", 13, "middle")
+                continue
+            intensity = min(1, abs(score - 0.5) / 0.4) ** 0.78
+            rgb = (18, 120, 112) if score >= 0.5 else (201, 78, 40)
+            fill = "#" + "".join(f"{round(240 + (c - 240) * intensity):02x}" for c in rgb)
+            svg.append(f'<g><title>{escape(name)} vs {escape(other)}: {score:.2%}</title>'
+                       f'<rect x="{x}" y="{y}" width="36" height="36" rx="4" fill="{fill}"/>')
+            text(x + 18, y + 23, f"{100*score:.0f}", 13, "middle", "white" if intensity > 0.7 else "#102035")
+            svg.append("</g>")
+    text(30, height - 52, "Row vs numbered column (%). Teal: above 50%. Orange: below 50%.", 15, weight=600)
+    text(30, height - 26, "Labels omit the edge_rotate_ prefix. Hover over a cell for the full matchup.")
+    svg.append("</svg>")
+    (path / "matchups.svg").write_text("\n".join(svg), encoding="utf-8")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
     parser.add_argument("--reference", help="variant to compare against")
+    parser.add_argument("--matrix", action="store_true",
+                        help="write matchups.csv and matchups.svg in score order")
     parser.add_argument("--exclude", default="rush,cover,edge",
                         help="comma-separated ids to leave out (melee by default)")
     args = parser.parse_args()
@@ -48,7 +100,8 @@ def main():
         raise SystemExit(f"need at least two variants, found {names}")
     bouts = bouts[bouts.left.isin(names) & bouts.right.isin(names)].copy()
     bouts["pair"] = [tuple(sorted(x)) for x in zip(bouts.left, bouts.right)]
-    bouts["group"] = bouts.arena.map(GROUPS).fillna("other")
+    # Current arena ids include copy numbers and both platform descriptions.
+    bouts["group"] = bouts.arena.str.split("-", n=1).str[0].map(GROUPS).fillna("other")
     bouts["left_won"] = (bouts.winner == bouts.left).astype(int)
     bouts["draw"] = bouts.winner == "draw"
     reference = args.reference or ("edge_rotate" if "edge_rotate" in names else names[0])
@@ -75,6 +128,8 @@ def main():
                 taken=r["damageTo" + side], timeout=r.reason == "timeout"))
     p = pd.DataFrame(rows)
     p["logticks"] = np.log(p.ticks)
+    if args.matrix:
+        write_matrix(path, p, reference)
 
     print("\nVariant rates:")
     print(f"{'variant':26s} {'games':>6s} {'score%':>7s} {'decisive%':>10s} "
@@ -89,6 +144,9 @@ def main():
               f"{g.dealt.mean():6.2f}")
 
     matches = bouts[~bouts.draw]
+    if matches.pair.nunique() < 2:
+        print("\nClustered estimates need at least two pairings with decisive bouts.")
+        return
     X = pd.DataFrame(0.0, index=matches.index, columns=[v for v in names if v != reference])
     for v in X.columns:
         X.loc[matches.left == v, v] += 1.0
@@ -118,8 +176,12 @@ def main():
             c = p[(p.v == reference) & (p.o == o)].score
             if len(a) < 2 or len(c) < 2:
                 continue
+            variance = a.var(ddof=1) / len(a) + c.var(ddof=1) / len(c)
+            if variance == 0:
+                # Two perfect sweeps do not estimate an infinite precision.
+                continue
             diffs.append(a.mean() - c.mean())
-            variances.append(a.var(ddof=1) / len(a) + c.var(ddof=1) / len(c))
+            variances.append(variance)
         if not diffs:
             continue
         w = 1 / np.array(variances)
@@ -129,8 +191,7 @@ def main():
               f"z={d/sd:+5.2f}")
 
     print("\nScore difference vs reference by arena group:")
-    groups = [g for g in ("forest", "maze", "ruins", "town", "structured", "open", "other")
-              if (p.group == g).any()]
+    groups = sorted(p.group.unique())
     for v in names:
         if v == reference:
             continue

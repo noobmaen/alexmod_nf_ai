@@ -215,3 +215,202 @@ the stated reference.
 - Decision: head-to-head is close and draw-heavy; vigil's edge is borderline
   and does not outweigh its scenario-suite tie, so tenacious remains the
   default. No profile change.
+
+## 2026-12-14 21:19 — time the step around a post
+
+- `edge_rotate_sync` starts walking during the last part of the draw based on
+  the visible column's shadow and the ranger's slowed movement. Full draw and
+  current sight are still required. `pilot-20261214-sync-shards8`, 96 rounds
+  × 8 scenarios × 2 profiles: Sync 67.2%, Tenacious 64.8% (+2.41pp, CI −0.9
+  to +5.7). Suggestive, not decisive.
+
+## 2026-12-14 21:22 — movement and timing screen
+
+- `edge_rotate_slip` predicts a crossing of the ranger's hitbox and checks
+  how much sideways travel fits before contact, including momentum and the
+  change in speed after release. `edge_rotate_flow` adds Sync to Slip.
+- Added `player_strafe` and `player_pounce`, using `bench_skirmisher` with
+  iron armour, a tendency to keep drawing through its changes of direction,
+  and a close-range sword switch. Pounce starts the ranger wounded. These are
+  scripted stress tests, not human win-rate estimates.
+- `pilot-20261214-flow-screen-shards8`: 4,608 bouts (96 rounds × 12 scenarios
+  × 4 profiles). Tenacious 69.0%, Sync 71.4% (+2.47pp, CI −0.1 to +5.1),
+  Slip 75.6% (+6.64pp, CI +4.1 to +9.1), Flow 80.0% (+11.02pp, CI +8.5 to
+  +13.6). Flow went 834–143–175 vs Tenacious's 696–259–197. On
+  `player_strafe`, mean damage taken fell from 25.8 to 15.7 HP and shots
+  increased from 9.1 to 10.3. Selected Flow for broader testing.
+
+## 2026-12-14 21:25 — blind exploration and head-to-head screen
+
+- All 336 no-contact bouts in the previous 5,376-bout round-robin were on
+  Peaks. `pilot-20261214-route-traces` (32 bouts) showed one side stuck on
+  the platform, the other at a single canyon waypoint. After the first circuit
+  `BoutSurvey` now also samples new bearings, radii and elevations; all profiles
+  share the change. The round-robin analysis now groups platform-suffixed
+  arena names by layout.
+- `pilot-20261214-flow-duels-shards8`: 256 rounds × 15 pairings, 3,840 bouts,
+  755 draws, zero no-contact bouts. On Peaks 218/240 ended in a death. Maze
+  still produced 323/480 timeouts; the two profiles that hold a clear view at
+  range (Patrol and Overwatch) each went without a shot only twice in 80
+  maze-1 bouts, compared to 40 for Tenacious.
+- Overall scores: Vault 60.3%, Overwatch 58.0%, Flow 57.7%, Patrol 43.8%,
+  Tenacious 41.2%, Vigil 39.0%. Vault vs Tenacious 141–67–48, Overwatch
+  151–59–46, Flow 138–65–53. Vault beat Flow 114–89–53. Vault adds jumps
+  over low crossings to Flow; Overwatch adds Patrol's range decision to Flow.
+  Test against player-style opponents before selecting the default.
+
+## 2026-12-14 21:29 — full player and scenario comparison
+
+- `pilot-20261214-flow-full-shards8`, `SCENARIOS=all`, 128 rounds × 25
+  scenarios × 5 profiles, 16,000 bouts (1,600-tick limit), zero no-contact.
+  Afterimage is Flow with evasions continuing for up to 10 ticks after the
+  opponent vanishes, provided the arrow itself is visible. Cascade combines
+  this with Vault and Overwatch.
+
+| Profile | W–L–D | Score | Paired difference vs Tenacious (95% CI) |
+|---|---:|---:|---:|
+| Tenacious | 2387–523–290 | 79.1% | — |
+| Afterimage | 2593–327–280 | 85.4% | +6.28pp (+4.9 to +7.6) |
+| Flow | 2620–328–252 | 85.8% | +6.69pp (+5.4 to +8.0) |
+| Vault | 2602–330–268 | 85.5% | +6.37pp (+5.1 to +7.7) |
+| Cascade | 2696–284–220 | 87.7% | +8.56pp (+7.2 to +9.9) |
+
+- Cascade led Flow by 1.87pp (CI +0.7 to +3.0). Mean damage taken fell
+  from 14.7 HP with Tenacious to 10.8; mean duration from 29.6 s to 26.0 s.
+  Movement planning averaged 25.4 vs 33.6 μs/tick in this run.
+- Across `player_proxy`, `player_strafe`, `player_pounce`, Cascade scored
+  79.2% (291–67–26) vs 63.8% (222–116–46), +15.36pp (CI +10.3 to +20.4).
+  Individual scores were 89.8 vs 74.2, 88.7 vs 67.6, and 59.0 vs 49.6%.
+  The pounce difference alone was inconclusive. Damage taken fell from
+  20.7 to 14.3 HP across the three. `known_peek` improved 49.2 → 59.4%.
+- Six rush scenarios including `wounded_rusher`: Cascade 87.4% vs Tenacious
+  88.5%, −1.11pp (CI −3.3 to +1.1). Ranged exchanges account for the gain.
+  Cascade advances to a direct comparison and fresh rematches.
+
+## 2026-12-14 21:32 — finding a vertical opening
+
+- `pilot-20261214-cascade-duels-shards8`, 512 rounds × 6 pairings, 3,072
+  bouts, 625 draws, zero no-contact. Kestrel adds a jump to Cascade when an
+  opening is probable above the current obstruction. The decision uses the
+  last sighting. Release requires a current view of the opponent.
+- Overall Kestrel 60.5%, Cascade 56.0%, Vault 51.0%, Tenacious 32.5%.
+  Kestrel vs Tenacious 298–92–122 (70.1%), vs Vault 245–178–89 (56.5%),
+  vs Cascade 221–172–119 (54.8%). In the direct Tenacious pairing, Kestrel
+  averaged 10.8 shots and 19.1 HP taken vs 9.2 shots and 31.8 HP taken.
+- Of 7,348 jump peeks by Kestrel, 2,163 led to a release during the jump.
+  In 28 bouts (all Maze) it tried at least 15 times with no jump release.
+  The following broad round-robin used this initial version. For the retest,
+  check the opening each tick at jump height and seek a new lane after two
+  unsuccessful attempts from the same angle.
+
+## 2026-12-14 21:37 — 24-profile round-robin across generations
+
+- `pilot-20261214-generations-shards8`, 276 pairings × 64 fights, 17,664
+  bouts. Verified two bouts **per side, per arena, per pairing** on all 16
+  arenas. No equipment bonuses. Each variant played 1,472 bouts. There were
+  2,935 draws (2,922 timeouts), zero no-contact bouts and 146 bouts with
+  no shots by either side, 137 of those on Maze.
+- The last two columns give the row's score in its 64 direct fights
+  against the named opponent. `aggregated/matchups.csv` and `matchups.svg`
+  contain the full matrix. See the [run command](README.md#parallel-servers).
+
+| Rank | Profile | W–L–D | Score | vs Tenacious | vs Kestrel |
+|---:|---|---:|---:|---:|---:|
+| 1 | `edge_rotate_kestrel` | 1100–167–205 | 81.7% | 83.6% | — |
+| 2 | `edge_rotate_cascade` | 1027–215–230 | 77.6% | 67.2% | 46.1% |
+| 3 | `edge_rotate_flow` | 999–218–255 | 76.5% | 61.7% | 46.1% |
+| 4 | `edge_rotate_vault` | 991–235–246 | 75.7% | 60.2% | 43.0% |
+| 5 | `edge_rotate_strike` | 788–403–281 | 63.1% | 47.7% | 32.0% |
+| 6 | `edge_rotate_tenacious` | 771–394–307 | 62.8% | — | 16.4% |
+| 7 | `edge_rotate_bound` | 754–409–309 | 61.7% | 57.8% | 28.1% |
+| 8 | `planner` | 803–490–179 | 60.6% | 43.8% | 13.3% |
+| 9 | `hybrid` | 786–493–193 | 60.0% | 39.1% | 14.8% |
+| 10 | `edge_peek` | 735–453–284 | 59.6% | 49.2% | 16.4% |
+| 11 | `edge_rotate_sweep` | 711–467–294 | 58.3% | 46.9% | 26.6% |
+| 12 | `utility` | 671–552–249 | 54.0% | 35.9% | 18.0% |
+| 13 | `planner_tempo` | 687–587–198 | 53.4% | 30.5% | 11.7% |
+| 14 | `kiter_finish` | 515–454–503 | 52.1% | 46.1% | 31.2% |
+| 15 | `planner_global` | 667–666–139 | 50.0% | 32.8% | 10.9% |
+| 16 | `kiter_jink` | 471–478–523 | 49.8% | 51.6% | 28.9% |
+| 17 | `guard` | 336–903–233 | 30.7% | 21.9% | 4.7% |
+| 18 | `legacy_aim` | 327–948–197 | 28.9% | 16.4% | 3.1% |
+| 19 | `guard_mutual` | 303–944–225 | 28.2% | 16.4% | 6.2% |
+| 20 | `legacy` | 311–964–197 | 27.8% | 16.4% | 3.9% |
+| 21 | `kiter_search` | 293–965–214 | 27.2% | 10.2% | 7.0% |
+| 22 | `kiter` | 266–1011–195 | 24.7% | 10.9% | 10.2% |
+| 23 | `orbit` | 202–1078–192 | 20.2% | 7.8% | 2.3% |
+| 24 | `evasive` | 215–1235–22 | 15.4% | 1.6% | 0.0% |
+
+- Kestrel had a positive record in all 23 matchups, including 60–1–3 vs
+  Legacy, 54–5–5 vs Planner Tempo, 48–5–11 vs Tenacious and 30–25–9 vs
+  Cascade. The top four were all new profiles with both timed peeks and
+  predictive footwork. Kestrel's weakest layout was Maze (73.4%); its
+  strongest was Pillars (89.1%). The decisive-game Bradley–Terry fit,
+  controlling for spawn side, put Kestrel +241 Elo relative to Tenacious.
+  Use the larger focused runs for individual matchups.
+- Restricting the comparison to the same 19 older opponents (1,216 fights
+  per profile), Tenacious scored 69.3% and Kestrel 85.8%. Kestrel won 964
+  of these games outright vs 716 for Tenacious.
+
+## 2026-12-14 21:38 — limit unproductive jump peeks
+
+- `pilot-20261214-kestrel-retest`, 512 fresh fights with Tenacious, 16 per
+  side on each map. Revised Kestrel 326–81–105, 73.9% (CI 70.9 to 76.9%).
+  It fired at least once in every bout. Jump releases rose from 576/2,428
+  attempts to 664/1,992 compared with the previous 512 direct bouts. Fights
+  with ≥15 jumps and no jump release fell from 12 to 4 (just one on Maze).
+  Maze timeouts remain common: 44/64 vs 42/64. This is a check on behaviour,
+  not evidence of a significant score change vs the first Kestrel.
+
+## 2026-12-14 21:41 — full Kestrel confirmation
+
+- `pilot-20261214-kestrel-confirm-shards8`, 192 rounds × 25 scenarios × 3
+  candidates, 14,400 fights with 1,096 draws and zero no-contact bouts.
+  Rematches used both sides of each map with the same schedule per candidate.
+  Intervals measure rematch uncertainty on this suite.
+
+| Test | Bouts/profile | Tenacious | Cascade | Kestrel | Kestrel − Tenacious (pp, 95% CI) |
+|---|---:|---:|---:|---:|---:|
+| All 25 | 4,800 | 79.0% | 87.8% | 88.3% | +9.35 (+8.3 to +10.4) |
+| Original 23 | 4,416 | 81.0% | 88.7% | 89.8% | +8.82 (+7.8 to +9.9) |
+| Six melee rush tests | 1,152 | 86.9% | 88.1% | 88.2% | +1.35 (−0.4 to +3.1) |
+| Three player proxies | 576 | 63.8% | 80.1% | 77.3% | +13.54 (+9.4 to +17.7) |
+| `player_proxy` | 192 | 79.2% | 86.2% | 88.8% | +9.64 (+4.3 to +14.9) |
+| `player_strafe` | 192 | 69.3% | 88.8% | 88.8% | +19.53 (+12.6 to +26.5) |
+| `player_pounce` | 192 | 43.0% | 65.4% | 54.4% | +11.46 (+2.4 to +20.5) |
+
+- W–L–D: Tenacious 3564–781–455, Cascade 4045–417–338, Kestrel 4089–408–303.
+  Kestrel won 85.2% outright, up from 74.3%. Bouts in which the ranger never
+  fired fell from 231 to 70. Of its 5,389 non-sprinting dodges, 1,575 used
+  a jump. Separately it released 2,000 shots during 6,057 vertical peeks.
+  Kestrel vs Tenacious: mean damage taken 10.4 vs 14.8 HP, duration 25.3 vs
+  29.9 seconds, movement planning 28.2 vs 33.0 μs/tick. Kestrel also gained
+  on `hp_disadvantage` (85.2 vs 56.5%), `blind_corner` (73.2 vs 56.0%) and
+  `known_peek` (58.9 vs 50.3%). There was no clear melee rush difference.
+- Against Cascade, Kestrel was +0.55pp overall (CI −0.3 to +1.4) and −2.78pp
+  on the three proxies (CI −6.3 to +0.8). In `player_pounce` it trailed by
+  10.94pp (CI −19.0 to −2.8), although only 38/192 fights had a jump peek.
+  Check this separately with more rounds before interpreting that difference.
+
+## 2026-12-14 21:44 — player-proxy rematches and default
+
+- `pilot-20261214-kestrel-players-shards8`, 6,912 fresh bouts. Each candidate
+  played each proxy 768 times: 24 starts per side on every one of 16 arenas.
+  There were 593 draws and zero no-contact bouts.
+
+| Test | Tenacious | Cascade | Kestrel | Kestrel − Tenacious (pp, 95% CI) |
+|---|---:|---:|---:|---:|
+| `player_proxy` | 76.6% | 86.8% | 88.5% | +11.91 (+9.0 to +14.8) |
+| `player_strafe` | 67.3% | 89.0% | 88.0% | +20.64 (+16.9 to +24.4) |
+| `player_pounce` | 40.0% | 59.4% | 60.6% | +20.57 (+16.4 to +24.8) |
+| All three | 61.3% | 78.4% | 79.0% | +17.71 (+15.6 to +19.8) |
+
+- W–L–D: Tenacious 1282–760–262, Cascade 1717–408–179, Kestrel 1745–407–152.
+  Kestrel took 13.55 HP per bout vs Tenacious's 20.22. The apparent disadvantage
+  vs Cascade on `player_pounce` did not repeat (+1.17pp, CI −2.8 to +5.2).
+  Pooling both runs' proxy bouts, Kestrel and Cascade were essentially tied
+  (−0.05pp, CI −1.6 to +1.5). These are scripted opponents, not human players.
+- Decision: promote `edge_rotate_kestrel` for its clear improvement over the
+  previous default across player proxies and the full suite, plus its stronger
+  direct duel results. Keep Cascade selectable. The build and all 45 required
+  GameTests passed with Kestrel as default.

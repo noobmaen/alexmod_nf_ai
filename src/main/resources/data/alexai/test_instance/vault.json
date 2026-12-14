@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:vault",
+  "environment": "alexai:vault",
+  "structure": "alexai:field",
+  "max_ticks": 55
+}

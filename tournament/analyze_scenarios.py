@@ -188,6 +188,13 @@ def main():
             print(f"{candidate:24}" + "".join(f"{v:10.2f}" for v in values)
                   + f"{cell['plan_us_tick']:10.1f}{cell['no_contact']:10d}")
         print()
+    if any("slipWalks" in cell["metrics"] for cell in overall.values()):
+        print("## Movement per bout (vaults included in walks)")
+        keys = ("slipWalks", "slipSprints", "slipVaults", "jumpPeeks", "jumpShots")
+        print(f"{'candidate':24}" + "".join(f"{key:>13}" for key in keys))
+        for candidate, cell in overall.items():
+            print(f"{candidate:24}" + "".join(f"{cell['metrics'].get(k, 0):13.2f}" for k in keys))
+        print()
     if platform_table is not None:
         print()
         print("## Score by starting spawn platform")

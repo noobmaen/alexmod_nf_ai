@@ -12,9 +12,15 @@ open field with `/summon alexai:ranger ~ ~ ~`. Start in Creative, move 60–100
 blocks away, then switch to Survival. Keep the ranger inside simulation distance.
 There is no natural spawning. Creative and Spectator players are ignored.
 
+Kestrel scored **88.3%** over 25 simulated scenarios, up from 79.0% for
+Tenacious. Its first version also led the [24-profile round-robin](EXPERIMENTS.md#2026-12-14-2137--24-profile-round-robin-across-generations)
+at 81.7%. Scores credit draws half; these are bot matchups. To compare the
+two in person on the [play server](#play-server), use `/alexai fight` and
+`/alexai fight edge_rotate_tenacious`.
+
 * **Sight:** a fully visible player can be spotted up to 112 blocks away. Vanilla
   visibility modifiers apply. A lost target is hunted around its last known
-  position. The default `edge_rotate_tenacious` tries a new region after three
+  position. The default ranger tries a new region after three
   seconds out of sight and remembers its opponent for up to two minutes.
   Outside duels `planner_global` allows 45 seconds and `planner_tempo` allows 15.
 * **Choosing fights:** the ranger treats its initial position as home. It limits
@@ -22,10 +28,13 @@ There is no natural spawning. Creative and Spectator players are ignored.
   earlier. After breaking off it remembers the area or direction for 20 seconds.
   A visible player who closes to within 10 blocks can still draw its attention.
 * **Movement:** against a visible bow user the ranger adjusts its distance
-  based on recent evasions and interruptions. Against a rusher it can turn
-  and sprint away for 15 ticks, at most once per 55 ticks. It uses
-  player walking speed, sprint acceleration and bow slowdown. It must stop
-  sprinting to draw, so a player can close the gap during a sustained chase.
+  based on recent evasions and interruptions. The default, **Kestrel**, can
+  hold a good long view, sidestep a visible arrow without losing a draw,
+  jump over a low one, or jump to regain sight over a low wall.
+  Against a rusher it can turn and sprint away, looking for room to keep
+  moving. It uses player walking speed, sprint acceleration and bow slowdown.
+  It must stop sprinting to draw, so a player can close the gap during a
+  sustained chase.
 * **Cover:** the ranger can break sight, draw behind nearby blocks and
   reappear. The [edge profiles](#cover-geometry-and-memory) specialize in
   short peeks around trees. `SightHistory` remembers the last visible position and
@@ -60,9 +69,11 @@ check escape movement, equipment changes, shooting a visible sword rusher
 and keeping a viable draw. `lane_change` and `lead_window` require follow-up
 shots after moving. `low_feet` checks acquiring and shooting a target whose
 feet are visible under a low canopy, and `aperture` and `layered_view` check a
-closing opening and a narrow one formed by two walls. The tests run in separate batches
-so each ranger can only see its own test player. There are 41 required
-GameTests in total.
+closing opening and a narrow one formed by two walls. `timed_peek`, `slip`,
+`vault` and `jump_peek` check the timing of cover movement, preserving a
+draw while dodging, and briefly regaining sight over a wall. Tests run in
+separate batches so each ranger can only see its own test player. There are
+45 required GameTests in total.
 
 Try the wider positioning experiment with
 `/summon alexai:ranger ~ ~ ~ {RangerProfile:"planner_global"}`.
@@ -108,9 +119,11 @@ The ranger's profiles are selectable the same way with
 `edge_rotate_predator`, `edge_rotate_tenacious`, `edge_rotate_anchor`,
 `edge_rotate_swerve`, `edge_rotate_sentinel`, `edge_rotate_provisioner`,
 `edge_rotate_whisper`, `edge_rotate_shallow_strike`, `edge_rotate_steadfast`,
-`edge_rotate_vigil`, `edge_rotate_bulwark`). The promoted default is
-`edge_rotate_tenacious`; `/summon alexai:ranger ~ ~ ~` uses it.
-`edge_rotate_strike` and the earlier `edge_rotate_bound` remain selectable.
+`edge_rotate_vigil`, `edge_rotate_bulwark`, `edge_rotate_sync`, `edge_rotate_slip`,
+`edge_rotate_flow`, `edge_rotate_vault`, `edge_rotate_patrol`, `edge_rotate_overwatch`,
+`edge_rotate_afterimage`, `edge_rotate_cascade`, `edge_rotate_kestrel`). The promoted default is
+`edge_rotate_kestrel`; `/summon alexai:ranger ~ ~ ~` uses it.
+`edge_rotate_tenacious`, `edge_rotate_strike` and `edge_rotate_bound` remain selectable.
 
 ### Combat inventory
 
@@ -155,7 +168,7 @@ For the blinded live series against the standard profile pool:
 ```
 
 The series gives each included variant two matches and the strong variants
-(`edge_rotate_tenacious`, `planner_tempo`, `planner`, `utility`) two extra. Labels are shuffled; the mapping is written under
+(`edge_rotate_kestrel`, `planner_tempo`, `planner`, `utility`) two extra. Labels are shuffled; the mapping is written under
 `tournament/results/live-<timestamp>/mapping.json` and not shown until the end.
 The sidebar tracks the current label, match number, player/ranger wins and
 remaining matches; each ranger has an aqua `Ranger <label>` nametag.
@@ -172,13 +185,13 @@ For a blinded 24-round test of the default and three experiments, use:
 
 ```sh
 ./gradlew runPlay -Pblind=true \
-  -Pprofiles=edge_rotate_bound,edge_rotate_selective,edge_rotate_strike,edge_rotate_master \
+  -Pprofiles=edge_rotate_tenacious,edge_rotate_vault,edge_rotate_cascade,edge_rotate_kestrel \
   -Prounds=6 -PotherRounds=6
 ```
 
 `-Pblind=true` hides the profile on the nametag, sidebar and round messages.
-The results still include the profile for each round. To try the combined
-profile directly, use `/alexai fight edge_rotate_master`.
+The results still include the profile for each round. To try the current
+default directly, use `/alexai fight`.
 
 For a focused tree-cover comparison, start the play server with:
 
@@ -204,7 +217,7 @@ the arena tournament: it builds the same 16-arena map as the headless harness
 (now floating at `y=30`), teleports the player into a random arena for each
 round, alternates which corner the player starts from, and pits them against
 the selected bots in shuffled order. Four benchmark
-variants (`edge_rotate_tenacious`, `planner_tempo`, `planner`, `utility`) get 5 rounds each; all other
+variants (`edge_rotate_kestrel`, `planner_tempo`, `planner`, `utility`) get 5 rounds each; all other
 ranger and melee variants get 2. Rounds end on death, leaving the arena or a
 2-minute cap. The sidebar shows progress and score; results and a per-profile
 summary are written to `tournament/results/play-<timestamp>/`.
@@ -325,7 +338,7 @@ Ranger and melee tactics can be compared headlessly:
   bow opponent still gets the close-out.
 * The [player-style experiments](#player-style-positioning-experiments)
   test escape routes, changes of angle, pressure and narrow openings.
-* `bench_camper`, `bench_locked`, `bench_erratic`, `bench_bait`, `bench_sustain` and
+* `bench_camper`, `bench_locked`, `bench_erratic`, `bench_skirmisher`, `bench_bait`, `bench_sustain` and
   `bench_feign` are benchmark opponents, not candidates. They reproduce the
   habits that exploit a static AI and are excluded from the default lists.
 * `hybrid` switches from utility to lookahead after interruptions, repeated
@@ -361,7 +374,8 @@ The headless server uses port 25566 so it can start while `runPlay` uses 25565.
 Run a ranger-vs-ranger round-robin (different variants, never self-play):
 
 ```sh
-./gradlew runTournament -Pmode=ranger -Prounds=32 -Pticks=1600 -Pconcurrent=16 -Psprint=true
+./gradlew runTournament -Pmode=ranger -Prounds=32 -Pticks=1600 -Pconcurrent=16 -Psprint=true \
+  -Pprofiles=legacy,planner,edge_rotate_tenacious,edge_rotate_cascade,edge_rotate_kestrel
 ```
 
 Run ranger-vs-melee:
@@ -422,6 +436,18 @@ The launcher always uses eight shards; `ROUNDS` should be divisible by 16.
 Single-server `runTournament` still works, and its manual
 `-Pshard`/`-Pshards` split remains available.
 
+To compare 24 variants on the same maps, with two fights per side
+on each map (17,664 bouts), run:
+
+```sh
+ROUNDS=64 TRACES=false HEAP=1100M \
+PROFILES=legacy,legacy_aim,guard,guard_mutual,kiter,kiter_search,evasive,orbit,\
+kiter_jink,kiter_finish,utility,planner,planner_tempo,planner_global,hybrid,\
+edge_peek,edge_rotate_sweep,edge_rotate_bound,edge_rotate_strike,edge_rotate_tenacious,\
+edge_rotate_flow,edge_rotate_vault,edge_rotate_cascade,edge_rotate_kestrel \
+./tournament/parallel.sh
+```
+
 For richer statistics than `compare.py`, the repository includes a persistent
 analysis environment at `tournament/.venv` (ignored by Git, recreated by the
 script):
@@ -431,13 +457,16 @@ tournament/analysis-env.sh          # once per checkout; idempotent
 
 # Any round-robin or echo of several variants:
 tournament/.venv/bin/python tournament/analyze_roundrobin.py \
-  tournament/results/pilot-.../aggregated --reference edge_rotate
+  tournament/results/pilot-.../aggregated --reference edge_rotate_tenacious --matrix
 
 # The 2x2x2 edge tuning cells (movePost, swapSide, deepPeek):
 tournament/.venv/bin/python tournament/analyze_factorial.py \
   tournament/results/pilot-.../aggregated --write
 ```
 
+`--matrix` writes `matchups.csv` and a colour-coded `matchups.svg` beside the
+results, ordered by score. Each cell is the row profile's score percentage
+against the column profile. Hover over a cell in a browser for the exact pairing.
 `analyze_roundrobin.py` fits Bradley-Terry strengths (cluster-robust by
 pairing), decisive win rates, paired score effects, per-arena-group effects,
 peek rates and timeout rates. `analyze_factorial.py` reports the factorial
@@ -458,6 +487,8 @@ Repeat with `-PrangerMelee=false` for a bow-only control, or use
 `-Pprofiles=planner_tempo,planner_tempo:bow` to vary only the loadout within
 one pairing. Replace the example directory with the actual run directory.
 `--by opponent`, `--by arena`, `--by terrain` and `--by opening` split the results.
+`--arena` accepts a layout prefix such as `maze` or `maze-2`. With
+`TRACES=false`, `compare.py` reports `-` for the trace-only measurements.
 The open terrain group is plains and hills. The opening split uses
 eye-to-eye visibility at spawn. `noContact` counts bouts where neither side
 acquired the other. `firstTick` averages the tick of first acquisition among
@@ -676,6 +707,7 @@ The benchmark opponents are separate profiles:
 | `bench_camper` | Holds one post forever, never rotates, aims at your habitual opening |
 | `bench_locked` | Returns to a calibrated position and limits aim changes while tracking |
 | `bench_erratic` | Commits to irregular player-like action sequences |
+| `bench_skirmisher` | Strafes or plants through a draw, switches to a sword against nearby or wounded opponents |
 | `bench_bait` | Breaks contact on approach, waits, then returns |
 | `bench_sustain` | Hides and regenerates when wounded |
 | `bench_feign` | Looks beaten, then turns when followed |
@@ -706,6 +738,22 @@ Available scenarios:
 * `locked_angle`, `layered_aperture`, `wounded_camper`, `recovering_retreat`
 * `player_proxy` (mobile erratic archer with 20 HP and full iron armour, a
   higher-durability stand-in for the observed player behaviour)
+* `player_strafe`, `player_pounce` (20 HP skirmisher in full iron starting
+  on visible ground where possible). The skirmisher changes its movement
+  every 12–35 ticks, sometimes standing still, keeps drawing through short
+  occlusions, and switches to an iron sword inside 7 blocks, or 12 when
+  its opponent is below 45% HP. `player_pounce` starts closer with the
+  candidate at 40% HP. Both use the normal ranger inventory and hunger rules.
+
+Use `-Pscenarios=all` or `SCENARIOS=all` for the whole suite. For example:
+
+```sh
+ROUNDS=192 TRACES=false HEAP=1100M SCENARIOS=all \
+PROFILES=edge_rotate_tenacious,edge_rotate_cascade,edge_rotate_kestrel \
+./tournament/parallel.sh
+python3 tournament/analyze_scenarios.py tournament/results/pilot-YYYYMMDD-HHMMSS-shards8 \
+  --paired --reference edge_rotate_tenacious
+```
 
 All shards, both spawn sides and the arena rotation still apply. The scenario
 name and candidate are written to `bouts.jsonl`, and `summary.md` gains a
@@ -798,8 +846,30 @@ initiative and aperture behaviors together form `edge_rotate_master`.
   wounded. In a 5,632-bout comparison it scored 78.3% vs strike 79.4%
   (paired −1.1pp, interval −3.1 to +1.0), with no-contact eliminated after
   the town spawn fix; it remains experimental.
-* `edge_rotate_tenacious` (default) re-plans an escape immediately while a
+* `edge_rotate_tenacious` re-plans an escape immediately while a
   melee threat is still within 6 blocks instead of pausing to redraw.
+* `edge_rotate_sync` starts the step around a post while still drawing.
+  It estimates the distance to the first unobstructed view, leaving a
+  margin for momentum. The opponent can see a shoulder before the ranger
+  sees out. Release still requires a full draw, sight and a clear trajectory.
+* `edge_rotate_slip` estimates where an observed arrow will cross the
+  ranger's hitbox. It chooses the shorter way out accounting for drift,
+  checks the ground and tries the other side if blocked. When the remaining
+  draw and the faster steps after release leave enough time, it keeps
+  drawing instead of cancelling for a sprint. `edge_rotate_flow` combines
+  Slip and Sync, both based on Tenacious. `slipWalks` counts non-sprinting
+  dodges (including `slipVaults`); `slipSprints` counts sprinting ones.
+* `edge_rotate_vault` adds a jump during the draw for low crossings with
+  headroom. `edge_rotate_afterimage` instead keeps the dodge active for up
+  to ten ticks after losing sight of the opponent. It still needs to see
+  the incoming arrow.
+* `edge_rotate_patrol` gives Tenacious a chance to hold high ground at
+  range before closing. `edge_rotate_overwatch` adds this to Flow.
+  `edge_rotate_cascade` combines Overwatch, Vault and Afterimage.
+  `edge_rotate_kestrel` also tries to look over a low wall at the top
+  of a jump when the last sighting suggests an opening. If two jumps at
+  the same angle don't produce a shot, it looks for a new lane. `jumpPeeks` and
+  `jumpShots` in the metrics count attempts and releases.
 * `edge_rotate_watch` holds a prepared bow draw through 24 ticks of occlusion;
   `edge_rotate_precise` uses unsmoothed per-tick target motion for arrow lead.
   Both tied strike in testing and remain experimental.
@@ -905,8 +975,8 @@ recovered 12.4 and 11.5 HP respectively, versus 11.2 HP against bound.
 Across `equal_open`, `equal_forest` and `erratic_mobile`, selective scored
 73.9% versus 77.1% for bound (difference −3.2 points, interval −6.6 to +0.3).
 `edge_rotate_bound` was the default during these early comparisons; later
-128-round runs promoted `edge_rotate_strike` and then `edge_rotate_tenacious`
-(the current default). See [EXPERIMENTS.md](EXPERIMENTS.md) for those results.
+128-round runs promoted `edge_rotate_strike` and then `edge_rotate_tenacious`.
+See [EXPERIMENTS.md](EXPERIMENTS.md) for those results.
 Human play samples are still small, so further live series remain useful.
 
 ```sh
@@ -984,7 +1054,10 @@ combatants relative to the defender's internal stairs, and
 `covered_rush`/`zigzag_rush` route from the attacker's actual stair landing
 and climb the defender's actual stair direction. `ArenaBuilder.validate`
 checks every platform footprint and stair landing against the arena bounds at
-startup. A ranger whose local route fails still stops instead of sprinting
+startup. Before contact, `BoutSurvey` interleaves its original circuit with
+a widening spiral after the first five waypoints. This gives both sides
+alternatives when the centre is inside a ridge or unreachable from a canyon.
+A ranger whose local route fails still stops instead of sprinting
 in place; before that older change `edge_rotate vs planner_tempo` drew all 64
 bouts at 0 shots, after it 46-16-2 with 10.3 shots per bout.
 

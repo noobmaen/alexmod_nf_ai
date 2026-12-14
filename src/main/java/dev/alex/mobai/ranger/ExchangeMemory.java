@@ -13,6 +13,8 @@ public final class ExchangeMemory {
         public int escapeStarts, escapes, exitTicks, laneStarts, laneChanges, laneShots, repeatedLaneHits;
         public int initiativeStarts, initiativeTicks, initiativeShots, apertureTicks, apertureShots;
         public int breakoutStarts, descents, breakouts;
+        public int jumpPeeks, jumpShots;
+        public int slipSprints, slipWalks, slipVaults;
         public int leadShots, longestLeadDrought, blockedShots;
         public float contactDamage, recoveredDuringLead;
     }
@@ -103,6 +105,7 @@ public final class ExchangeMemory {
         else if (action.equals("lane") || tick <= followupUntil) metrics.laneShots++;
         followupUntil = -1;
         if (action.equals("aperture")) metrics.apertureShots++;
+        if (action.equals("jump_peek")) metrics.jumpShots++;
         leadAge = dry = blocked = 0;
     }
 

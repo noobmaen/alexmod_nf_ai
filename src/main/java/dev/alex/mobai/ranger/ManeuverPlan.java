@@ -34,18 +34,40 @@ final class ManeuverPlan {
     private boolean holdWindow;
     private Vec3 exit;
     private int nextExitScan;
+    private int jumpUntil;
+    private int nextJump;
+    private Vec3 jumpFrom;
+    private Vec3 jumpTarget;
+    private int jumpsWithoutShot;
 
     boolean escaping() { return intent == Intent.ESCAPE || breakout.active(); }
+
+    boolean jumpPeeking(int now) { return now < jumpUntil; }
 
     void released(Ranger mob) {
         if (intent != null) stop(mob);
         drawUntil = 0;
+        jumpUntil = 0;
+        jumpsWithoutShot = 0;
         aperture.released(mob.tickCount);
     }
 
     boolean tick(ServerLevel level, Ranger mob, SightHistory sight, OpponentModel opponent,
                  RangerPlan movement, EdgePlan edge) {
         ExchangeMemory memory = mob.exchanges;
+        boolean failedWindow = false;
+        if (mob.profile() == RangerProfile.EDGE_ROTATE_KESTREL && intent == null
+                && (edge == null || !edge.active())) {
+            // A glimpse can refresh the last sighting every jump without
+            // ever giving us time to fire. Try twice, then change the angle.
+            if (jumpsWithoutShot > 0 && (jumpFrom.distanceToSqr(mob.position()) > 4
+                    || jumpTarget.distanceToSqr(sight.lastSeen) > 9)) jumpsWithoutShot = 0;
+            failedWindow = jumpsWithoutShot >= 2 && !jumpPeeking(mob.tickCount);
+            if (!failedWindow && jumpPeek(level, mob, sight)) {
+                aperture.reset();
+                return true;
+            }
+        }
         if (mob.profile() == RangerProfile.EDGE_ROTATE_BREAKOUT && intent == null
                 && breakout.tick(level, mob, sight, opponent, movement)) {
             aperture.reset();
@@ -140,7 +162,7 @@ final class ManeuverPlan {
                 && mob.getHealth() * mob.getTarget().getMaxHealth()
                     < mob.getTarget().getHealth() * mob.getMaxHealth();
         boolean lane = profile.avoidsLanes() && !deficit
-                && (risk >= 9 || risk >= 5 && (opponent.stationary() || !memory.mobileDuel())
+                && (failedWindow || risk >= 9 || risk >= 5 && (opponent.stationary() || !memory.mobileDuel())
                 || opponent.stationary() && memory.stalled() && (sight.unseen > 25 || sight.partialTicks > 0));
         boolean press = profile.initiative() && !deficit && memory.leadAge() >= 30
                 && (sight.unseen > 30 || sight.partialTicks > 10 || memory.stalled() || memory.leadAge() >= 60);
@@ -151,6 +173,35 @@ final class ManeuverPlan {
         }
         return profile.apertures() && !usingCover && !lane && risk < 4 && gap > 8 && sight.unseen <= 24
                 && aperture.tick(level, mob, sight);
+    }
+
+    /** A lateral search can't see over a long, low wall. Try a short vertical
+     * window only if the last sighting would actually clear at jump height. */
+    private boolean jumpPeek(ServerLevel level, Ranger mob, SightHistory sight) {
+        int now = mob.tickCount;
+        if (!mob.getUseItem().is(Items.BOW) || mob.getTicksUsingItem() < 15
+                || sight.lastSeen.distanceToSqr(mob.getEyePosition()) < 8 * 8) return false;
+        if (!jumpPeeking(now)) {
+            if (now < nextJump || !mob.onGround() || sight.unseen > 28
+                    || sight.unseen < 2 && !mob.exchanges.obstructedRepeatedly()
+                    || mob.getDeltaMovement().horizontalDistance() > 0.045) return false;
+            nextJump = now + 4;
+            Vec3 apex = mob.getEyePosition().add(0, 1.15, 0);
+            if (!level.noCollision(mob, mob.getBoundingBox().expandTowards(0, 1.3, 0))
+                    || !PositionQuery.clearSight(level, mob, apex, sight.lastSeen)
+                    || !RangerBow.preview(level, mob, apex, sight)) return false;
+            mob.getJumpControl().jump();
+            mob.exchanges.metrics.jumpPeeks++;
+            jumpFrom = mob.position();
+            jumpTarget = sight.lastSeen;
+            jumpsWithoutShot++;
+            nextJump = now + 32;
+            jumpUntil = now + 10;
+        }
+        mob.exchanges.action = "jump_peek";
+        mob.setSprinting(false);
+        mob.edgeStep(mob.position());
+        return true;
     }
 
     private void stop(Ranger mob) {

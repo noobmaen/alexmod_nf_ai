@@ -25,6 +25,7 @@ final class EdgePlan {
     private int avoidUntil;
     private int counterWait;
     private int nextArrowScan;
+    private int peekLead;
 
     boolean canDraw() {
         return edge == null || phase == Phase.HIDE || phase == Phase.PEEK;
@@ -155,6 +156,7 @@ final class EdgePlan {
                 if (tuning.swapSide() && switchSide(level, mob, eye)) return true;
             }
             phase = Phase.HIDE;
+            peekLead = mob.profile().timedPeek() ? coveredTravel(level, mob, eye) : 0;
             // Reappearance timing is itself a tell. After a punished peek,
             // return at a less regular interval instead of the same cadence.
             int wait = 36;
@@ -163,7 +165,7 @@ final class EdgePlan {
             }
             deadline = now + wait;
         }
-        if (mob.isUsingItem() && mob.getTicksUsingItem() >= 20) {
+        if (mob.isUsingItem() && mob.getTicksUsingItem() >= 20 - peekLead) {
             if (!CoverEdge.clearWalk(level, mob, mob.position(), edge.peek())) return abandon(mob);
             if (tuning.counterFire() && readyToLoose(mob) && counterWait++ < 12) {
                 // Stepping out into a fully drawn bow trades shots at best. Wait
@@ -185,6 +187,23 @@ final class EdgePlan {
             mob.edgeStep(edge.hide());
         }
         return true;
+    }
+
+    /** Overlap the last part of the draw with the blind part of the step.
+     * Find the tangent to the post, not the end of the peek (which includes
+     * spare travel). Round down and leave a tick of margin for momentum. */
+    private int coveredTravel(ServerLevel level, Ranger mob, Vec3 eye) {
+        var column = CoverMemory.column(level, edge.post());
+        Vec3 start = mob.getEyePosition();
+        Vec3 end = edge.peek().add(0, mob.getEyeHeight(), 0);
+        double low = 0, high = 1;
+        for (int i = 0; i < 6; i++) {
+            double mid = (low + high) / 2;
+            if (column.clip(start.lerp(end, mid), eye).isPresent()) low = mid;
+            else high = mid;
+        }
+        // On ordinary ground a drawing ranger walks about 0.043 blocks/tick.
+        return Math.clamp((int) (low * start.distanceTo(end) / 0.043) - 1, 0, 16);
     }
 
     void released(ServerLevel level, Ranger mob, SightHistory sight) {

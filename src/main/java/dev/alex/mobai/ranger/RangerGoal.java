@@ -333,10 +333,13 @@ final class RangerGoal extends Goal {
         if (mob.tickCount < nextDraw) return;
         if (!mob.isUsingItem()) {
             mob.startUsingItem(InteractionHand.MAIN_HAND);
-        } else if (visible && mob.getTicksUsingItem() >= 20 && mob.tickCount >= nextAttempt) {
+        } else if (visible && mob.getTicksUsingItem() >= 20) {
+            // The arc may clear for only one tick near the top of a jump.
+            boolean jumping = maneuvering && maneuver.jumpPeeking(mob.tickCount);
+            if (!jumping && mob.tickCount < nextAttempt) return;
             boolean peek = edge != null && edge.peeking();
             if (!peek && sight.exposed < 2) return;
-            nextAttempt = mob.tickCount + (peek ? 1 : 4);
+            nextAttempt = mob.tickCount + (peek || jumping ? 1 : 4);
             if (RangerBow.release(level, mob, target, sight.motion, lockedAim)) {
                 if (maneuver != null) maneuver.released(mob);
                 mob.exchanges.shot(mob);
@@ -402,6 +405,10 @@ final class RangerGoal extends Goal {
         boolean engage = ranged
                 ? sword && mob.tickCount < chaseUntil && gap < 4 * 4
                 : gap <= 3.5 * 3.5 || sword && mob.tickCount < chaseUntil && gap < 8 * 8;
+        if (visible && mob.profile() == RangerProfile.BENCH_SKIRMISHER) {
+            double commit = target.getHealth() < target.getMaxHealth() * 0.45 ? 12 : 7;
+            engage = gap <= commit * commit || sword && mob.tickCount < chaseUntil && gap < 14 * 14;
+        }
         if (mob.profile().escapes() && !mob.exchanges.mobileDuel() && !noBow && !mob.exchanges.canTrade(mob)) {
             // A trapped ranger may defend itself, but never chase the knockback.
             canSwitch = visible && mob.isWithinMeleeAttackRange(target);

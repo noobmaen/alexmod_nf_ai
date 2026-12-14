@@ -42,7 +42,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
     parser.add_argument("--against", help="comma-separated common opponents")
-    parser.add_argument("--arena", help="exact map name, e.g. ruins or ruins-2")
+    parser.add_argument("--arena", help="map name or layout prefix, e.g. ruins or ruins-2")
     parser.add_argument("--by", choices=("opponent", "arena", "terrain", "opening"))
     args = parser.parse_args()
     if not (args.run / "summary.md").is_file():
@@ -52,21 +52,25 @@ def main():
     with (args.run / "bouts.jsonl").open() as bouts:
         for line in bouts:
             r = json.loads(line)
-            if args.arena and r["arena"] != args.arena:
+            if args.arena and r["arena"] != args.arena and not r["arena"].startswith(args.arena + "-"):
                 continue
             if opponents and not {r["left"], r["right"]}.intersection(opponents):
                 continue
-            stats = trace(args.run / f"round-{r['round']:02d}.jsonl")
+            path = args.run / f"round-{r['round']:02d}.jsonl"
+            stats = trace(path) if path.is_file() else None
             for key, side, opposite in (("a", "Left", "Right"), ("b", "Right", "Left")):
                 name, other = r[side.lower()], r[opposite.lower()]
                 if name in ("rush", "cover", "edge") or (opponents and other not in opponents):
                     continue
                 arena = r["arena"].split("-")[0]
-                terrain = "open" if arena in ("plains", "pit") else "obstructed"
+                terrain = "open" if arena in ("plains", "hills", "pillars", "pit") else "obstructed"
                 opening = "blocked" if r.get("blockedStart") else "clear" if "blockedStart" in r else "unknown"
                 split = {"arena": arena, "terrain": terrain, "opponent": other, "opening": opening}.get(args.by, "")
                 c = groups[name, split]
-                c.update(stats[key])
+                if stats is not None:
+                    c.update(stats[key])
+                    c["traced"] += 1
+                    c["tracedShots"] += r["shots" + side]
                 if "firstContact" in r:
                     c["noContact"] += r["firstContact"] < 0
                     if r["firstContact"] >= 0:
@@ -93,8 +97,8 @@ def main():
     for (name, split), c in sorted(groups.items()):
         n, w, d = c["games"], c["wins"], c["draws"]
         print(name, split or "all", w, n - w - d, d, ratio(100 * w + 50 * d, n),
-              ratio(c["dealt"], n), ratio(c["taken"], n), c["hits"], ratio(c["cancel"], c["shots"]),
-              ratio(100 * c["stalled"], n), ratio(100 * c["recoveries"], c["streaks"]),
+               ratio(c["dealt"], n), ratio(c["taken"], n), c["hits"], ratio(c["cancel"], c["tracedShots"]),
+               ratio(100 * c["stalled"], c["traced"]), ratio(100 * c["recoveries"], c["streaks"]),
               ratio(c["delay"], c["recoveries"]), ratio(100 * c["idle"], c["exposed"]),
               ratio(c["nanos"], 1000 * c["ticks"]), c.get("noContact", "-"), ratio(c["first"], c["contacts"]),
               c["peeks"], c["changes"], c["swaps"], c["tries"],

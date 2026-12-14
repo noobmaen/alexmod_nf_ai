@@ -134,12 +134,28 @@ public enum RangerProfile {
     EDGE_ROTATE_VIGIL("edge_rotate_vigil"),
     /** Tenacious that avoids offensive flanking maneuvers while behind on health. */
     EDGE_ROTATE_BULWARK("edge_rotate_bulwark"),
+    /** Tenacious with timed movement out of cover, predictive footwork, or both. */
+    EDGE_ROTATE_SYNC("edge_rotate_sync"),
+    EDGE_ROTATE_SLIP("edge_rotate_slip"),
+    EDGE_ROTATE_FLOW("edge_rotate_flow"),
+    /** Flow with draw-preserving hops over low incoming arrows. */
+    EDGE_ROTATE_VAULT("edge_rotate_vault"),
+    /** Give an open long-range exchange a chance before closing the gap. */
+    EDGE_ROTATE_PATROL("edge_rotate_patrol"),
+    EDGE_ROTATE_OVERWATCH("edge_rotate_overwatch"),
+    /** Flow that keeps watching incoming arrows when the opponent ducks away. */
+    EDGE_ROTATE_AFTERIMAGE("edge_rotate_afterimage"),
+    /** Vault with short blind-side evasion and long-distance initiative. */
+    EDGE_ROTATE_CASCADE("edge_rotate_cascade"),
+    /** Cascade with an extra vertical opening over low obstacles. */
+    EDGE_ROTATE_KESTREL("edge_rotate_kestrel"),
     EDGE_ROTATE_LOOKAHEAD("edge_rotate_lookahead"),
     BENCH_LOCKED("bench_locked"),
     /** Benchmark: holds one post forever and aims at the habitual opening. */
     BENCH_CAMPER("bench_camper", true, true, false, false, false, false, false, true, false, 26),
     /** Benchmark: short, irregular player-like action sequences. */
     BENCH_ERRATIC("bench_erratic", false, true, false, false, false, true, true, true, true, 23),
+    BENCH_SKIRMISHER("bench_skirmisher", false, true, false, false, false, true, false, true, true, 18),
     /** Benchmark: breaks contact on approach, waits, then returns. */
     BENCH_BAIT("bench_bait", true, true, false, false, false, false, true, true, true, 23),
     /** Benchmark: hides and regenerates when wounded. */
@@ -148,7 +164,7 @@ public enum RangerProfile {
     BENCH_FEIGN("bench_feign", true, true, false, false, false, true, true, true, true, 23),
     HYBRID("hybrid");
 
-    public static final RangerProfile DEFAULT = EDGE_ROTATE_TENACIOUS;
+    public static final RangerProfile DEFAULT = EDGE_ROTATE_KESTREL;
 
     // Experimental edge settings, kept immutably shared so ticks allocate none.
     private static final EdgeTuning QUICK = new EdgeTuning(1, 0, 0.08, 0.08, true, true);
@@ -210,15 +226,7 @@ public enum RangerProfile {
 
     boolean selective() {
         return this == EDGE_ROTATE_SELECTIVE || this == EDGE_ROTATE_BREAKOUT
-                || this == EDGE_ROTATE_STRIKE || this == EDGE_ROTATE_VOLLEY
-                || this == EDGE_ROTATE_BREAKAWAY || this == EDGE_ROTATE_WARDEN
-                || this == EDGE_ROTATE_WATCH || this == EDGE_ROTATE_PRECISE
-                || this == EDGE_ROTATE_PREDATOR || this == EDGE_ROTATE_TENACIOUS
-                || this == EDGE_ROTATE_ANCHOR || this == EDGE_ROTATE_SWERVE
-                || this == EDGE_ROTATE_SENTINEL || this == EDGE_ROTATE_PROVISIONER
-                || this == EDGE_ROTATE_WHISPER || this == EDGE_ROTATE_SHALLOW_STRIKE
-                || this == EDGE_ROTATE_STEADFAST || this == EDGE_ROTATE_VIGIL
-                || this == EDGE_ROTATE_BULWARK;
+                || shootsRushers();
     }
 
     /** Use raw per-tick observed motion instead of smoothing the target velocity. */
@@ -231,12 +239,10 @@ public enum RangerProfile {
         return this == EDGE_ROTATE_STRIKE || this == EDGE_ROTATE_VOLLEY
                 || this == EDGE_ROTATE_BREAKAWAY || this == EDGE_ROTATE_WARDEN
                 || this == EDGE_ROTATE_WATCH || this == EDGE_ROTATE_PRECISE
-                || this == EDGE_ROTATE_PREDATOR || this == EDGE_ROTATE_TENACIOUS
+                || this == EDGE_ROTATE_PREDATOR || tenaciousEscape()
                 || this == EDGE_ROTATE_ANCHOR || this == EDGE_ROTATE_SWERVE
                 || this == EDGE_ROTATE_SENTINEL || this == EDGE_ROTATE_PROVISIONER
-                || this == EDGE_ROTATE_WHISPER || this == EDGE_ROTATE_SHALLOW_STRIKE
-                || this == EDGE_ROTATE_STEADFAST || this == EDGE_ROTATE_VIGIL
-                || this == EDGE_ROTATE_BULWARK;
+                || this == EDGE_ROTATE_WHISPER || this == EDGE_ROTATE_SHALLOW_STRIKE;
     }
 
     /** Leave cover briefly to sidestep an arrow predicted to hit. */
@@ -247,7 +253,37 @@ public enum RangerProfile {
     /** Continue an escape immediately while a melee threat is still close. */
     boolean tenaciousEscape() {
         return this == EDGE_ROTATE_TENACIOUS || this == EDGE_ROTATE_STEADFAST
-                || this == EDGE_ROTATE_VIGIL || this == EDGE_ROTATE_BULWARK;
+                || this == EDGE_ROTATE_VIGIL || this == EDGE_ROTATE_BULWARK
+                || timedPeek() || predictiveStep() || this == EDGE_ROTATE_PATROL;
+    }
+
+    boolean timedPeek() {
+        return this == EDGE_ROTATE_SYNC || flow();
+    }
+
+    boolean predictiveStep() {
+        return this == EDGE_ROTATE_SLIP || flow();
+    }
+
+    private boolean flow() {
+        return this == EDGE_ROTATE_FLOW || vault() || this == EDGE_ROTATE_OVERWATCH
+                || this == EDGE_ROTATE_AFTERIMAGE;
+    }
+
+    boolean vault() {
+        return this == EDGE_ROTATE_VAULT || cascade();
+    }
+
+    boolean watchCrossing() {
+        return this == EDGE_ROTATE_AFTERIMAGE || cascade();
+    }
+
+    boolean holdRange() {
+        return this == EDGE_ROTATE_PATROL || this == EDGE_ROTATE_OVERWATCH || cascade();
+    }
+
+    private boolean cascade() {
+        return this == EDGE_ROTATE_CASCADE || this == EDGE_ROTATE_KESTREL;
     }
 
     /** Suppress offensive flanking while behind on normalised health. */
@@ -303,6 +339,7 @@ public enum RangerProfile {
         return switch (this) {
             case BENCH_CAMPER -> BenchmarkStyle.CAMPER;
             case BENCH_ERRATIC -> BenchmarkStyle.ERRATIC;
+            case BENCH_SKIRMISHER -> BenchmarkStyle.SKIRMISHER;
             case BENCH_BAIT -> BenchmarkStyle.BAIT;
             case BENCH_SUSTAIN -> BenchmarkStyle.SUSTAIN;
             case BENCH_FEIGN -> BenchmarkStyle.FEIGN;

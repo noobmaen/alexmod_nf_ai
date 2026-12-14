@@ -23,6 +23,35 @@ final class BenchmarkPlan {
     private BlockPos hide;
     private int until;
     private int retry;
+    private int turn;
+    private int side;
+
+    /** Unlike the erratic control, don't sprint-cancel a draw at random.
+     * Strafe for a variable interval, occasionally plant, and let the normal
+     * navigation planner pursue a sighting that doesn't reappear. */
+    boolean strafe(ServerLevel level, Ranger mob, SightHistory sight, RangerPlan movement) {
+        int now = mob.tickCount;
+        if (sight.unseen > 16 || mob.getEyePosition().distanceToSqr(sight.lastSeen) > 42 * 42) {
+            return movement.maneuver(level, mob, sight, true, sight.unseen > 0, 18);
+        }
+        if (now >= turn) {
+            turn = now + 12 + mob.getRandom().nextInt(24);
+            if (mob.getRandom().nextInt(3) == 0) side = 0;
+            else if (side == 0) side = mob.getRandom().nextBoolean() ? 1 : -1;
+            else side = -side;
+        }
+        mob.getNavigation().stop();
+        if (side != 0 && mob.onGround()) {
+            Vec3 forward = sight.lastSeen.subtract(mob.position()).horizontal().normalize();
+            Vec3 dest = mob.position().add(new Vec3(-forward.z, 0, forward.x).scale(side * 0.9));
+            if (CoverEdge.clearWalk(level, mob, mob.position(), dest)) mob.edgeStep(dest);
+            else {
+                side = 0;
+                turn = now + 4;
+            }
+        }
+        return false;
+    }
 
     boolean tick(ServerLevel level, Ranger mob, SightHistory sight, RangerPlan movement) {
         BenchmarkStyle style = mob.profile().benchmark();

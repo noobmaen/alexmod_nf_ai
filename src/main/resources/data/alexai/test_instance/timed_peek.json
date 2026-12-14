@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:timed_peek",
+  "environment": "alexai:timed_peek",
+  "structure": "alexai:field",
+  "max_ticks": 110
+}

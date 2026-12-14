@@ -16,6 +16,7 @@ final class TacticalPlan {
     private int until;
     private Action action = Action.DRAW;
     private Vec3 stepEnd;
+    private SlipPlan slip;
 
     boolean wantsMelee() {
         return action == Action.MELEE;
@@ -38,14 +39,22 @@ final class TacticalPlan {
                 return true;
             }
         }
-        if (sight.unseen > 0 || sight.partialTicks > 0) {
+        boolean blind = sight.unseen > 0 || sight.partialTicks > 0;
+        if (mob.profile().predictiveStep() && (!blind || mob.profile().watchCrossing() && sight.unseen <= 10)) {
+            if (slip == null) slip = new SlipPlan();
+            if (slip.tick(level, mob, charge, cooldown, model)) {
+                action = Action.DRAW;
+                return slip.sprint(now);
+            }
+        }
+        if (blind) {
             action = Action.DRAW;
             // Pre-charge while crossing a short blind spot, then peek at walking speed.
             return movement.maneuver(level, mob, sight, sight.unseen > 40 && gap > 12, true, 10);
         }
 
         Vec3 escape = null;
-        if (now >= nextScan) {
+        if (!mob.profile().predictiveStep() && now >= nextScan) {
             nextScan = now + 2;
             escape = RangerPlan.incomingArrow(level, mob);
         }
@@ -101,6 +110,16 @@ final class TacticalPlan {
         // Don't keep trying to shorten the distance at the edge of the home range.
         boolean canAdvance = mob.getHomePosition().distToCenterSqr(mob.position()) < 32 * 32;
         boolean push = action == Action.PRESS || tempo && (gap > 36 || cooldown > 0 && gap > range + 2);
+        if (mob.profile().holdRange() && gap > 20 && gap < 62
+                && misses < 2 && !mob.exchanges.obstructedRepeatedly()) {
+            // Hold elevation while the exchange is productive. After two
+            // misses, resume the ordinary advance to shorten the distance.
+            if (mob.getEyeY() >= sight.lastSeen.y - 0.5 && mob.hurtTime == 0) {
+                mob.getNavigation().stop();
+                return false;
+            }
+            push = cooldown > 0;
+        }
         boolean sprint = gap > 76 || canAdvance && push;
         return movement.maneuver(level, mob, sight, sprint, false, range);
     }
