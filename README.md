@@ -101,7 +101,7 @@ The ranger's profiles are selectable the same way with
 `edge_rotate_initiative`, `edge_rotate_aperture`, `edge_rotate_lookahead`,
 `edge_rotate_master`, `edge_rotate_selective`, `edge_rotate_breakout`,
 `edge_rotate_strike`, `edge_rotate_volley`, `edge_rotate_breakaway`,
-`edge_rotate_warden`, `edge_rotate_watch`). The promoted default is `edge_rotate_bound`;
+`edge_rotate_warden`, `edge_rotate_watch`, `edge_rotate_precise`). The promoted default is `edge_rotate_bound`;
 `/summon alexai:ranger ~ ~ ~` uses it.
 
 ### Combat inventory
@@ -787,7 +787,13 @@ initiative and aperture behaviors together form `edge_rotate_master`.
   the town spawn fix; it remains experimental.
 * `edge_rotate_watch` keeps a prepared bow draw through 24 ticks of occlusion
   instead of 12, so a target emerging from cover or stairs can be met
-  immediately. It is currently under A/B test.
+  immediately. In `pilot-20261214-watch-shards8` it scored 79.2% vs strike
+  78.7% (paired +0.5pp, interval −1.5 to +2.5), so it remains experimental.
+* `edge_rotate_precise` uses the unsmoothed per-tick target motion for arrow
+  lead instead of the smoothed velocity estimate. In
+  `pilot-20261214-precise-shards8` it scored 79.3% vs strike 78.4% (paired
+  +0.8pp, interval −1.2 to +2.8), with a notable gain on `blind_corner` and a
+  loss on `recovering_enemy`; it remains experimental.
 * Shooting uses asymmetric visibility: an eye ray may hit any visible part of
   the target (torso, head, legs or feet), while the target can only see and
   attack the ranger if a ray from the target's eye hits some part of the
@@ -925,7 +931,10 @@ compared the sight-breaking escape variant: strike 77.4%, breakaway 76.5%,
 master 74.9%, bound 68.3%. `pilot-20261214-warden-shards8` repeated the
 64-round comparison after the town contact fix: strike 79.4% (+11.72pp vs
 bound, interval +9.4 to +14.0), warden 78.3%, master 74.8%, bound 67.7%,
-with zero no-contact bouts.
+with zero no-contact bouts. `pilot-20261214-watch-shards8` and
+`pilot-20261214-precise-shards8` repeated the 22-scenario comparison for the
+longer-poise and direct-motion aim variants: watch 79.2% vs strike 78.7%,
+precise 79.3% vs strike 78.4%, neither differing significantly from strike.
 
 ### Spawn platforms
 

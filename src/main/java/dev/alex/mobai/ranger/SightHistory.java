@@ -25,11 +25,13 @@ final class SightHistory {
         if (!(target instanceof Player)) {
             // Mobs are server-simulated; use the exact velocity, including jump motion.
             Vec3 velocity = target.getDeltaMovement();
-            motion = unseen > 0 || velocity.lengthSqr() > 1 ? Vec3.ZERO : motion.lerp(velocity, 0.6);
+            motion = unseen > 0 || velocity.lengthSqr() > 1 ? Vec3.ZERO
+                    : mob.profile().preciseMotion() ? velocity : motion.lerp(velocity, 0.6);
         } else {
             // Server player movement comes from packets, not just getDeltaMovement().
             Vec3 tracked = mob.profile().verticalLead() ? delta : delta.horizontal();
-            motion = unseen > 0 || delta.lengthSqr() > 1 ? Vec3.ZERO : motion.lerp(tracked, 0.45);
+            motion = unseen > 0 || delta.lengthSqr() > 1 ? Vec3.ZERO
+                    : mob.profile().preciseMotion() ? tracked : motion.lerp(tracked, 0.45);
         }
         lastSeen = eye;
         lastCenter = center;

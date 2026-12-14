@@ -110,6 +110,8 @@ public enum RangerProfile {
     EDGE_ROTATE_WARDEN("edge_rotate_warden"),
     /** Strike that keeps the bow drawn longer through an occlusion. */
     EDGE_ROTATE_WATCH("edge_rotate_watch"),
+    /** Strike with unsmoothed per-tick target motion for aim prediction. */
+    EDGE_ROTATE_PRECISE("edge_rotate_precise"),
     EDGE_ROTATE_LOOKAHEAD("edge_rotate_lookahead"),
     BENCH_LOCKED("bench_locked"),
     /** Benchmark: holds one post forever and aims at the habitual opening. */
@@ -186,14 +188,19 @@ public enum RangerProfile {
         return this == EDGE_ROTATE_SELECTIVE || this == EDGE_ROTATE_BREAKOUT
                 || this == EDGE_ROTATE_STRIKE || this == EDGE_ROTATE_VOLLEY
                 || this == EDGE_ROTATE_BREAKAWAY || this == EDGE_ROTATE_WARDEN
-                || this == EDGE_ROTATE_WATCH;
+                || this == EDGE_ROTATE_WATCH || this == EDGE_ROTATE_PRECISE;
+    }
+
+    /** Use raw per-tick observed motion instead of smoothing the target velocity. */
+    boolean preciseMotion() {
+        return this == EDGE_ROTATE_PRECISE;
     }
 
     /** Leave the peek cycle to fire when a visible opponent is charging without a bow. */
     boolean shootsRushers() {
         return this == EDGE_ROTATE_STRIKE || this == EDGE_ROTATE_VOLLEY
                 || this == EDGE_ROTATE_BREAKAWAY || this == EDGE_ROTATE_WARDEN
-                || this == EDGE_ROTATE_WATCH;
+                || this == EDGE_ROTATE_WATCH || this == EDGE_ROTATE_PRECISE;
     }
 
     /** How long a prepared shot is held through a short occlusion. */
