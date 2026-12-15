@@ -275,26 +275,45 @@ final class RaiderApproach {
         committed = true;
         route.clear();
         routeIndex = 0;
-        if (now >= nextCommitMove && canPath(mob)) {
-            nextCommitMove = now + 8;
-            var path = mob.getNavigation().createPath(target.blockPosition(), 2, 128);
-            if (path != null && path.canReach()) {
-                mob.getNavigation().moveTo(path, 1.0);
-            } else {
-                mob.getNavigation().moveTo(target, 1.0);
-            }
-        }
         mob.setSprinting(true);
         mob.getLookControl().setLookAt(target, 45, 30);
-        if (mob.distanceToSqr(target) < 6 * 6 && now >= mob.nextPounce) {
-            mob.nextPounce = now + 10 + mob.getRandom().nextInt(5);
-            Vec3 forward = target.position().subtract(mob.position()).horizontal();
-            if (forward.lengthSqr() > 0.01 && mob.onGround()
-                    && level.noCollision(mob, mob.getBoundingBox()
-                    .expandTowards(forward.normalize().scale(0.8)).expandTowards(0, 1.25, 0))) {
-                mob.getJumpControl().jump();
+        // Direct steering follows the live target instead of snapping to the
+        // centre of its current block. That removes the last-metre turns and
+        // lets the move controller sprint-jump in a straight line.
+        if (mob.targetVisible && directChase(level, mob, target)) {
+            mob.raiderDirectTicks++;
+            mob.forcedStep(target.position());
+            return;
+        }
+        if (!canPath(mob)) return;
+        var navigation = mob.getNavigation();
+        boolean sameTarget = navigation.getPath() != null && !navigation.getPath().isDone()
+                && target.blockPosition().equals(navigation.getTargetPos());
+        if (now >= nextCommitMove || !sameTarget) {
+            nextCommitMove = now + 12;
+            var path = navigation.createPath(target.blockPosition(), 1, 128);
+            if (path != null && path.canReach()) {
+                navigation.moveTo(path, 1.0);
+            } else {
+                navigation.moveTo(target.blockPosition().getX() + 0.5, target.getY(),
+                        target.blockPosition().getZ() + 0.5, 1.0);
             }
         }
+    }
+
+    private static boolean directChase(ServerLevel level, Melee mob, LivingEntity target) {
+        Vec3 goal = target.position();
+        Vec3 from = mob.onGround() ? mob.position() : new Vec3(mob.getX(), goal.y, mob.getZ());
+        if (Math.abs(from.y - goal.y) > 0.01) {
+            // A jumping target should not break steering: follow its ground
+            // column when the mob itself is standing.
+            if (mob.onGround() && Math.abs(target.getY() - mob.getY()) <= 1.2) {
+                goal = new Vec3(goal.x, mob.getY(), goal.z);
+            } else {
+                return false;
+            }
+        }
+        return CoverEdge.clearWalk(level, mob, from, goal);
     }
 
     private void hold(ServerLevel level, Melee mob, Vec3 goalEye, int now) {
@@ -331,10 +350,17 @@ final class RaiderApproach {
             }
             return;
         }
-        if (now < nextRoute || !SpatialIndex.of(level).requestWalk()) return;
+        if (now < nextRoute) return;
+        var navigation = mob.getNavigation();
+        BlockPos goal = BlockPos.containing(waypoint);
+        if (navigation.getPath() != null && !navigation.getPath().isDone()
+                && goal.equals(navigation.getTargetPos())) {
+            return;
+        }
+        if (!SpatialIndex.of(level).requestWalk()) return;
         nextRoute = now + 10;
-        var path = mob.getNavigation().createPath(BlockPos.containing(waypoint), 4, 96);
-        if (path != null && path.canReach() && mob.getNavigation().moveTo(path, 1.0)) {
+        var path = navigation.createPath(goal, 4, 96);
+        if (path != null && path.canReach() && navigation.moveTo(path, 1.0)) {
             failedHops = 0;
             return;
         }

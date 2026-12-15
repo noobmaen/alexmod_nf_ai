@@ -199,8 +199,10 @@ Bradley–Terry fit uses decisive bouts and accounts for spawn side.
 **Investigating behaviour:** `python3 tournament/compare.py RUN --by opponent`
 also supports `--by arena`, `--by terrain`, `--by opening`, `--arena maze-2`
 and `--against planner,utility`. Trace-only measurements show `-` if traces
-are absent. For specialised comparisons, see [food controls](analyze_food.py)
-and [cover tuning](analyze_factorial.py).
+are absent. For specialised comparisons, see [food controls](analyze_food.py),
+[cover tuning](analyze_factorial.py) and [raider movement](analyze_raider.py)
+(`python3 tournament/analyze_raider.py RUN`, including first-hit distance and
+approach turns from the per-round traces).
 
 | Metric | Interpretation |
 |---|---|

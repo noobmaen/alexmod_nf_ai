@@ -14,6 +14,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -28,6 +29,8 @@ public final class MeleeTests {
     public static void register(IEventBus bus) {
         DeferredRegister<Consumer<GameTestHelper>> tests = DeferredRegister.create(Registries.TEST_FUNCTION, AlexAI.ID);
         tests.register("melee", () -> MeleeTests::melee);
+        tests.register("melee_reach", () -> MeleeTests::reach);
+        tests.register("raider_chase", () -> MeleeTests::raiderChase);
         tests.register("duel", () -> MeleeTests::duel);
         tests.register("blind_start", () -> MeleeTests::blindStart);
         tests.register("melee_edge", () -> MeleeTests::edge);
@@ -66,6 +69,63 @@ public final class MeleeTests {
                 melee.discard();
                 test.succeed();
             }
+        });
+    }
+
+    /** All combat mobs use the player's hitbox reach at 90% of its range. */
+    private static void reach(GameTestHelper test) {
+        Melee melee = test.spawn(AlexAI.MELEE.get(), 8, 1, 8);
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 16);
+        FakePlayer player = opponent(test, new Vec3(11.3, 1, 8.5));
+        for (Mob attacker : new Mob[]{melee, ranger}) {
+            player.snapTo(attacker.getX() + 2.8, attacker.getY(), attacker.getZ());
+            double near = Math.sqrt(player.getBoundingBox().distanceToSqr(attacker.getEyePosition()));
+            test.assertTrue(near <= 2.7 && attacker.isWithinMeleeAttackRange(player),
+                    "Expected a hit at eye-to-hitbox distance " + near);
+            player.snapTo(attacker.getX() + 3.2, attacker.getY(), attacker.getZ());
+            double far = Math.sqrt(player.getBoundingBox().distanceToSqr(attacker.getEyePosition()));
+            test.assertTrue(far > 2.7 && !attacker.isWithinMeleeAttackRange(player),
+                    "Expected no hit at eye-to-hitbox distance " + far);
+        }
+        test.getLevel().removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+        melee.discard();
+        ranger.discard();
+        test.succeed();
+    }
+
+    /** An open-ground raider closes directly, without close-range path turns. */
+    private static void raiderChase(GameTestHelper test) {
+        Melee melee = test.spawn(AlexAI.MELEE.get(), 4, 1, 4);
+        melee.setProfile(MeleeProfile.RAIDER);
+        FakePlayer player = opponent(test, new Vec3(4.5, 1, 20.5));
+        melee.setHomeTo(test.absolutePos(new BlockPos(12, 1, 12)), 48);
+        melee.setApproachHint(player.blockPosition());
+        melee.armoredRush(false, player.blockPosition());
+        boolean[] damaged = {false};
+        Vec3[] previous = {melee.position()};
+        Vec3[] previousDirection = {null};
+        int[] turns = {0};
+        test.onEachTick(() -> {
+            Vec3 position = melee.position();
+            Vec3 step = position.subtract(previous[0]);
+            step = new Vec3(step.x, 0, step.z);
+            if (player.getHealth() < player.getMaxHealth()) damaged[0] = true;
+            double gap = melee.distanceTo(player);
+            if (!damaged[0] && gap < 9 && gap > 2.7 && step.lengthSqr() > 0.0009) {
+                Vec3 direction = step.normalize();
+                if (previousDirection[0] != null && previousDirection[0].dot(direction) < 0) turns[0]++;
+                previousDirection[0] = direction;
+            }
+            previous[0] = position;
+            if (test.getTick() != 160) return;
+            test.getLevel().removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+            melee.discard();
+            test.assertTrue(damaged[0], "Raider did not reach the open target: pos=" + melee.position()
+                    + " target=" + player.position() + " direct=" + melee.raiderDirectTicks
+                    + " plans=" + melee.raiderPlans + " commits=" + melee.raiderCommits);
+            test.assertTrue(melee.raiderDirectTicks > 0, "Raider did not use direct steering");
+            test.assertTrue(turns[0] <= 2, "Raider turned on its heels near the target: " + turns[0]);
+            test.succeed();
         });
     }
 

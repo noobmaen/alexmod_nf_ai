@@ -28,8 +28,6 @@ final class MeleeGoal extends Goal {
     private RaiderApproach raider;
     private MeleeDodge dodge;
     private int strafeSign = 1;
-    private int nextStrafe;
-    private int retreatUntil;
     private int nextJumpAttack;
 
     MeleeGoal(Melee mob) {
@@ -139,21 +137,11 @@ final class MeleeGoal extends Goal {
             mob.getNavigation().stop();
             boolean proFighter = mob.armored || mob.profile().plans();
             mob.setSprinting(proFighter);
-            boolean reset = proFighter && mob.lastHurtByTarget >= 0
-                    && mob.tickCount - mob.lastHurtByTarget < 7;
-            if (reset) {
-                Vec3 away = mob.position().subtract(target.position()).horizontal();
-                if (away.lengthSqr() > 0.01) {
-                    Vec3 step = mob.position().add(away.normalize().scale(0.75));
-                    if (CoverEdge.clearWalk(level, mob, mob.position(), step)) mob.forcedStep(step);
-                }
-                return;
-            }
             if (mob.tickCount >= nextAttack) {
                 if (proFighter && mob.onGround() && mob.distanceToSqr(target) > 2.0 * 2.0
                         && mob.tickCount >= nextJumpAttack) {
                     // Player-style jump attack: leave the ground, then swing on
-                    // the fall for the critical-hit multiplier.
+                    // the fall.
                     mob.getJumpControl().jump();
                     nextJumpAttack = mob.tickCount + 18;
                     nextAttack = mob.tickCount + 6;
@@ -162,25 +150,22 @@ final class MeleeGoal extends Goal {
                 mob.swingForAttack(InteractionHand.MAIN_HAND);
                 mob.doHurtTarget(level, target);
                 nextAttack = mob.tickCount + (mob.armored ? 13 : 20);
-                if (proFighter) retreatUntil = mob.tickCount + 4;
-            } else if (proFighter && mob.tickCount < retreatUntil) {
-                // Reset the melee trade after a swing: step back out of the
-                // defender's counter-reach, then re-enter on our own timing.
-                Vec3 away = mob.position().subtract(target.position()).horizontal();
-                if (away.lengthSqr() > 0.01) {
-                    Vec3 step = mob.position().add(away.normalize().scale(0.8));
-                    if (CoverEdge.clearWalk(level, mob, mob.position(), step)) mob.forcedStep(step);
-                }
-            } else if (proFighter && mob.tickCount >= nextStrafe) {
-                nextStrafe = mob.tickCount + 3;
-                strafeSign = -strafeSign;
-                Vec3 side = target.position().subtract(mob.position()).horizontal();
-                if (side.lengthSqr() > 0.01) {
-                    Vec3 forward = side.normalize();
-                    side = new Vec3(-forward.z, 0, forward.x).scale(0.5 * strafeSign)
-                            .add(forward.scale(0.16));
-                    Vec3 step = mob.position().add(side);
-                    if (CoverEdge.clearWalk(level, mob, mob.position(), step)) mob.forcedStep(step);
+            } else if (proFighter) {
+                // Continuous orbit instead of one-tick forced steps: keep
+                // pressure at our reach without stopping or reversing between
+                // attacks. Only change sides when the current arc is blocked.
+                Vec3 toTarget = target.position().subtract(mob.position()).horizontal();
+                if (toTarget.lengthSqr() > 0.01) {
+                    Vec3 forward = toTarget.normalize();
+                    double distance = toTarget.length();
+                    double radial = distance > 2.15 ? 0.35 : distance < 1.55 ? -0.3 : 0.0;
+                    Vec3 step = orbitStep(mob, forward, radial, strafeSign);
+                    if (!CoverEdge.clearWalk(level, mob, mob.position(), step)) {
+                        strafeSign = -strafeSign;
+                        step = orbitStep(mob, forward, radial, strafeSign);
+                        if (!CoverEdge.clearWalk(level, mob, mob.position(), step)) return;
+                    }
+                    mob.forcedStep(step);
                 }
             }
             return;
@@ -220,6 +205,11 @@ final class MeleeGoal extends Goal {
         }
     }
 
+    private static Vec3 orbitStep(Melee mob, Vec3 forward, double radial, int sign) {
+        Vec3 side = new Vec3(-forward.z, 0, forward.x).scale(0.42 * sign);
+        return mob.position().add(side).add(forward.scale(radial));
+    }
+
     /** A nearby spot the target cannot see, biased toward closing the distance. */
     private BlockPos findCover(ServerLevel level, LivingEntity target) {
         Vec3 targetEye = target.getEyePosition();
@@ -255,7 +245,6 @@ final class MeleeGoal extends Goal {
         mob.clearApproachHint();
         mob.targetVisible = false;
         mob.shieldUp(false);
-        retreatUntil = 0;
         nextJumpAttack = 0;
         cover = null;
         approach = null;

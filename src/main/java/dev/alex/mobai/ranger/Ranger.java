@@ -2,6 +2,7 @@ package dev.alex.mobai.ranger;
 
 import dev.alex.mobai.ai.BoutSurvey;
 import dev.alex.mobai.ai.CombatInventory;
+import dev.alex.mobai.ai.CombatRange;
 import dev.alex.mobai.ai.CoverMemory;
 import dev.alex.mobai.ai.Duelist;
 import net.minecraft.core.BlockPos;
@@ -11,6 +12,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
@@ -84,6 +86,11 @@ public final class Ranger extends Monster implements Duelist {
     }
 
     @Override public CombatInventory inventory() { return inventory; }
+
+    @Override
+    public boolean isWithinMeleeAttackRange(LivingEntity target) {
+        return CombatRange.withinReach(this, target);
+    }
 
     /** The ranger currently has infinite arrows but otherwise launches them like a player. */
     @Override

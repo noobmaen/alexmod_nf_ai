@@ -2,6 +2,7 @@ package dev.alex.mobai.melee;
 
 import dev.alex.mobai.ai.BoutSurvey;
 import dev.alex.mobai.ai.CombatInventory;
+import dev.alex.mobai.ai.CombatRange;
 import dev.alex.mobai.ai.CoverMemory;
 import dev.alex.mobai.ai.Duelist;
 import dev.alex.mobai.ranger.RangerFood;
@@ -40,8 +41,8 @@ public final class Melee extends Monster implements Duelist {
     private BlockPos departureHint;
     boolean armored;
     boolean targetVisible;
-    int nextPounce;
     public int raiderPlans;
+    public int raiderDirectTicks;
     public int raiderHiddenTicks;
     public int raiderExposedTicks;
     public int raiderRouteLength;
@@ -257,6 +258,11 @@ public final class Melee extends Monster implements Duelist {
     @Override
     public String fighterId() {
         return profile.id();
+    }
+
+    @Override
+    public boolean isWithinMeleeAttackRange(LivingEntity target) {
+        return CombatRange.withinReach(this, target);
     }
 
     @Override

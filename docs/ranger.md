@@ -68,6 +68,8 @@ marks a melee threat even while the opponent still holds a bow; the ranger
 does not assume they will wait to switch to a sword. It compares the time to
 contact with the remaining draw and looks for a walkable escape. At contact
 it can switch to an iron sword, then return to the bow as the gap opens.
+Melee combatants (ranger and duelist alike) use the player's eye-to-hitbox
+attack-range check at 90% of the player's reach.
 
 ## Health and supplies
 
