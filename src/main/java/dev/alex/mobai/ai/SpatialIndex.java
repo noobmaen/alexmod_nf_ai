@@ -34,6 +34,7 @@ public final class SpatialIndex {
     private long tick = -1;
     private int scans;
     private int walks;
+    private int tacticalSearches;
     private int walkBudget = 12;
 
     public static SpatialIndex of(ServerLevel level) {
@@ -43,6 +44,7 @@ public final class SpatialIndex {
             index.tick = now;
             index.scans = 48;
             index.walks = index.walkBudget;
+            index.tacticalSearches = Math.max(1, index.walkBudget / 4);
             if (now % 40 == 0) index.leases.values().removeIf(lease -> lease.expires <= now);
         }
         return index;
@@ -77,10 +79,19 @@ public final class SpatialIndex {
         return true;
     }
 
+    /** A two-pass route with ray casts is much costlier than a local walk.
+     * Rangers already paid for their walk when choosing a destination. */
+    public boolean requestTacticalSearch(boolean walkReserved) {
+        if (tacticalSearches == 0 || !walkReserved && !requestWalk()) return false;
+        tacticalSearches--;
+        return true;
+    }
+
     /** Harness only: normal play keeps the default 12 walks per level per tick. */
     public void setWalkBudget(int budget) {
         walkBudget = Math.max(1, budget);
         walks = walkBudget;
+        tacticalSearches = Math.max(1, walkBudget / 4);
     }
 
     public boolean available(BlockPos pos, int owner) {

@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:tactical_player",
+  "environment": "alexai:tactical_player",
+  "structure": "alexai:field",
+  "max_ticks": 380
+}

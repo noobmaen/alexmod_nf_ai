@@ -21,6 +21,7 @@ import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.food.FoodConstants;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -31,6 +32,7 @@ import net.minecraft.world.phys.Vec3;
 
 /** Fast melee duelist used to pressure the ranger in tournament bouts. */
 public final class Melee extends Monster implements Duelist {
+    public static final int ARMORED_COOLDOWN = 13;
     private final CombatInventory inventory = new CombatInventory(this);
     final CoverMemory terrain = new CoverMemory();
     public int edgesPassed;
@@ -52,6 +54,14 @@ public final class Melee extends Monster implements Duelist {
     public int raiderCommits;
     public int meleeDodges;
     public int meleeJinks;
+    public long planNanos;
+    public int detours;
+    public int routeFailures;
+    public int routeExpansions;
+    public int intercepts;
+    public int meleeHits;
+    public int firstHit = -1;
+    boolean coveredRoute;
     public int lastHurtByTarget = -1;
     private LivingEntity lastAttacker;
     private int lastAttackerAt = -1;
@@ -116,6 +126,8 @@ public final class Melee extends Monster implements Duelist {
 
     @Override public void tick() {
         super.tick();
+        if (rushFood != null && isAlive() && level() instanceof ServerLevel level) rushFood.tick(level, this);
+        if (profile.tactical()) return;
         // A shield is for arrows, not a melee wall. If an attacker is already
         // inside sword range, lower it and acknowledge them even when the
         // eye-to-eye targeting test is blocked at the platform lip.
@@ -134,7 +146,6 @@ public final class Melee extends Monster implements Duelist {
         } else if (getTarget() != null && distanceToSqr(getTarget()) <= 4.0 * 4.0) {
             shieldUp(false);
         }
-        if (rushFood != null && isAlive() && level() instanceof ServerLevel level) rushFood.tick(level, this);
     }
 
     @Override public void setSprinting(boolean sprinting) {
@@ -155,6 +166,7 @@ public final class Melee extends Monster implements Duelist {
 
     @Override public boolean doHurtTarget(ServerLevel level, Entity target) {
         if (!super.doHurtTarget(level, target)) return false;
+        if (meleeHits++ == 0) firstHit = tickCount;
         if (rushFood != null) rushFood.exhaust(FoodConstants.EXHAUSTION_ATTACK);
         return true;
     }
@@ -162,10 +174,23 @@ public final class Melee extends Monster implements Duelist {
     @Override protected void actuallyHurt(ServerLevel level, DamageSource source, float damage) {
         float hp = getHealth();
         super.actuallyHurt(level, source, damage);
+        if (rushFood != null && getHealth() < hp) rushFood.exhaust(source.getFoodExhaustion());
         if (getHealth() < hp && source.getEntity() instanceof LivingEntity attacker
                 && attacker != this && !isAlliedTo(attacker)) {
             lastAttacker = attacker;
             lastAttackerAt = tickCount;
+            if (profile.tactical() && !hasLineOfSight(attacker)) {
+                // A projectile arriving after its owner disappeared provides a
+                // bearing only. Never copy the owner's live position through terrain.
+                lastAttackerPos = source.getDirectEntity() instanceof Projectile projectile
+                        ? position().subtract(projectile.getDeltaMovement().horizontal().normalize().scale(18))
+                        : null;
+                if (getTarget() == null && lastAttackerPos != null && approachHint == null) {
+                    setApproachHint(BlockPos.containing(lastAttackerPos));
+                }
+                shieldUp(false);
+                return;
+            }
             lastAttackerPos = attacker.position();
             if (getTarget() == null || getTarget() == attacker) lastHurtByTarget = tickCount;
             // Being hit is a sighting: turn toward the attacker even when the
@@ -174,7 +199,6 @@ public final class Melee extends Monster implements Duelist {
             setApproachHint(BlockPos.containing(attacker.position()));
             shieldUp(false);
         }
-        if (rushFood != null && getHealth() < hp) rushFood.exhaust(source.getFoodExhaustion());
     }
 
     /** Tournament-only standard-kit proxy, with the player's movement and
@@ -282,7 +306,7 @@ public final class Melee extends Monster implements Duelist {
     @Override
     protected void readAdditionalSaveData(ValueInput input) {
         super.readAdditionalSaveData(input);
-        profile = MeleeProfile.byId(input.getStringOr("MeleeProfile", MeleeProfile.DEFAULT.id()));
+        setProfile(MeleeProfile.byId(input.getStringOr("MeleeProfile", MeleeProfile.DEFAULT.id())));
         bout = input.getIntOr("MeleeBout", 0);
         inventory.load(input, Items.IRON_SWORD, null);
         terrain.load(input);

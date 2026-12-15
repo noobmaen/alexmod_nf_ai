@@ -3,6 +3,7 @@ package dev.alex.mobai.melee;
 import com.mojang.authlib.GameProfile;
 import dev.alex.mobai.AlexAI;
 import dev.alex.mobai.ai.CoverMemory;
+import dev.alex.mobai.ai.tactical.TacticalPathfinder;
 import dev.alex.mobai.ranger.Ranger;
 import dev.alex.mobai.ranger.RangerProfile;
 import java.util.HashSet;
@@ -36,6 +37,8 @@ public final class MeleeTests {
         tests.register("melee_edge", () -> MeleeTests::edge);
         tests.register("raider_cover", () -> MeleeTests::raiderCover);
         tests.register("raider_wall", () -> MeleeTests::raiderWall);
+        tests.register("tactical_route", () -> MeleeTests::tacticalRoute);
+        tests.register("tactical_player", () -> MeleeTests::tacticalPlayer);
         tests.register(bus);
     }
 
@@ -214,6 +217,55 @@ public final class MeleeTests {
                     + " commits=" + melee.raiderCommits + " hidden=" + melee.raiderHiddenTicks
                     + " exposed=" + melee.raiderExposedTicks);
             test.succeed();
+        });
+    }
+
+    /** A player-built wall shields a longer, parallel lane. Removing it must
+     * change the next decision, even within the same tick. */
+    private static void tacticalRoute(GameTestHelper test) {
+        Melee mob = test.spawn(AlexAI.MELEE.get(), 4, 1, 10);
+        mob.setNoAi(true);
+        BlockPos goal = test.absolutePos(new BlockPos(32, 1, 10));
+        Vec3 observer = test.absoluteVec(new Vec3(18.5, 2.6, 2.5));
+        for (int x = 6; x <= 30; x++) {
+            for (int y = 1; y <= 3; y++) test.setBlock(x, y, 12, Blocks.STONE);
+        }
+        var policy = new TacticalPathfinder.Policy(2.5, 0, 0, 1, Vec3.ZERO);
+        var hidden = TacticalPathfinder.find(test.getLevel(), mob, goal, observer, policy, null);
+        test.assertTrue(hidden != null && hidden.path().canReach() && hidden.detour()
+                        && hidden.longest() < 12,
+                "Did not trade travel for a long concealed crossing: " + hidden);
+        for (int x = 6; x <= 30; x++) {
+            for (int y = 1; y <= 3; y++) test.setBlock(x, y, 12, Blocks.AIR);
+        }
+        var open = TacticalPathfinder.find(test.getLevel(), mob, goal, observer, policy, null);
+        test.assertTrue(open != null && !open.detour() && open.path().canReach()
+                        && open.exposed() > hidden.exposed() + 10,
+                "Route still depends on removed terrain: " + open);
+        mob.discard();
+        test.succeed();
+    }
+
+    /** Ordinary survival target, no arena, home or approach hint. The player
+     * breaks sight behind a newly placed wall during pursuit. */
+    private static void tacticalPlayer(GameTestHelper test) {
+        Melee mob = test.spawn(AlexAI.MELEE.get(), 4, 1, 12);
+        mob.setProfile(MeleeProfile.RAIDER_ADAPTIVE);
+        FakePlayer player = opponent(test, new Vec3(30.5, 1, 12.5));
+        test.onEachTick(() -> {
+            if (test.getTick() == 16) {
+                test.assertTrue(mob.getTarget() == player && mob.raiderPlans > 0, "No unhinted acquisition");
+                for (int z = 5; z <= 18; z++) {
+                    for (int y = 1; y <= 4; y++) test.setBlock(17, y, z, Blocks.STONE);
+                }
+            }
+            if (test.getTick() == 22) test.assertTrue(!mob.targetVisible, "Player visible through a wall");
+            if (test.getTick() > 22 && mob.meleeHits > 0) {
+                test.assertTrue(mob.raiderPlans > 1, "Did not update the obstructed route");
+                test.getLevel().removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+                mob.discard();
+                test.succeed();
+            }
         });
     }
 

@@ -59,7 +59,8 @@ final class RangerMoveControl extends EdgeMoveControl<Ranger> {
 
     private boolean canJump(ServerLevel level, Vec3 direction) {
         var path = mob.getNavigation().getPath();
-        if (path == null || path.isDone() || mob.getDeltaMovement().dot(direction) < 0.12) return false;
+        if (path == null || path == mob.concealedRoute || path.isDone()
+                || mob.getDeltaMovement().dot(direction) < 0.12) return false;
         Vec3 remaining = Vec3.atBottomCenterOf(path.getTarget()).subtract(mob.position());
         if (remaining.dot(direction) < 5 || remaining.normalize().dot(direction) < 0.92) return false;
         for (int i = 1; i <= 6; i++) {

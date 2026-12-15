@@ -12,6 +12,7 @@ lists every ID and defines the default.
 | Profile | What to look for |
 |---|---|
 | `edge_rotate_kestrel` (default) | Cascade's movement plus jump peeks over low walls. |
+| `edge_rotate_pathfinder` | Kestrel with experimental visibility-aware routes on longer relocations and escapes. |
 | `edge_rotate_cascade` | Holds a productive long view, jumps over low arrows and keeps watching visible arrows briefly after losing sight of the shooter. |
 | `edge_rotate_kestrel_weak_best` | Kestrel with experimental partial-shot combo-break and sprint-interrupt triggers. |
 | `edge_rotate_flow` | Times steps out of cover and predicts when to sidestep. Useful for testing the same movement without the jumps over low arrows. |
@@ -96,8 +97,30 @@ Woodland Duelist Spawn Egg.
 | `rush` | `melee:rush` | Sprint directly in, jumping on clear stretches. |
 | `cover` | `melee:cover` | Seek a nearby hidden position before closing. |
 | `edge` | `melee:edge` | Advance around successive trunks and wall ends against a bow user; close directly against a sword. |
-| `raider` (default) | `melee:raider` | Plan a long, curved cover route to a flanking staging cell, shield the open stretch, then sprint-jump in. |
-| `shadow` | `melee:shadow` | Shorter cover-to-cover route that keeps to the far side of the ranger's current opening and pounces on a peek. |
+| `raider_adaptive` (default) | `melee:raider_adaptive` | Compare fast and concealed paths, anticipate motion, and wait briefly for a closing opponent around a corner. |
+| `raider_global` | `melee:raider_global` | Balance distance and exposure without leading a moving target. |
+| `raider_ghost` | `melee:raider_ghost` | Prefer concealment and avoid recently watched exits. |
+| `raider_intercept` | `melee:raider_intercept` | Prioritise speed and predicted destinations. |
+| `raider`, `shadow` | `melee:raider`, `melee:shadow` | Earlier curved-waypoint controls. |
+
+### Tactical routing in a normal world
+
+Try `/summon alexai:ranger ~ ~ ~ {RangerProfile:"edge_rotate_pathfinder"}`
+or `/summon alexai:melee ~ ~ ~ {MeleeProfile:"raider_adaptive"}` in survival.
+The [shared planner](../src/main/java/dev/alex/mobai/ai/tactical/) builds a
+local graph from loaded Minecraft chunks using the mob's ground navigation
+rules. The graph lasts one planning decision, so changed terrain is included
+when the mob replans. Search is bounded to 64 blocks per leg and subject to
+a per-level work budget. Longer journeys can use partial paths.
+
+The planner compares a fast route with one that prices exposure to the last
+observed or estimated viewpoint. Both are checked between nodes as well as at
+the nodes themselves. A long continuous reveal and an exposed final approach
+cost extra. A recent look direction increases the cost of a watched exit;
+looking away doesn't make a visible mob invisible. Raiders project observed
+motion onto nearby walkable cells and discard inspected positions when
+searching. A scenario may supply an initial search point. The planner needs
+no spawn coordinates or prebuilt map in ordinary play.
 
 ## Code map
 

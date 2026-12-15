@@ -178,14 +178,14 @@ final class RaiderApproach {
         // call a target five blocks above a deck "close": that is a job for a
         // stair/undercroft route, not a wall push.
         if (visible && target != null) {
-            double alignment = facing.dot(goalFeet.subtract(mob.position()).horizontal().normalize());
+            double alignment = facing.dot(mob.position().subtract(goalFeet).horizontal().normalize());
             boolean aimed = drawing && alignment > 0.55;
             // No cover is more expensive than a straight sprint. With the
             // shield up through the open stretch, close early instead of
             // circling the arena while arrows accumulate.
             double commitGap = mob.hasShield() ? 24.0 : aimed ? 5.2 : 18.0;
-            if (!stageHidden && horizontal < 30.0 || gap < 3.2 && vertical < 1.6
-                    || horizontal < commitGap && vertical < 2.0 || committed) {
+            if (routeReady && !stageHidden && horizontal < 30.0 && vertical < 2.0 || gap < 3.2 && vertical < 1.6
+                    || horizontal < commitGap && vertical < 2.0 || committed && vertical < 2.0 && gap < 26) {
                 commit(level, mob, target, now);
                 return true;
             }
@@ -194,7 +194,7 @@ final class RaiderApproach {
         boolean needsPlan = !routeReady || plannedFor == null
                 || plannedFor.distanceToSqr(goalFeet) > 16
                 || Math.abs(deltaAngle(plannedYaw, goalYaw)) > 1.8 && visible;
-        if (needsPlan) plan(level, mob, goalFeet, goalEye, goalYaw, now);
+        if (needsPlan && now >= nextPlan) plan(level, mob, goalFeet, goalEye, goalYaw, now);
 
         mob.raiderRouteIndex = routeIndex;
         mob.raiderStageTicks = stageTicks;

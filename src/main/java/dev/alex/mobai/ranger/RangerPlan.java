@@ -2,6 +2,7 @@ package dev.alex.mobai.ranger;
 
 import dev.alex.mobai.ai.PositionQuery;
 import dev.alex.mobai.ai.SpatialIndex;
+import dev.alex.mobai.ai.tactical.TacticalPathfinder;
 import java.util.HashSet;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
@@ -580,12 +581,26 @@ final class RangerPlan {
     private boolean route(Ranger mob, BlockPos best, Vec3 danger, int limit) {
         // Explicit path length keeps the 112-block follow attribute from growing the search region.
         var navigation = mob.getNavigation();
-        Path path = best == null ? null : navigation.createPath(best, 0, limit);
+        Path path = null;
+        boolean detour = false;
+        if (best != null && mob.profile() == RangerProfile.EDGE_ROTATE_PATHFINDER
+                && danger != null && best.distSqr(mob.blockPosition()) >= 36
+                && mode != Mode.RETURN && mode != Mode.CIRCLE
+                && SpatialIndex.of((ServerLevel) mob.level()).requestTacticalSearch(true)) {
+            var route = TacticalPathfinder.find((ServerLevel) mob.level(), mob, best, danger,
+                    TacticalPathfinder.Policy.RELOCATE, null);
+            if (route != null && route.path().canReach() && safeRoute(route.path(), mob, danger)) {
+                path = route.path();
+                detour = route.detour();
+            }
+        }
+        if (path == null && best != null) path = navigation.createPath(best, 0, limit);
         if (path == null || !path.canReach() || !safeRoute(path, mob, danger) || !navigation.moveTo(path, 1)) {
             if (best == null || failed.size() >= 8) failed.clear();
             if (best != null) failed.add(best);
             return false;
         }
+        mob.concealedRoute = detour ? navigation.getPath() : null;
         failed.clear();
         return true;
     }

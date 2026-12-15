@@ -125,7 +125,7 @@ final class TournamentRunner {
                 .distinct()
                 .toList();
         List<Contender> melees = java.util.Arrays.stream(
-                        System.getProperty("alexai.tournament.melee", "rush,cover,edge,raider,shadow").split(","))
+                        System.getProperty("alexai.tournament.melee", "rush,cover,edge,raider_adaptive,raider_ghost").split(","))
                 .map(String::trim)
                 .filter(value -> !value.isEmpty())
                 .map(id -> contender(id, true))
@@ -133,11 +133,15 @@ final class TournamentRunner {
                 .toList();
         List<Scenario> scenarioSpecs = new ArrayList<>();
         String scenarioList = System.getProperty("alexai.tournament.scenarios", "").trim();
-        if (scenarioList.equalsIgnoreCase("all")) {
+        if (scenarioList.equalsIgnoreCase("raider")) {
+            scenarioSpecs.addAll(Scenario.all().stream().filter(s -> s.id().startsWith("raider_")).toList());
+        } else if (scenarioList.equalsIgnoreCase("all")) {
             scenarioSpecs.addAll(Scenario.all());
         } else if (!scenarioList.isEmpty()) {
             for (String id : scenarioList.split(",")) {
-                if (!id.isBlank()) scenarioSpecs.add(Scenario.byId(id.trim()));
+                String name = id.trim();
+                if (!name.isEmpty()) scenarioSpecs.add(name.startsWith("raider_trade") || name.equals("raider_contact")
+                        ? Scenario.diagnostic(name) : Scenario.byId(name));
             }
         }
 
@@ -147,15 +151,25 @@ final class TournamentRunner {
             // opponent only. Benchmark-vs-benchmark bouts would not answer a
             // question about the candidate.
             int selfPlay = 0;
+            String variants = System.getProperty("alexai.tournament.raiders", "");
+            List<Contender> overrides = variants.isBlank() ? List.of()
+                    : java.util.Arrays.stream(variants.split(",")).map(id -> contender(id.trim(), true)).distinct().toList();
             for (Scenario scenario : scenarioSpecs) {
-                Contender opponent = scenarioContender(scenario);
+                List<Contender> opponents = !overrides.isEmpty() && scenario.id().startsWith("raider_")
+                        ? overrides : List.of(scenarioContender(scenario));
                 for (Contender ranger : rangers) {
-                    // Self-play cannot attribute a win to the candidate.
-                    if (ranger.id().equals(opponent.id())) {
-                        selfPlay++;
-                        continue;
+                    if ((scenario.id().startsWith("raider_trade") || scenario.id().equals("raider_contact"))
+                            && (!rangerMelee || ranger.bowOnly())) {
+                        throw new IllegalArgumentException("Melee diagnostics require ranger melee enabled");
                     }
-                    pairings.add(new Pairing(ranger, opponent, scenario));
+                    // Self-play cannot attribute a win to the candidate.
+                    for (Contender opponent : opponents) {
+                        if (ranger.id().equals(opponent.id())) {
+                            selfPlay++;
+                            continue;
+                        }
+                        pairings.add(new Pairing(ranger, opponent, scenario));
+                    }
                 }
             }
             if (selfPlay > 0) {
@@ -369,6 +383,8 @@ final class TournamentRunner {
         private AngleFixture fixture;
         private Mob deckGuard;
         private PlatformRush rush;
+        private boolean stationaryTrade;
+        private boolean contactWarmup;
         private final float startA;
         private final float startB;
         private int firstContact = -1;
@@ -386,6 +402,8 @@ final class TournamentRunner {
         private int blindIdleA;
         private int blindIdleB;
         private double distanceSum;
+        private final MatchMetrics.Approach approachA = new MatchMetrics.Approach();
+        private final MatchMetrics.Approach approachB = new MatchMetrics.Approach();
         private boolean closed;
 
         private Bout(RoundSpec spec, long now) {
@@ -484,8 +502,12 @@ final class TournamentRunner {
                     opening = guardPlatform.centerBlock();
                 }
                 melee.armoredRush(scenario.id().equals("weapon_switch"), opening);
+                if (scenario.id().startsWith("raider_trade") || scenario.id().equals("raider_contact")) {
+                    stationaryTrade = scenario.id().startsWith("raider_trade");
+                    startContact((Ranger) guard, melee, leftCandidate);
+                }
                 if (opening != null && melee.profile().plans()) melee.setApproachHint(opening);
-                if (melee.profile().plans() && (scenario.id().equals("raider_flank")
+                if (melee.profile().plans() && !melee.profile().tactical() && (scenario.id().equals("raider_flank")
                         || scenario.id().equals("raider_shadow"))) {
                     Vec3 foot = otherPlatform.local(otherPlatform.halfWidth() + otherPlatform.rise() + 2.5,
                             0.5, -otherPlatform.rise());
@@ -535,6 +557,41 @@ final class TournamentRunner {
                     melee.setApproachHint(guard.blockPosition());
                 }
             }
+        }
+
+        private void startContact(Ranger ranger, Melee melee, boolean leftCandidate) {
+            if (!ranger.inventory().equip(Items.IRON_SWORD)) {
+                throw new IllegalArgumentException("Melee diagnostics require ranger melee enabled");
+            }
+            int bow = ranger.inventory().find(Items.BOW);
+            if (bow >= 0) ranger.inventory().set(bow, ItemStack.EMPTY);
+            ranger.setNoAi(true);
+            melee.setNoAi(true);
+            contactWarmup = !stationaryTrade;
+            int sign = leftCandidate ? 1 : -1;
+            for (int dz = -6; dz <= 6; dz++) {
+                for (int dx = -4; dx <= 4; dx++) {
+                    Vec3 standing = groundPoint(ranger, Vec3.atBottomCenterOf(arena.center().offset(dx, 0, dz)));
+                    if (standing == null) continue;
+                    BlockPos middle = BlockPos.containing(standing);
+                    if (!PositionQuery.canStand(level, ranger, middle.offset(-sign, 0, 0))
+                            || !PositionQuery.canStand(level, melee, middle.offset(sign, 0, 0))) continue;
+                    ranger.snapTo(standing.add(-sign, 0, 0));
+                    melee.snapTo(standing.add(sign, 0, 0));
+                    return;
+                }
+            }
+            throw new IllegalStateException("No flat contact start in " + arena.name());
+        }
+
+        /** Use actual vanilla damage, equipment and healing. Suppress movement,
+         * including knockback. Physical left gets a one-tick lead, then sides swap. */
+        private void trade(Mob attacker, Mob defender, long elapsed) {
+            int cooldown = attacker instanceof Melee ? Melee.ARMORED_COOLDOWN : Ranger.MELEE_COOLDOWN;
+            if (elapsed < 0 || elapsed % cooldown != 0 || !attacker.isAlive() || !defender.isAlive()) return;
+            if (!attacker.isWithinMeleeAttackRange(defender)) throw new IllegalStateException("Lost trade contact");
+            if (attacker.doHurtTarget(level, defender) && attacker instanceof Ranger ranger) ranger.meleeHits++;
+            defender.setDeltaMovement(Vec3.ZERO);
         }
 
         private Vec3 ground(Mob mob, Vec3 point, int dz) {
@@ -607,11 +664,23 @@ final class TournamentRunner {
         }
 
         private boolean tick(long now) {
+            if (contactWarmup && now - start >= 3) {
+                a.setNoAi(false);
+                b.setNoAi(false);
+                contactWarmup = false;
+            }
+            if (stationaryTrade) {
+                // Allow the equipment changes to update attribute modifiers first.
+                trade(a, b, now - start - 4);
+                trade(b, a, now - start - 5);
+            }
             if (rush != null) rush.sample();
             if (deckGuard != null && (now - start >= 40 || rush == null && deckGuard.hasLineOfSight(deckGuard == a ? b : a))) {
                 deckGuard.setNoAi(false);
                 deckGuard = null;
             }
+            approachA.sample(level, a, b, (int) (now - start), startA);
+            approachB.sample(level, b, a, (int) (now - start), startB);
             if (firstContact < 0 && (a.getTarget() == b || b.getTarget() == a)) {
                 firstContact = (int) (now - start);
                 firstContactDistance = a.distanceTo(b);
@@ -685,7 +754,8 @@ final class TournamentRunner {
                     shots(a), shots(b), samples == 0 ? 0.0 : distanceSum / samples,
                     visibleA, visibleB, idleA, idleB, samples, reason,
                     blindA, blindB, blindIdleA, blindIdleB,
-                    a instanceof Ranger ra ? ra.planNanos : 0, b instanceof Ranger rb ? rb.planNanos : 0,
+                    a instanceof Ranger ra ? ra.planNanos : a instanceof Melee ma ? ma.planNanos : 0,
+                    b instanceof Ranger rb ? rb.planNanos : b instanceof Melee mb ? mb.planNanos : 0,
                     a instanceof Ranger ra ? ra.meleeHits : 0, b instanceof Ranger rb ? rb.meleeHits : 0,
                     a instanceof Ranger ra ? ra.peekShots : 0, b instanceof Ranger rb ? rb.peekShots : 0,
                     a instanceof Ranger ra ? ra.coverChanges : 0, b instanceof Ranger rb ? rb.coverChanges : 0,
@@ -714,14 +784,14 @@ final class TournamentRunner {
                     a instanceof Ranger ra && ra.targetRecovered, b instanceof Ranger rb && rb.targetRecovered,
                     firstContactDistance,
                     a instanceof Melee ma ? ma.raiderPlans : 0, b instanceof Melee mb ? mb.raiderPlans : 0,
-                    a instanceof Melee ma ? ma.raiderHiddenTicks : 0, b instanceof Melee mb ? mb.raiderHiddenTicks : 0,
-                    a instanceof Melee ma ? ma.raiderExposedTicks : 0, b instanceof Melee mb ? mb.raiderExposedTicks : 0,
+                    approachA.hidden(a), approachB.hidden(b),
+                    approachA.exposed(a), approachB.exposed(b),
                     a instanceof Melee ma ? ma.raiderFlankDeg : 0, b instanceof Melee mb ? mb.raiderFlankDeg : 0,
                     a instanceof Melee ma ? ma.raiderCommits : 0, b instanceof Melee mb ? mb.raiderCommits : 0,
                     a instanceof Melee ma ? ma.meleeDodges : 0, b instanceof Melee mb ? mb.meleeDodges : 0,
                     a instanceof Melee ma ? ma.meleeJinks : 0, b instanceof Melee mb ? mb.meleeJinks : 0);
             results.add(result);
-            writeBout(result, a, b, rush);
+            writeBout(result, approachA.report(a), approachB.report(b), rush);
             if (a != null) a.discard();
             if (b != null) b.discard();
             if (fixture != null) fixture.restore();
@@ -879,7 +949,7 @@ final class TournamentRunner {
         from.setYBodyRot(yaw);
     }
 
-    private void writeBout(Result r, Mob a, Mob b, PlatformRush rush) {
+    private void writeBout(Result r, String metricsA, String metricsB, PlatformRush rush) {
         try {
             boutsOut.write(String.format(Locale.ROOT,
                     "{\"round\":%d,\"arena\":\"%s\",\"platformLeft\":\"%s\",\"platformRight\":\"%s\","
@@ -948,7 +1018,7 @@ final class TournamentRunner {
                     r.finishTicksLeft(), r.finishTicksRight(),
                     r.recoverTicksLeft(), r.recoverTicksRight(),
                     r.recoveredLeft(), r.recoveredRight(),
-                    MatchMetrics.json(a), MatchMetrics.json(b), r.reason(), rush == null ? "" : rush.telemetry()));
+                    metricsA, metricsB, r.reason(), rush == null ? "" : rush.telemetry()));
             boutsOut.flush();
         } catch (IOException e) {
             throw new UncheckedIOException(e);

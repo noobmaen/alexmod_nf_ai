@@ -14,12 +14,12 @@ record Scenario(String id, float rangerHealth, float opponentHealth, int rangerF
                 String opponent, List<String> arenas, double shrink) {
     static List<Scenario> all() {
         return List.of(
-                new Scenario("raider_open", 1, 1, 20, 20, "melee:raider", List.of(), 0.55),
-                new Scenario("raider_flank", 1, 1, 20, 20, "melee:raider", List.of(), 0),
-                new Scenario("raider_shadow", 1, 1, 20, 20, "melee:shadow",
+                new Scenario("raider_open", 1, 1, 20, 20, "melee:raider_adaptive", List.of(), 0.55),
+                new Scenario("raider_flank", 1, 1, 20, 20, "melee:raider_adaptive", List.of(), 0),
+                new Scenario("raider_shadow", 1, 1, 20, 20, "melee:raider_ghost",
                         List.of("canopy", "ruins", "maze", "pillars"), 0),
-                new Scenario("raider_undercroft", 1, 1, 20, 20, "melee:raider", List.of(), 0),
-                new Scenario("raider_cutoff", 1, 1, 20, 20, "melee:raider", List.of(), 0),
+                new Scenario("raider_undercroft", 1, 1, 20, 20, "melee:raider_adaptive", List.of(), 0),
+                new Scenario("raider_cutoff", 1, 1, 20, 20, "melee:raider_adaptive", List.of(), 0),
                 new Scenario("locked_angle", 1, 1, 20, 20, "bench_locked", List.of(), 0),
                 new Scenario("layered_aperture", 1, 1, 20, 20, "bench_locked", List.of(), 0),
                 new Scenario("wounded_camper", 1, 0.3F, 20, 20, "bench_locked", List.of(), 0),
@@ -63,6 +63,19 @@ record Scenario(String id, float rangerHealth, float opponentHealth, int rangerF
                 new Scenario("weapon_switch", 1, 1, 20, 20, "melee:rush", List.of(), 0.55),
                 new Scenario("spiral_rush", 1, 1, 20, 20, "melee:rush", List.of(), 0),
                 new Scenario("wounded_rusher", 1, 0.45F, 20, 20, "melee:rush", List.of(), 0.65));
+    }
+
+    /** Headless diagnostics: control the cost of reaching contact separately
+     * from the damage race. Kept out of player sessions and the normal suite. */
+    static Scenario diagnostic(String id) {
+        float hp = switch (id) {
+            case "raider_trade", "raider_contact" -> 1;
+            case "raider_trade_15" -> 0.75F;
+            case "raider_trade_10" -> 0.5F;
+            case "raider_trade_5" -> 0.25F;
+            default -> throw new IllegalArgumentException("Unknown diagnostic: " + id);
+        };
+        return new Scenario(id, 1, hp, 20, 20, "melee:raider_adaptive", List.of("plains"), 0);
     }
 
     static Scenario byId(String id) {

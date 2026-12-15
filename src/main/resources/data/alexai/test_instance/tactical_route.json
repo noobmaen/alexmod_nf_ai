@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:tactical_route",
+  "environment": "alexai:tactical_route",
+  "structure": "alexai:field",
+  "max_ticks": 40
+}

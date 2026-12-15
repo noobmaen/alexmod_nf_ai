@@ -149,6 +149,7 @@ public enum RangerProfile {
     EDGE_ROTATE_CASCADE("edge_rotate_cascade"),
     /** Cascade with an extra vertical opening over low obstacles. */
     EDGE_ROTATE_KESTREL("edge_rotate_kestrel"),
+    EDGE_ROTATE_PATHFINDER("edge_rotate_pathfinder"),
     /** Kestrel releasing a partial shot before committing to a retreat sprint. */
     EDGE_ROTATE_KESTREL_WEAK_ESCAPE("edge_rotate_kestrel_weak_escape"),
     /** Kestrel releasing a partial shot when a cover peek is about to end. */
@@ -303,7 +304,7 @@ public enum RangerProfile {
 
     /** Kestrel and every experimental variant built directly on it. */
     boolean kestrel() {
-        return this == EDGE_ROTATE_KESTREL || weak();
+        return this == EDGE_ROTATE_KESTREL || this == EDGE_ROTATE_PATHFINDER || weak();
     }
 
     private boolean cascade() {

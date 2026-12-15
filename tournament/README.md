@@ -14,7 +14,7 @@ in-game commands and the post-session report.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-Pprofiles` | [PlaySeries pool](../src/main/java/dev/alex/mobai/tournament/PlaySeries.java) | Comma-separated [ranger IDs](../docs/ranger.md) or `melee:rush`, `melee:cover`, `melee:edge`, `melee:raider`, `melee:shadow`. |
+| `-Pprofiles` | [PlaySeries pool](../src/main/java/dev/alex/mobai/tournament/PlaySeries.java) | Comma-separated [ranger and melee IDs](../docs/ranger.md), e.g. `edge_rotate_pathfinder,melee:raider_adaptive`. |
 | `-Pscenarios` | empty | Run a human scenario series instead: scenario IDs, `raider`, or `all`. `-Prounds` is rounds per scenario. |
 | `-Prounds` | `5` | Rounds each for the default ranger, `planner_tempo`, `planner` and `utility` if selected. |
 | `-PotherRounds` | `2` | Rounds each for all other selected opponents. |
@@ -64,12 +64,43 @@ Candidates play the same schedule. Self-play pairings are skipped.
 | Bait and retreat | `retreat_bait`, `feigned_weakness` |
 
 The raider scenarios all use the stronger benchmark duelist in full iron
-armour and a 20 HP player-sized body. `raider_open` is a direct open-ground
-pounce; `raider_flank` plans a long cover route across the arena; `raider_shadow`
-starts in dense cover and mirrors the candidate's openings; `raider_undercroft`
-starts under the candidate's platform and climbs; `raider_cutoff` starts on the
+armour and a 20 HP player-sized body. `raider_open` starts on visible ground;
+`raider_flank` uses a full-distance approach; `raider_shadow` uses `raider_ghost`
+on the dense layouts, while the other four use `raider_adaptive`.
+`raider_undercroft` starts under the candidate's platform; `raider_cutoff` starts on the
 candidate's usual stair exit. The old six rush IDs remain available explicitly
 for comparisons with earlier runs, but are not part of `-Pscenarios=all`.
+
+Use `-Pscenarios=raider` for all five. For an A/B comparison, override the
+opponent on each scheduled map and side with `-Praiders`:
+
+```sh
+./gradlew runTournament -Prounds=32 -Ptraces=false -Pprofiles=edge_rotate_kestrel \
+  -Pscenarios=raider -Praiders=raider,raider_global,raider_ghost,raider_intercept,raider_adaptive
+python3 tournament/analyze_raider.py tournament/results/pilot-TIMESTAMP
+```
+
+`analyze_raider.py` reports observed reaches and hits even without traces.
+`preDmg` is HP lost by first sampled reach (or bout end if never reached).
+`found` and `spotted` are distances at first target acquisition by the
+raider and its opponent, respectively. `streak` is the longest continuous
+exposure in ticks before reach, `hidden` is concealed travel in blocks.
+`detour` and `fails` count selected alternatives and failed or stuck routes.
+`planUs` measures tactical search microseconds per bout tick. Trace-derived
+hit gaps are approximate: two-tick positions may already include knockback.
+
+**Headless melee diagnostics** (explicit only): `raider_contact` starts both
+fighters two blocks apart with normal movement and removes the ranger's bow.
+`raider_trade` additionally disables AI and movement, using the normal game
+damage calculation and the fighters' 13/20-tick cooldowns. Left acts one tick
+earlier; rematches swap sides. `raider_trade_15`, `raider_trade_10`, and
+`raider_trade_5` reduce the raider's starting HP. Use an even round count:
+
+```sh
+./gradlew runTournament -Prounds=32 -Pprofiles=edge_rotate_kestrel \
+  -Pscenarios=raider_trade,raider_trade_15,raider_trade_10,raider_trade_5,raider_contact \
+  -Praiders=raider_adaptive,raider
+```
 
 The three player proxies still use 20 HP and full iron armour. `player_proxy`
 uses an erratic archer. `player_strafe` changes direction or pauses every
@@ -108,7 +139,8 @@ Omit `-Pscenarios` to play all distinct pairs of selected rangers:
 
 `-Pmode=melee` runs ranger vs duelist and duelist vs duelist.
 `-Pmode=both` adds ranger vs ranger. Select duelists with
-`-Pmelee=raider,rush,cover,edge,shadow` (no `melee:` prefix here). Default is `rush,cover,edge,raider,shadow`.
+`-Pmelee=raider,raider_adaptive,raider_global` (no `melee:` prefix here).
+Default is `rush,cover,edge,raider_adaptive,raider_ghost`.
 
 ### Headless settings
 

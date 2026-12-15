@@ -508,3 +508,34 @@ the stated reference.
   evidence enough to promote, so they remain selectable experiments. The
   player-bow change and the failed weak-shot promotion are both covered by
   the GameTest suite (50 required tests pass).
+
+## 2026-12-15 04:13 — global approaches and melee controls
+
+- Baseline `pilot-20261215-035950` and final `pilot-20261215-041233`:
+  `-Prounds=32 -Ptraces=false -Pprofiles=edge_rotate_kestrel,edge_rotate_cascade,edge_rotate_tenacious -Pscenarios=raider`
+  (baseline used the same five IDs explicitly). Raider **wins** went from
+  38/480 (5 draws) to 204/480 (no draws). Per 96 bouts: open 13→63,
+  flank 4→32, shadow 9→21, undercroft 8→56, cutoff 4→32. Final: 436
+  reached melee and 427 landed a hit. Mean per-bout search cost 35 µs/tick.
+  At first sampled reach, raiders still at full HP won 141/188; those
+  below 12 HP won 8/122. This split is observational, not a controlled trade.
+- `pilot-20261215-040447`: initial 800-bout screen against Kestrel. Adaptive
+  reached melee in 93% vs the curve control's 73%, but won only 29/160.
+  `pilot-20261215-040634` traces exposed a 3-block ledge stall. Allowing
+  vanilla-safe drops, retrying from other angles and taking immediate contact
+  instead of waiting for a jump raised adaptive wins to 70/160 vs Kestrel
+  in `pilot-20261215-040753`. The combined change also includes perception,
+  movement and shield timing; the full improvement cannot be attributed to
+  route search alone.
+- `pilot-20261215-041139`: 320 melee diagnostic bouts with the regular kits,
+  Kestrel without a bow and a two-block start. The two raider profiles
+  (`raider` and `raider_adaptive`) together went 64/64 at both 20 and 15 HP
+  in stationary trades and 0/64 at both 10 and 5 HP. They won 64/64 mobile
+  contact bouts at full health. Three ranger hits cost 11.3 HP in the
+  stationary test. These are repeated deterministic controls, not evidence
+  for win probabilities against humans.
+- Decision: retain existing stats. Promote `raider_adaptive` to default melee
+  and use `raider_ghost` in the shadow scenario. Retain the curve profiles
+  as controls and `edge_rotate_pathfinder` as an experimental ranger. In
+  `pilot-20261215-041354`, Pathfinder went 35–30 with 31 draws against
+  Kestrel (52.6% score). Too small a sample to change the ranger default.

@@ -3,6 +3,7 @@ package dev.alex.mobai.melee;
 import dev.alex.mobai.ai.CoverEdge;
 import dev.alex.mobai.ai.Duelist;
 import dev.alex.mobai.ai.PositionQuery;
+import dev.alex.mobai.ai.tactical.BodySight;
 import java.util.EnumSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -19,6 +20,7 @@ import net.minecraft.world.phys.Vec3;
  * first; the raider and shadow variants plan a long cover route before closing. */
 final class MeleeGoal extends Goal {
     private static final TargetingConditions SIGHT = TargetingConditions.forCombat().range(96);
+    private static final TargetingConditions RANGE = TargetingConditions.forCombat().range(96).ignoreLineOfSight();
     private final Melee mob;
     private int nextScan;
     private int nextAttack;
@@ -26,6 +28,7 @@ final class MeleeGoal extends Goal {
     private BlockPos cover;
     private EdgeApproach approach;
     private RaiderApproach raider;
+    private TacticalApproach tactical;
     private MeleeDodge dodge;
     private int strafeSign = 1;
     private int nextJumpAttack;
@@ -47,8 +50,8 @@ final class MeleeGoal extends Goal {
 
     @Override
     public boolean canContinueToUse() {
-        return validTarget(mob.getTarget())
-                || mob.profile().plans() && mob.approachHint() != null;
+        return mob.getTarget() != null ? validTarget(mob.getTarget())
+                : mob.profile().plans() && mob.approachHint() != null;
     }
 
     private boolean validTarget(LivingEntity target) {
@@ -58,22 +61,29 @@ final class MeleeGoal extends Goal {
         return target instanceof Duelist other && other.bout() == mob.bout();
     }
 
+    private boolean sees(LivingEntity target) {
+        ServerLevel level = (ServerLevel) mob.level();
+        return mob.profile().tactical() ? RANGE.test(level, mob, target)
+                && BodySight.visible(level, mob, mob.getEyePosition(), target) != null
+                : SIGHT.test(level, mob, target);
+    }
+
     private void scan() {
         nextScan = mob.tickCount + 8 + mob.getRandom().nextInt(4);
         LivingEntity current = mob.getTarget();
-        LivingEntity best = current;
-        if (best == null && mob.lastAttacker() != null
+        LivingEntity best = validTarget(current) ? current : null;
+        if (best == null && !mob.profile().tactical() && mob.lastAttacker() != null
                 && mob.tickCount - mob.lastAttackerAt() < 100
                 && validTarget(mob.lastAttacker())) {
             best = mob.lastAttacker();
         }
-        boolean lost = current == null || mob.profile() == MeleeProfile.EDGE
-                && !SIGHT.test((ServerLevel) mob.level(), mob, current);
+        boolean lost = best == null || current == null || (mob.profile() == MeleeProfile.EDGE || mob.profile().plans())
+                && !sees(current);
         double score = lost ? Double.MAX_VALUE : mob.distanceToSqr(current) * 0.7;
         if (mob.bout() == 0) {
             for (Player candidate : mob.level().players()) {
                 if (candidate == current || candidate.isCreative()) continue;
-                if (!SIGHT.test((ServerLevel) mob.level(), mob, candidate)) continue;
+                if (!sees(candidate)) continue;
                 double distance = mob.distanceToSqr(candidate);
                 if (distance < score) {
                     best = candidate;
@@ -84,7 +94,7 @@ final class MeleeGoal extends Goal {
             for (Mob candidate : mob.level().getEntitiesOfClass(Mob.class, mob.getBoundingBox().inflate(96))) {
                 if (candidate == current || candidate == mob || !(candidate instanceof Duelist other)
                         || other.bout() != mob.bout() || !candidate.isAlive()) continue;
-                if (!SIGHT.test((ServerLevel) mob.level(), mob, candidate)) continue;
+                if (!sees(candidate)) continue;
                 double distance = mob.distanceToSqr(candidate);
                 if (distance < score) {
                     best = candidate;
@@ -94,6 +104,7 @@ final class MeleeGoal extends Goal {
         }
         if (current != best) {
             approach = null;
+            tactical = null;
             if (raider != null) raider.reset();
         }
         mob.setTarget(best);
@@ -101,8 +112,16 @@ final class MeleeGoal extends Goal {
 
     @Override
     public void tick() {
+        // canUse() isn't called while this goal runs on a last sighting or hint.
+        if (mob.profile().plans() && mob.tickCount >= nextScan) scan();
+        if (mob.profile().tactical() && tactical == null) tactical = new TacticalApproach();
         LivingEntity target = mob.getTarget();
         if (target == null && mob.profile().plans() && mob.approachHint() != null) {
+            mob.targetVisible = false;
+            if (tactical != null) {
+                tactical.tick((ServerLevel) mob.level(), mob, mob.tickCount);
+                return;
+            }
             BlockPos hint = mob.approachHint();
             mob.shieldUp(mob.hasShield() && Vec3.atCenterOf(hint).distanceToSqr(mob.position()) > 4.5 * 4.5);
             if (raider == null) raider = new RaiderApproach();
@@ -113,24 +132,30 @@ final class MeleeGoal extends Goal {
         ServerLevel level = (ServerLevel) mob.level();
         boolean plans = mob.profile().plans();
         boolean edge = mob.profile() == MeleeProfile.EDGE;
-        boolean visible = edge || plans ? SIGHT.test(level, mob, target) : mob.hasLineOfSight(target);
-        if (!visible && mob.tickCount - mob.lastHurtByTarget < 25
+        boolean visible = edge || plans ? sees(target) : mob.hasLineOfSight(target);
+        if (!visible && tactical == null && mob.tickCount - mob.lastHurtByTarget < 25
                 && mob.distanceToSqr(target) < 9.0
                 && PositionQuery.clearSight(level, mob, mob.getEyePosition(),
                         target.getBoundingBox().getCenter())) {
             visible = true;
         }
         mob.targetVisible = visible;
-        if (!edge || visible) mob.getLookControl().setLookAt(target, 45, 30);
+        if (!edge && !plans || visible) mob.getLookControl().setLookAt(target, 45, 30);
         if (edge) {
             if (approach == null) approach = new EdgeApproach();
             if (visible) approach.observe(target, mob.tickCount);
+        } else if (tactical != null) {
+            if (visible) {
+                mob.clearApproachHint();
+                tactical.observe(target, mob.tickCount);
+            }
         } else if (plans && raider == null) {
             raider = new RaiderApproach();
         }
 
         if (mob.armored && visible && mob.distanceToSqr(target) < 5 * 5) mob.inventory().equip(Items.DIAMOND_SWORD);
         if (visible && mob.isWithinMeleeAttackRange(target)) {
+            if (tactical != null) tactical.contact(mob);
             if (edge) approach.contact();
             if (raider != null) raider.contact();
             if (!mob.armored) mob.inventory().equip(Items.IRON_SWORD);
@@ -138,7 +163,9 @@ final class MeleeGoal extends Goal {
             boolean proFighter = mob.armored || mob.profile().plans();
             mob.setSprinting(proFighter);
             if (mob.tickCount >= nextAttack) {
-                if (proFighter && mob.onGround() && mob.distanceToSqr(target) > 2.0 * 2.0
+                // A moving opponent may already be out of reach by the time
+                // we land. Tactical profiles take the first contact immediately.
+                if (tactical == null && proFighter && mob.onGround() && mob.distanceToSqr(target) > 2.0 * 2.0
                         && mob.tickCount >= nextJumpAttack) {
                     // Player-style jump attack: leave the ground, then swing on
                     // the fall.
@@ -149,7 +176,7 @@ final class MeleeGoal extends Goal {
                 }
                 mob.swingForAttack(InteractionHand.MAIN_HAND);
                 mob.doHurtTarget(level, target);
-                nextAttack = mob.tickCount + (mob.armored ? 13 : 20);
+                nextAttack = mob.tickCount + (mob.armored ? Melee.ARMORED_COOLDOWN : 20);
             } else if (proFighter) {
                 // Continuous orbit instead of one-tick forced steps: keep
                 // pressure at our reach without stopping or reversing between
@@ -172,7 +199,11 @@ final class MeleeGoal extends Goal {
         }
 
         if (dodge == null) dodge = new MeleeDodge();
-        if (plans) {
+        if (tactical != null) {
+            tactical.tick(level, mob, mob.tickCount);
+            dodge.tick(level, mob, mob.tickCount);
+            return;
+        } else if (plans) {
             if (raider == null) raider = new RaiderApproach();
             boolean routed = raider.tick(level, mob, target, visible, mob.tickCount);
             // Let the route advance even while an arrow dodge overrides this
@@ -248,6 +279,8 @@ final class MeleeGoal extends Goal {
         nextJumpAttack = 0;
         cover = null;
         approach = null;
+        tactical = null;
+        mob.coveredRoute = false;
         if (raider != null) raider.reset();
         if (dodge != null) dodge.reset();
     }

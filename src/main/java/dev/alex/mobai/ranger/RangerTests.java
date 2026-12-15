@@ -75,7 +75,37 @@ public final class RangerTests {
         tests.register("jump_peek", () -> RangerTests::jumpPeek);
         tests.register("player_bow", () -> RangerTests::playerBow);
         tests.register("weak_lethal", () -> RangerTests::weakLethal);
+        tests.register("pathfinder", () -> RangerTests::pathfinder);
         tests.register(bus);
+    }
+
+    /** A normal-world relocation must use the covered route, stay within
+     * home and reach the destination even without any tournament metadata. */
+    private static void pathfinder(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 4, 1, 10);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_PATHFINDER);
+        ranger.setHomeTo(ranger.blockPosition(), 36);
+        BlockPos goal = test.absolutePos(new BlockPos(32, 1, 10));
+        Vec3 observer = test.absoluteVec(new Vec3(18.5, 2.6, 2.5));
+        for (int x = 6; x <= 30; x++) {
+            for (int y = 1; y <= 3; y++) test.setBlock(x, y, 12, Blocks.STONE);
+        }
+        boolean[] concealed = {false};
+        test.onEachTick(() -> {
+            if (test.getTick() == 5) {
+                test.assertTrue(new RangerPlan().divert(ranger, goal, observer), "No relocation route");
+                ranger.setSprinting(true);
+            }
+            if (!PositionQuery.clearSight(test.getLevel(), ranger, observer, ranger.getEyePosition())) concealed[0] = true;
+            test.assertTrue(ranger.isWithinHome(), "Left home during relocation");
+            if (test.getTick() == 330) test.fail("Relocation stalled: " + ranger.position()
+                    + " goal=" + goal + " concealed=" + concealed[0] + " path=" + ranger.getNavigation().getPath());
+            if (goal.distToCenterSqr(ranger.position()) < 2) {
+                test.assertTrue(concealed[0], "Took the exposed shortcut");
+                ranger.discard();
+                test.succeed();
+            }
+        });
     }
 
     private static FakePlayer opponent(GameTestHelper test, Vec3 start) {

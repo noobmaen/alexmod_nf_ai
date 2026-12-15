@@ -117,7 +117,7 @@ final class PlaySeries {
                             + "kiter_finish,utility,planner,planner_tempo,planner_global,hybrid,edge_peek,edge_rotate,edge_rotate_sweep,"
                             + "edge_rotate_bound,edge_rotate_strike,edge_rotate_tenacious,edge_rotate_anchor,edge_rotate_spot,"
                             + "edge_rotate_pressure,edge_rotate_veteran,edge_rotate_guarded," + RangerProfile.DEFAULT.id() + ","
-                            + "melee:rush,melee:cover,melee:edge,melee:raider,melee:shadow").split(",")) {
+                            + "melee:rush,melee:cover,melee:edge,melee:raider_adaptive,melee:raider_ghost").split(",")) {
                 if (!id.isBlank()) specs.add(id.trim());
             }
             // The strongest variants get a longer sample; every other bot is a short check.
@@ -332,7 +332,7 @@ final class PlaySeries {
             melee.armoredRush(scenario.id().equals("weapon_switch"), hint);
             if (melee.profile().plans()) {
                 melee.setApproachHint(hint);
-                if (scenario.id().equals("raider_flank") || scenario.id().equals("raider_shadow")) {
+                if (!melee.profile().tactical() && (scenario.id().equals("raider_flank") || scenario.id().equals("raider_shadow"))) {
                     Vec3 foot = opponentPlatform.local(
                             opponentPlatform.halfWidth() + opponentPlatform.rise() + 2.5,
                             0.5, -opponentPlatform.rise());

@@ -60,7 +60,7 @@ final class MeleeMoveControl extends EdgeMoveControl<Melee> {
      * sudden turns on the spot. Close to the target the jink fades out.
      */
     private Vec3 applyJink(Vec3 direction) {
-        boolean jink = mob.targetVisible && mob.getTarget() != null
+        boolean jink = !mob.coveredRoute && mob.targetVisible && mob.getTarget() != null
                 && mob.distanceToSqr(mob.getTarget()) > 8 * 8
                 && (mob.profile().plans() || mob.armored);
         if (jink) {
@@ -82,6 +82,7 @@ final class MeleeMoveControl extends EdgeMoveControl<Melee> {
     }
 
     private boolean canJump(ServerLevel level, Vec3 direction) {
+        if (mob.coveredRoute) return false;
         if (mob.getDeltaMovement().dot(direction) < 0.1) return false;
         var path = mob.getNavigation().getPath();
         boolean pathed = path != null && !path.isDone() && path.getTarget() != null;

@@ -32,12 +32,14 @@ import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.Vec3;
 
 public final class Ranger extends Monster implements Duelist {
+    public static final int MELEE_COOLDOWN = 20;
     static final int SIGHT = 112;
     private static final float WALK_SPEED = 0.1F;
     private RangerProfile profile = RangerProfile.DEFAULT;
     private final CombatInventory inventory = new CombatInventory(this);
     private final RangerFood food = new RangerFood();
     final CoverMemory terrain = new CoverMemory();
+    Path concealedRoute;
     /** Coordination spots and the exchanges they produced. */
     final PositionMemory positions = new PositionMemory();
     ExchangeMemory exchanges = new ExchangeMemory();

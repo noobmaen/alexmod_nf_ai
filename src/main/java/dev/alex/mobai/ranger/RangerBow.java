@@ -1,6 +1,7 @@
 package dev.alex.mobai.ranger;
 
 import dev.alex.mobai.ai.PositionQuery;
+import dev.alex.mobai.ai.tactical.BodySight;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -32,27 +33,12 @@ final class RangerBow {
      * under a low canopy when the upper body is occluded.
      */
     static Vec3[] aimPoints(LivingEntity target) {
-        var box = target.getBoundingBox();
-        double cx = (box.minX + box.maxX) * 0.5;
-        double cz = (box.minZ + box.maxZ) * 0.5;
-        double height = box.maxY - box.minY;
-        Vec3[] points = new Vec3[6];
-        points[0] = box.getCenter();
-        points[1] = target.getEyePosition();
-        double[] fractions = {0.30, 0.18, 0.10, 0.04};
-        for (int i = 0; i < fractions.length; i++) {
-            points[i + 2] = new Vec3(cx, box.minY + height * fractions[i], cz);
-        }
-        return points;
+        return BodySight.points(target);
     }
 
     static Vec3 aimPoint(ServerLevel level, net.minecraft.world.entity.PathfinderMob mob,
                          Vec3 start, LivingEntity target) {
-        if (target.level() != level) return null;
-        for (Vec3 point : aimPoints(target)) {
-            if (PositionQuery.clearSight(level, mob, start, point)) return point;
-        }
-        return null;
+        return BodySight.visible(level, mob, start, target);
     }
 
     /** Ordinary player bow release at the ranger's actual current charge. */

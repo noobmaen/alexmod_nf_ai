@@ -11,9 +11,13 @@ public enum MeleeProfile {
     /** Long-range cover route with a flanking staging point and timed pounce. */
     RAIDER("raider", true, true),
     /** Close cover-to-cover pressure that mirrors the target's opening side. */
-    SHADOW("shadow", true, true);
+    SHADOW("shadow", true, true),
+    RAIDER_GLOBAL("raider_global", true, true),
+    RAIDER_GHOST("raider_ghost", true, true),
+    RAIDER_INTERCEPT("raider_intercept", true, true),
+    RAIDER_ADAPTIVE("raider_adaptive", true, true);
 
-    public static final MeleeProfile DEFAULT = RAIDER;
+    public static final MeleeProfile DEFAULT = RAIDER_ADAPTIVE;
 
     private final String id;
     private final boolean usesCover;
@@ -36,6 +40,10 @@ public enum MeleeProfile {
     /** Uses the long-range cover/flank planner instead of the local edge cycle. */
     public boolean plans() {
         return plans;
+    }
+
+    public boolean tactical() {
+        return plans && this != RAIDER && this != SHADOW;
     }
 
     public static MeleeProfile byId(String id) {

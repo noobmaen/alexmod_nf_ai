@@ -678,7 +678,7 @@ final class RangerGoal extends Goal {
             if (now >= nextSwing) {
                 mob.swingForAttack(InteractionHand.MAIN_HAND);
                 if (mob.doHurtTarget(level, target)) mob.meleeHits++;
-                nextSwing = now + 20;
+                nextSwing = now + Ranger.MELEE_COOLDOWN;
                 nextDraw = now + 6;
                 chaseUntil = now + 24;
             }
