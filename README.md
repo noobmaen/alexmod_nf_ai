@@ -47,7 +47,12 @@ on each launch.
 | `/alexai stop` | End the series and write the summary. |
 | `/alexai fight` | Leave the series and spawn a single default ranger. |
 | `/alexai fight edge_rotate_flow` | Fight a specific profile. Use `melee:edge` for a duelist. |
+| `/alexai scenario raider_flank` | Start a scenario series against the raider setups; `-Pscenarios=raider` makes this the default series. |
 | `/alexai clear` | Remove the manually spawned opponent. |
+
+For a human scenario series, pass `-Pscenarios=raider` or explicit scenario
+IDs. The player takes the candidate's starting health and position; the raider
+uses the scenario setup. See [scenario play](tournament/README.md#player-scenario-series).
 
 Set `-Prounds` and `-PotherRounds` to the same value for equal match counts.
 To include the previous default, append `,edge_rotate_tenacious` to the

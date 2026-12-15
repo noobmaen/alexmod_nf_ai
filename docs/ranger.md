@@ -91,9 +91,11 @@ Woodland Duelist Spawn Egg.
 
 | `MeleeProfile` | Play server ID | Approach |
 |---|---|---|
-| `rush` (default) | `melee:rush` | Sprint directly in, jumping on clear stretches. |
+| `rush` | `melee:rush` | Sprint directly in, jumping on clear stretches. |
 | `cover` | `melee:cover` | Seek a nearby hidden position before closing. |
 | `edge` | `melee:edge` | Advance around successive trunks and wall ends against a bow user; close directly against a sword. |
+| `raider` (default) | `melee:raider` | Plan a long, curved cover route to a flanking staging cell, shield the open stretch, then sprint-jump in. |
+| `shadow` | `melee:shadow` | Shorter cover-to-cover route that keeps to the far side of the ranger's current opening and pounces on a peek. |
 
 ## Code map
 

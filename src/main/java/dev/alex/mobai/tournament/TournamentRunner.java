@@ -125,7 +125,7 @@ final class TournamentRunner {
                 .distinct()
                 .toList();
         List<Contender> melees = java.util.Arrays.stream(
-                        System.getProperty("alexai.tournament.melee", "rush,cover,edge").split(","))
+                        System.getProperty("alexai.tournament.melee", "rush,cover,edge,raider,shadow").split(","))
                 .map(String::trim)
                 .filter(value -> !value.isEmpty())
                 .map(id -> contender(id, true))
@@ -372,6 +372,7 @@ final class TournamentRunner {
         private final float startA;
         private final float startB;
         private int firstContact = -1;
+        private double firstContactDistance = -1;
         private final BufferedWriter out;
         private Vec3 lastA;
         private Vec3 lastB;
@@ -430,7 +431,8 @@ final class TournamentRunner {
             Mob other = leftCandidate ? b : a;
             SpawnPlatform guardPlatform = leftCandidate ? arena.platformA() : arena.platformB();
             SpawnPlatform otherPlatform = leftCandidate ? arena.platformB() : arena.platformA();
-            if (scenario.opponent().equals("melee:rush") || scenario.opponent().equals("bench_locked")
+            boolean meleeOpponent = scenario.opponent().startsWith("melee:");
+            if (meleeOpponent || scenario.opponent().equals("bench_locked")
                     || scenario.id().equals("player_proxy") || scenario.opponent().equals("bench_skirmisher")) {
                 other.getAttribute(Attributes.MAX_HEALTH).setBaseValue(20);
                 other.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
@@ -438,8 +440,8 @@ final class TournamentRunner {
                 other.setItemSlot(EquipmentSlot.LEGS, new ItemStack(Items.IRON_LEGGINGS));
                 other.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.IRON_BOOTS));
             }
-            if (other instanceof Melee melee && scenario.opponent().equals("melee:rush")) {
-                BlockPos opening = null;
+            BlockPos opening = null;
+            if (other instanceof Melee melee && meleeOpponent) {
                 if (scenario.id().equals("spiral_rush")) {
                     opening = guardPlatform.centerBlock();
                     guard.snapTo(guardPlatform.local(1, -2, 0));
@@ -459,7 +461,37 @@ final class TournamentRunner {
                     rush = new PlatformRush(level, melee, guard, otherPlatform, guardPlatform, seed, covered);
                     melee.setRushRoute(rush);
                 }
+                if (scenario.id().equals("raider_undercroft")) {
+                    // Start below the deck, out of the defender's sight, and
+                    // make the planned route use the internal spiral stairs.
+                    guard.snapTo(guardPlatform.spawn());
+                    BlockPos under = guardPlatform.cell(2, 2, guardPlatform.floorY());
+                    Vec3 standing = groundPoint(melee, Vec3.atBottomCenterOf(under));
+                    if (standing != null) melee.snapTo(standing.x, standing.y, standing.z);
+                    opening = guardPlatform.centerBlock();
+                } else if (scenario.id().equals("raider_cutoff")) {
+                    // The raider holds the outer stair landing, cutting off the
+                    // defender's usual way down before climbing after it.
+                    guard.snapTo(guardPlatform.spawn());
+                    Vec3 landing = guardPlatform.local(
+                            guardPlatform.halfWidth() + guardPlatform.rise() + 2.5, 0.5,
+                            -guardPlatform.rise());
+                    Vec3 standing = groundPoint(melee, landing);
+                    if (standing != null) melee.snapTo(standing.x, standing.y, standing.z);
+                    opening = guardPlatform.centerBlock();
+                } else if (scenario.id().equals("raider_flank") || scenario.id().equals("raider_shadow")
+                        || scenario.id().equals("raider_open")) {
+                    opening = guardPlatform.centerBlock();
+                }
                 melee.armoredRush(scenario.id().equals("weapon_switch"), opening);
+                if (opening != null && melee.profile().plans()) melee.setApproachHint(opening);
+                if (melee.profile().plans() && (scenario.id().equals("raider_flank")
+                        || scenario.id().equals("raider_shadow"))) {
+                    Vec3 foot = otherPlatform.local(otherPlatform.halfWidth() + otherPlatform.rise() + 2.5,
+                            0.5, -otherPlatform.rise());
+                    Vec3 standing = groundPoint(melee, foot);
+                    if (standing != null) melee.setDepartureHint(BlockPos.containing(standing));
+                }
             }
             if (scenario.opponent().equals("bench_locked")) {
                 fixture = new AngleFixture(level, arena, guard, other, leftCandidate, scenario.id().equals("layered_aperture"));
@@ -499,6 +531,9 @@ final class TournamentRunner {
                 b.snapTo(pb.x, pb.y, pb.z);
                 a.setDeltaMovement(Vec3.ZERO);
                 b.setDeltaMovement(Vec3.ZERO);
+                if (other instanceof Melee melee && melee.profile().plans()) {
+                    melee.setApproachHint(guard.blockPosition());
+                }
             }
         }
 
@@ -577,7 +612,10 @@ final class TournamentRunner {
                 deckGuard.setNoAi(false);
                 deckGuard = null;
             }
-            if (firstContact < 0 && (a.getTarget() == b || b.getTarget() == a)) firstContact = (int) (now - start);
+            if (firstContact < 0 && (a.getTarget() == b || b.getTarget() == a)) {
+                firstContact = (int) (now - start);
+                firstContactDistance = a.distanceTo(b);
+            }
             if (a.isRemoved() || b.isRemoved() || !a.isAlive() || !b.isAlive()
                     || !arena.contains(a.position()) || !arena.contains(b.position()) || now - start >= maxTicks) {
                 finish(now);
@@ -673,7 +711,15 @@ final class TournamentRunner {
                     a instanceof Ranger ra ? ra.pressureTicks : 0, b instanceof Ranger rb ? rb.pressureTicks : 0,
                     a instanceof Ranger ra ? ra.finishTicks : 0, b instanceof Ranger rb ? rb.finishTicks : 0,
                     a instanceof Ranger ra ? ra.recoverTicks : 0, b instanceof Ranger rb ? rb.recoverTicks : 0,
-                    a instanceof Ranger ra && ra.targetRecovered, b instanceof Ranger rb && rb.targetRecovered);
+                    a instanceof Ranger ra && ra.targetRecovered, b instanceof Ranger rb && rb.targetRecovered,
+                    firstContactDistance,
+                    a instanceof Melee ma ? ma.raiderPlans : 0, b instanceof Melee mb ? mb.raiderPlans : 0,
+                    a instanceof Melee ma ? ma.raiderHiddenTicks : 0, b instanceof Melee mb ? mb.raiderHiddenTicks : 0,
+                    a instanceof Melee ma ? ma.raiderExposedTicks : 0, b instanceof Melee mb ? mb.raiderExposedTicks : 0,
+                    a instanceof Melee ma ? ma.raiderFlankDeg : 0, b instanceof Melee mb ? mb.raiderFlankDeg : 0,
+                    a instanceof Melee ma ? ma.raiderCommits : 0, b instanceof Melee mb ? mb.raiderCommits : 0,
+                    a instanceof Melee ma ? ma.meleeDodges : 0, b instanceof Melee mb ? mb.meleeDodges : 0,
+                    a instanceof Melee ma ? ma.meleeJinks : 0, b instanceof Melee mb ? mb.meleeJinks : 0);
             results.add(result);
             writeBout(result, a, b, rush);
             if (a != null) a.discard();
@@ -852,7 +898,15 @@ final class TournamentRunner {
                             + "\"tucksLeft\":%d,\"tucksRight\":%d,\"restTicksLeft\":%d,\"restTicksRight\":%d,"
                             + "\"stepsLeft\":%d,\"stepsRight\":%d,\"jumpStepsLeft\":%d,\"jumpStepsRight\":%d,"
                             + "\"bypassesLeft\":%d,\"bypassesRight\":%d,"
-                            + "\"blockedStart\":%b,\"firstContact\":%d,\"scenario\":\"%s\",\"candidate\":\"%s\","
+                            + "\"blockedStart\":%b,\"firstContact\":%d,\"firstContactDistance\":%.2f,"
+                            + "\"approachPlansLeft\":%d,\"approachPlansRight\":%d,"
+                            + "\"approachHiddenLeft\":%d,\"approachHiddenRight\":%d,"
+                            + "\"approachExposedLeft\":%d,\"approachExposedRight\":%d,"
+                            + "\"flankDegLeft\":%d,\"flankDegRight\":%d,"
+                            + "\"commitsLeft\":%d,\"commitsRight\":%d,"
+                            + "\"dodgesLeft\":%d,\"dodgesRight\":%d,"
+                            + "\"jinksLeft\":%d,\"jinksRight\":%d,"
+                            + "\"scenario\":\"%s\",\"candidate\":\"%s\","
                             + "\"spotRepeatLeft\":%d,\"spotRepeatRight\":%d,"
                             + "\"spotStreakLeft\":%d,\"spotStreakRight\":%d,"
                             + "\"spotsLeft\":%d,\"spotsRight\":%d,"
@@ -877,7 +931,15 @@ final class TournamentRunner {
                     r.tucksLeft(), r.tucksRight(), r.restTicksLeft(), r.restTicksRight(),
                     r.stepsLeft(), r.stepsRight(), r.jumpStepsLeft(), r.jumpStepsRight(),
                     r.bypassesLeft(), r.bypassesRight(),
-                    r.blockedStart(), r.firstContact(), r.scenario(), r.candidate(),
+                    r.blockedStart(), r.firstContact(), r.firstContactDistance(),
+                    r.raiderPlansLeft(), r.raiderPlansRight(),
+                    r.raiderHiddenLeft(), r.raiderHiddenRight(),
+                    r.raiderExposedLeft(), r.raiderExposedRight(),
+                    r.raiderFlankLeft(), r.raiderFlankRight(),
+                    r.raiderCommitsLeft(), r.raiderCommitsRight(),
+                    r.dodgesLeft(), r.dodgesRight(),
+                    r.jinksLeft(), r.jinksRight(),
+                    r.scenario(), r.candidate(),
                     r.repeatLeft(), r.repeatRight(), r.streakLeft(), r.streakRight(),
                     r.spotsLeft(), r.spotsRight(), r.punishedLeft(), r.punishedRight(),
                     r.relocationsLeft(), r.relocationsRight(),
@@ -1059,5 +1121,13 @@ final class TournamentRunner {
                           int pressureTicksLeft, int pressureTicksRight,
                           int finishTicksLeft, int finishTicksRight,
                           int recoverTicksLeft, int recoverTicksRight,
-                          boolean recoveredLeft, boolean recoveredRight) {}
+                          boolean recoveredLeft, boolean recoveredRight,
+                          double firstContactDistance,
+                          int raiderPlansLeft, int raiderPlansRight,
+                          int raiderHiddenLeft, int raiderHiddenRight,
+                          int raiderExposedLeft, int raiderExposedRight,
+                          int raiderFlankLeft, int raiderFlankRight,
+                          int raiderCommitsLeft, int raiderCommitsRight,
+                          int dodgesLeft, int dodgesRight,
+                          int jinksLeft, int jinksRight) {}
 }

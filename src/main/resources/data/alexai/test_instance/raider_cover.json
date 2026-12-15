@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:raider_cover",
+  "environment": "alexai:raider_cover",
+  "structure": "alexai:field",
+  "max_ticks": 620
+}

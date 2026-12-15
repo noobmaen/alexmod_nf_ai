@@ -14,12 +14,12 @@ record Scenario(String id, float rangerHealth, float opponentHealth, int rangerF
                 String opponent, List<String> arenas, double shrink) {
     static List<Scenario> all() {
         return List.of(
-                new Scenario("covered_rush", 1, 1, 20, 20, "melee:rush", List.of(), 0),
-                new Scenario("zigzag_rush", 1, 1, 20, 20, "melee:rush", List.of(), 0),
-                new Scenario("armored_rush", 1, 1, 20, 20, "melee:rush", List.of(), 0.55),
-                new Scenario("weapon_switch", 1, 1, 20, 20, "melee:rush", List.of(), 0.55),
-                new Scenario("spiral_rush", 1, 1, 20, 20, "melee:rush", List.of(), 0),
-                new Scenario("wounded_rusher", 1, 0.45F, 20, 20, "melee:rush", List.of(), 0.65),
+                new Scenario("raider_open", 1, 1, 20, 20, "melee:raider", List.of(), 0.55),
+                new Scenario("raider_flank", 1, 1, 20, 20, "melee:raider", List.of(), 0),
+                new Scenario("raider_shadow", 1, 1, 20, 20, "melee:shadow",
+                        List.of("canopy", "ruins", "maze", "pillars"), 0),
+                new Scenario("raider_undercroft", 1, 1, 20, 20, "melee:raider", List.of(), 0),
+                new Scenario("raider_cutoff", 1, 1, 20, 20, "melee:raider", List.of(), 0),
                 new Scenario("locked_angle", 1, 1, 20, 20, "bench_locked", List.of(), 0),
                 new Scenario("layered_aperture", 1, 1, 20, 20, "bench_locked", List.of(), 0),
                 new Scenario("wounded_camper", 1, 0.3F, 20, 20, "bench_locked", List.of(), 0),
@@ -54,8 +54,22 @@ record Scenario(String id, float rangerHealth, float opponentHealth, int rangerF
                 new Scenario("player_pounce", 0.40F, 1, 20, 20, "bench_skirmisher", List.of(), 0.85));
     }
 
+    /** Previous rush benchmarks, kept for explicit comparisons with older runs. */
+    static List<Scenario> legacy() {
+        return List.of(
+                new Scenario("covered_rush", 1, 1, 20, 20, "melee:rush", List.of(), 0),
+                new Scenario("zigzag_rush", 1, 1, 20, 20, "melee:rush", List.of(), 0),
+                new Scenario("armored_rush", 1, 1, 20, 20, "melee:rush", List.of(), 0.55),
+                new Scenario("weapon_switch", 1, 1, 20, 20, "melee:rush", List.of(), 0.55),
+                new Scenario("spiral_rush", 1, 1, 20, 20, "melee:rush", List.of(), 0),
+                new Scenario("wounded_rusher", 1, 0.45F, 20, 20, "melee:rush", List.of(), 0.65));
+    }
+
     static Scenario byId(String id) {
         for (Scenario scenario : all()) {
+            if (scenario.id().equalsIgnoreCase(id)) return scenario;
+        }
+        for (Scenario scenario : legacy()) {
             if (scenario.id().equalsIgnoreCase(id)) return scenario;
         }
         throw new IllegalArgumentException("Unknown scenario: " + id);

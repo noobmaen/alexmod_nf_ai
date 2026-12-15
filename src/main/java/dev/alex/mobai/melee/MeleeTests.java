@@ -31,6 +31,8 @@ public final class MeleeTests {
         tests.register("duel", () -> MeleeTests::duel);
         tests.register("blind_start", () -> MeleeTests::blindStart);
         tests.register("melee_edge", () -> MeleeTests::edge);
+        tests.register("raider_cover", () -> MeleeTests::raiderCover);
+        tests.register("raider_wall", () -> MeleeTests::raiderWall);
         tests.register(bus);
     }
 
@@ -92,6 +94,65 @@ public final class MeleeTests {
             test.assertTrue(visited.size() >= 2 && melee.edgesPassed >= 2,
                     "Expected successive covered slides: " + visited + ", exits: " + melee.edgesPassed);
             test.assertTrue(player.getHealth() < 80, "Slid around cover but never closed into melee");
+            test.succeed();
+        });
+    }
+
+    /** The raider plans across the arena and reaches a target behind trunks. */
+    private static void raiderCover(GameTestHelper test) {
+        BlockPos[] posts = {new BlockPos(9, 1, 8), new BlockPos(12, 1, 13),
+                new BlockPos(15, 1, 17), new BlockPos(19, 1, 21)};
+        for (BlockPos post : posts) {
+            for (int dy = 0; dy < 4; dy++) test.setBlock(post.above(dy), Blocks.OAK_LOG);
+        }
+        Melee melee = test.spawn(AlexAI.MELEE.get(), 4, 1, 6);
+        melee.setProfile(MeleeProfile.RAIDER);
+        melee.setHomeTo(test.absolutePos(new BlockPos(16, 1, 16)), 48);
+        FakePlayer player = opponent(test, new Vec3(27.5, 1, 24.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        player.startUsingItem(InteractionHand.MAIN_HAND);
+        melee.setApproachHint(player.blockPosition());
+        boolean[] damaged = {false};
+        test.onEachTick(() -> {
+            if (player.getHealth() < player.getMaxHealth()) damaged[0] = true;
+            if (test.getTick() != 600) return;
+            test.getLevel().removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+            melee.discard();
+            test.assertTrue(melee.raiderPlans > 0, "Raider never planned a route");
+            test.assertTrue(melee.raiderRouteLength > 0, "Raider planned an empty route");
+            test.assertTrue(damaged[0], "Raider never reached the target behind cover: pos=" + melee.position()
+                    + " target=" + melee.getTarget() + " player=" + player.position()
+                    + " plans=" + melee.raiderPlans + " route=" + melee.raiderRouteLength
+                    + " index=" + melee.raiderRouteIndex + " stage=" + melee.raiderStageTicks
+                    + " commits=" + melee.raiderCommits + " hidden=" + melee.raiderHiddenTicks
+                    + " exposed=" + melee.raiderExposedTicks);
+            test.succeed();
+        });
+    }
+
+    /** A solid wall forces the planned route around an end rather than through it. */
+    private static void raiderWall(GameTestHelper test) {
+        for (int z = 4; z <= 20; z++) {
+            for (int y = 1; y <= 4; y++) test.setBlock(18, y, z, Blocks.STONE);
+        }
+        Melee melee = test.spawn(AlexAI.MELEE.get(), 4, 1, 12);
+        melee.setProfile(MeleeProfile.RAIDER);
+        melee.setHomeTo(test.absolutePos(new BlockPos(16, 1, 12)), 48);
+        FakePlayer player = opponent(test, new Vec3(28.5, 1, 12.5));
+        melee.setApproachHint(player.blockPosition());
+        boolean[] damaged = {false};
+        test.onEachTick(() -> {
+            if (player.getHealth() < player.getMaxHealth()) damaged[0] = true;
+            if (test.getTick() != 620) return;
+            test.getLevel().removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+            melee.discard();
+            test.assertTrue(melee.raiderPlans > 0, "Raider never planned around the wall");
+            test.assertTrue(damaged[0], "Raider did not find a route around the wall: pos=" + melee.position()
+                    + " target=" + melee.getTarget() + " player=" + player.position()
+                    + " plans=" + melee.raiderPlans + " route=" + melee.raiderRouteLength
+                    + " index=" + melee.raiderRouteIndex + " stage=" + melee.raiderStageTicks
+                    + " commits=" + melee.raiderCommits + " hidden=" + melee.raiderHiddenTicks
+                    + " exposed=" + melee.raiderExposedTicks);
             test.succeed();
         });
     }

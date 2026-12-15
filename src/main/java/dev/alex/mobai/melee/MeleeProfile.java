@@ -3,20 +3,26 @@ package dev.alex.mobai.melee;
 /** Melee approach variants. */
 public enum MeleeProfile {
     /** Straight sprint-jumping pressure. */
-    RUSH("rush", false),
+    RUSH("rush", false, false),
     /** Uses a short cover approach before closing. */
-    COVER("cover", true),
+    COVER("cover", true, false),
     /** Slides around successive edges while advancing. */
-    EDGE("edge", true);
+    EDGE("edge", true, false),
+    /** Long-range cover route with a flanking staging point and timed pounce. */
+    RAIDER("raider", true, true),
+    /** Close cover-to-cover pressure that mirrors the target's opening side. */
+    SHADOW("shadow", true, true);
 
-    public static final MeleeProfile DEFAULT = RUSH;
+    public static final MeleeProfile DEFAULT = RAIDER;
 
     private final String id;
     private final boolean usesCover;
+    private final boolean plans;
 
-    MeleeProfile(String id, boolean usesCover) {
+    MeleeProfile(String id, boolean usesCover, boolean plans) {
         this.id = id;
         this.usesCover = usesCover;
+        this.plans = plans;
     }
 
     public String id() {
@@ -25,6 +31,11 @@ public enum MeleeProfile {
 
     public boolean usesCover() {
         return usesCover;
+    }
+
+    /** Uses the long-range cover/flank planner instead of the local edge cycle. */
+    public boolean plans() {
+        return plans;
     }
 
     public static MeleeProfile byId(String id) {

@@ -9,6 +9,7 @@ import net.minecraft.world.phys.Vec3;
 /** One tick of precise steering. Does not change position, velocity or speed limits. */
 public abstract class EdgeMoveControl<T extends PathfinderMob> extends MoveControl<T> {
     private Vec3 edge;
+    private boolean forced;
 
     protected EdgeMoveControl(T mob) {
         super(mob);
@@ -17,13 +18,23 @@ public abstract class EdgeMoveControl<T extends PathfinderMob> extends MoveContr
     public void edgeStep(Vec3 destination) {
         mob.getNavigation().stop();
         edge = destination;
+        forced = false;
+    }
+
+    /** A step that remains valid while the mob has only a last-known target. */
+    public void forcedStep(Vec3 destination) {
+        mob.getNavigation().stop();
+        edge = destination;
+        forced = true;
     }
 
     protected boolean tickEdge(float limit) {
         if (edge == null) return false;
         Vec3 point = edge;
         edge = null;
-        if (mob.getTarget() == null && !mob.isUsingItem()) return false;
+        boolean force = forced;
+        forced = false;
+        if (mob.getTarget() == null && !mob.isUsingItem() && !force) return false;
         if (mob.isSprinting()) {
             setWantedPosition(point.x, point.y, point.z, 1);
             return false;

@@ -66,7 +66,7 @@ def configureTournamentRun = { run, int shardIndex, int shardCount, String dirNa
     run.systemProperty 'alexai.tournament.arenas', (project.findProperty('arenas') ?: '16').toString()
     run.systemProperty 'alexai.tournament.profiles', (project.findProperty('profiles') ?: 'kiter_finish,kiter_duel,utility,planner,planner_tempo,planner_global,hybrid,edge_peek,edge_rotate,edge_rotate_sweep,edge_rotate_bound').toString()
     run.systemProperty 'alexai.tournament.mode', (project.findProperty('mode') ?: 'ranger').toString()
-    run.systemProperty 'alexai.tournament.melee', (project.findProperty('melee') ?: 'rush,cover,edge').toString()
+    run.systemProperty 'alexai.tournament.melee', (project.findProperty('melee') ?: 'rush,cover,edge,raider,shadow').toString()
     run.systemProperty 'alexai.tournament.scenarios', (project.findProperty('scenarios') ?: '').toString()
     run.systemProperty 'alexai.tournament.traces', (project.findProperty('traces') ?: 'true').toString()
     run.systemProperty 'alexai.tournament.rangerMelee', (project.findProperty('rangerMelee') ?: 'true').toString()
@@ -133,6 +133,7 @@ neoForge {
             systemProperty 'alexai.play.ticks', (project.findProperty('playTicks') ?: '2400').toString()
             systemProperty 'alexai.play.arenas', (project.findProperty('arenas') ?: '16').toString()
             systemProperty 'alexai.play.map', (project.findProperty('playMap') ?: '').toString()
+            systemProperty 'alexai.play.scenarios', (project.findProperty('scenarios') ?: '').toString()
             systemProperty 'alexai.play.blind', (project.findProperty('blind') ?: 'false').toString()
             if (project.hasProperty('profiles')) systemProperty 'alexai.play.profiles', project.property('profiles').toString()
         }

@@ -1,5 +1,6 @@
 package dev.alex.mobai.tournament;
 
+import dev.alex.mobai.ai.PositionQuery;
 import dev.alex.mobai.melee.Melee;
 import dev.alex.mobai.ranger.Ranger;
 import dev.alex.mobai.ranger.RangerProfile;
@@ -24,7 +25,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.item.ItemStack;
@@ -49,6 +54,9 @@ final class PlaySeries {
     private final Path dir;
     private final List<String> order = new ArrayList<>();
     private final Map<String, int[]> stats = new LinkedHashMap<>();
+    private final Map<String, Scenario> scenarios = new LinkedHashMap<>();
+    private final boolean scenarioMode;
+    private Scenario activeScenario;
     private final BufferedWriter out;
     private final BufferedWriter trace;
     private final int maxTicks;
@@ -82,24 +90,45 @@ final class PlaySeries {
         this.dir = root.resolve("play-" + STAMP);
         this.maxTicks = Integer.getInteger("alexai.play.ticks", 2400);
         this.refresh = refresh;
-        List<String> specs = new ArrayList<>();
-        for (String id : System.getProperty("alexai.play.profiles",
-                "legacy,legacy_aim,guard,guard_mutual,guard_shelter,kiter,kiter_search,kiter_shelter,"
-                        + "evasive,orbit,kiter_evade,kiter_press,kiter_jink,kiter_weave,kiter_duel,"
-                        + "kiter_finish,utility,planner,planner_tempo,planner_global,hybrid,edge_peek,edge_rotate,edge_rotate_sweep,"
-                        + "edge_rotate_bound,edge_rotate_strike,edge_rotate_tenacious,edge_rotate_anchor,edge_rotate_spot,"
-                        + "edge_rotate_pressure,edge_rotate_veteran,edge_rotate_guarded," + RangerProfile.DEFAULT.id() + ","
-                        + "melee:rush,melee:cover,melee:edge").split(",")) {
-            if (!id.isBlank()) specs.add(id.trim());
-        }
-        // The strongest variants get a longer sample; every other bot is a short check.
-        List<String> strong = Arrays.asList(System.getProperty("alexai.play.strong",
-                "planner_tempo,planner,utility," + RangerProfile.DEFAULT.id()).split(","));
-        int strongRounds = Math.max(1, Integer.getInteger("alexai.play.rounds", 5));
-        int otherRounds = Math.max(1, Integer.getInteger("alexai.play.otherRounds", 2));
-        for (String spec : specs) {
-            int rounds = strong.contains(spec) ? strongRounds : otherRounds;
-            for (int i = 0; i < rounds; i++) order.add(spec);
+        String scenarioList = System.getProperty("alexai.play.scenarios", "").trim();
+        scenarioMode = !scenarioList.isEmpty();
+        if (scenarioMode) {
+            List<Scenario> selected = new ArrayList<>();
+            if (scenarioList.equalsIgnoreCase("all")) {
+                selected.addAll(Scenario.all());
+            } else if (scenarioList.equalsIgnoreCase("raider")) {
+                selected.addAll(Scenario.all().stream()
+                        .filter(scenario -> scenario.id().startsWith("raider_")).toList());
+            } else {
+                for (String id : scenarioList.split(",")) {
+                    if (!id.isBlank()) selected.add(Scenario.byId(id.trim()));
+                }
+            }
+            int rounds = Math.max(1, Integer.getInteger("alexai.play.rounds", 5));
+            for (Scenario scenario : selected) {
+                scenarios.put(scenario.id(), scenario);
+                for (int i = 0; i < rounds; i++) order.add(scenario.id());
+            }
+        } else {
+            List<String> specs = new ArrayList<>();
+            for (String id : System.getProperty("alexai.play.profiles",
+                    "legacy,legacy_aim,guard,guard_mutual,guard_shelter,kiter,kiter_search,kiter_shelter,"
+                            + "evasive,orbit,kiter_evade,kiter_press,kiter_jink,kiter_weave,kiter_duel,"
+                            + "kiter_finish,utility,planner,planner_tempo,planner_global,hybrid,edge_peek,edge_rotate,edge_rotate_sweep,"
+                            + "edge_rotate_bound,edge_rotate_strike,edge_rotate_tenacious,edge_rotate_anchor,edge_rotate_spot,"
+                            + "edge_rotate_pressure,edge_rotate_veteran,edge_rotate_guarded," + RangerProfile.DEFAULT.id() + ","
+                            + "melee:rush,melee:cover,melee:edge,melee:raider,melee:shadow").split(",")) {
+                if (!id.isBlank()) specs.add(id.trim());
+            }
+            // The strongest variants get a longer sample; every other bot is a short check.
+            List<String> strong = Arrays.asList(System.getProperty("alexai.play.strong",
+                    "planner_tempo,planner,utility," + RangerProfile.DEFAULT.id()).split(","));
+            int strongRounds = Math.max(1, Integer.getInteger("alexai.play.rounds", 5));
+            int otherRounds = Math.max(1, Integer.getInteger("alexai.play.otherRounds", 2));
+            for (String spec : specs) {
+                int rounds = strong.contains(spec) ? strongRounds : otherRounds;
+                for (int i = 0; i < rounds; i++) order.add(spec);
+            }
         }
         Collections.shuffle(order);
         int maxLabel = 0;
@@ -191,14 +220,18 @@ final class PlaySeries {
     }
 
     private void launch(long now) {
-        arena = pickArena();
+        String spec = order.get(index);
+        Scenario scenario = scenarioMode ? scenarios.get(spec) : null;
+        activeScenario = scenario;
+        arena = scenario == null ? pickArena() : pickArena(scenario);
         clean(arena);
         // Alternate corners each round, like the headless tournament's rematches.
         boolean swapped = (index & 1) == 1;
         playerOnLeft = !swapped;
-        playerSpawn = swapped ? arena.spawnB() : arena.spawnA();
-        Vec3 opponent = swapped ? arena.spawnA() : arena.spawnB();
-        Vec3 spawn = playerSpawn;
+        SpawnPlatform playerPlatform = swapped ? arena.platformB() : arena.platformA();
+        SpawnPlatform opponentPlatform = swapped ? arena.platformA() : arena.platformB();
+        playerSpawn = playerPlatform.spawn();
+        Vec3 opponentSpawn = opponentPlatform.spawn();
         player.setGameMode(GameType.SURVIVAL);
         player.setHealth(player.getMaxHealth());
         player.getFoodData().setFoodLevel(20);
@@ -206,18 +239,13 @@ final class PlaySeries {
         player.clearFire();
         player.removeAllEffects();
         player.setDeltaMovement(Vec3.ZERO);
-        player.teleportTo(level, spawn.x, spawn.y, spawn.z, java.util.Set.of(), yaw(spawn, opponent), 0.0F, true);
-        // Respawn inside this arena rather than on the superflat world floor.
-        // Vanilla only honours a non-bed spawn point when the config is forced;
-        // this is what /spawnpoint uses.
-        player.setRespawnPosition(new ServerPlayer.RespawnConfig(
-                LevelData.RespawnData.of(level.dimension(), BlockPos.containing(spawn), yaw(spawn, opponent), 0.0F),
-                true), false);
+        player.teleportTo(level, playerSpawn.x, playerSpawn.y, playerSpawn.z,
+                java.util.Set.of(), yaw(playerSpawn, opponentSpawn), 0.0F, true);
         // Use the current ServerPlayer instance, not the one captured when the
         // series started: respawn replaces the instance while the UUID stays.
         refresh.accept(player);
-        String spec = order.get(index);
-        Mob mob = PlaySetup.spawn(level, BlockPos.containing(opponent), spec);
+        Mob mob = PlaySetup.spawn(level, BlockPos.containing(opponentSpawn),
+                scenario == null ? spec : scenario.opponent());
         if (mob == null) {
             finishRound("skipped", now, "no spawn room");
             nextRound = now + BETWEEN;
@@ -226,11 +254,33 @@ final class PlaySeries {
         mob.setHomeTo(arena.center(), 48);
         if (mob instanceof Ranger ranger) ranger.enableArenaSurvey();
         mob.setPersistenceRequired();
-        mob.setHealth(mob.getMaxHealth());
-        mob.setCustomName(Component.literal(blind ? "Opponent" : label(spec)).withStyle(spec.startsWith("melee")
-                ? ChatFormatting.RED : ChatFormatting.AQUA));
+        if (scenario != null) {
+            Vec3[] placed = scenarioPlacement(scenario, mob, playerPlatform, opponentSpawn);
+            playerSpawn = placed[0];
+            opponentSpawn = placed[1];
+            player.teleportTo(level, playerSpawn.x, playerSpawn.y, playerSpawn.z,
+                    java.util.Set.of(), yaw(playerSpawn, opponentSpawn), 0.0F, true);
+            configureOpponent(scenario, mob, player.blockPosition(), opponentPlatform);
+            mob.snapTo(opponentSpawn.x, opponentSpawn.y, opponentSpawn.z);
+            mob.setDeltaMovement(Vec3.ZERO);
+            player.setHealth(Math.max(1, player.getMaxHealth() * scenario.rangerHealth()));
+            player.getFoodData().setFoodLevel(scenario.rangerFood());
+            player.getFoodData().setSaturation(5);
+            if (mob instanceof Ranger ranger) ranger.getFoodData().setFoodLevel(scenario.opponentFood());
+        }
+        mob.setHealth(Math.max(1, mob.getMaxHealth()
+                * (scenario == null ? 1 : scenario.opponentHealth())));
+        mob.setCustomName(Component.literal(blind ? "Opponent" : label(spec))
+                .withStyle(spec.startsWith("melee") || scenario != null && scenario.opponent().startsWith("melee")
+                        ? ChatFormatting.RED : ChatFormatting.AQUA));
         mob.setCustomNameVisible(true);
         mob.setNoAi(true);
+        // Respawn inside this arena rather than on the superflat world floor.
+        // Vanilla only honours a non-bed spawn point when the config is forced;
+        // this is what /spawnpoint uses.
+        player.setRespawnPosition(new ServerPlayer.RespawnConfig(
+                LevelData.RespawnData.of(level.dimension(), BlockPos.containing(playerSpawn),
+                        yaw(playerSpawn, opponentSpawn), 0.0F), true), false);
         current = mob;
         start = now;
         graceUntil = now + GRACE;
@@ -241,8 +291,117 @@ final class PlaySeries {
         nextRound = 0;
         index++;
         player.sendSystemMessage(Component.literal("Round " + index + "/" + order.size() + " in "
-                + arena.name() + (blind ? "" : " vs " + spec)).withStyle(ChatFormatting.GOLD));
+                + arena.name() + (blind ? "" : " — " + label(spec))).withStyle(ChatFormatting.GOLD));
         updateBoard();
+    }
+
+    /** Place the human candidate and scenario opponent before the round starts. */
+    private Vec3[] scenarioPlacement(Scenario scenario, Mob opponent, SpawnPlatform playerPlatform,
+                                     Vec3 opponentSpawn) {
+        Vec3 playerAt = playerSpawn;
+        Vec3 opponentAt = opponentSpawn;
+        if (scenario.id().equals("raider_open") || scenario.shrink() > 0) {
+            Vec3[] pair = openPair(player, opponent, scenario.shrink());
+            if (pair != null) {
+                playerAt = pair[0];
+                opponentAt = pair[1];
+            }
+        }
+        if (scenario.id().equals("raider_undercroft")) {
+            playerAt = playerPlatform.spawn();
+            Vec3 under = groundPoint(opponent,
+                    Vec3.atBottomCenterOf(playerPlatform.cell(2, 2, playerPlatform.floorY())));
+            if (under != null) opponentAt = under;
+        } else if (scenario.id().equals("raider_cutoff")) {
+            playerAt = playerPlatform.spawn();
+            Vec3 landing = playerPlatform.local(playerPlatform.halfWidth() + playerPlatform.rise() + 2.5,
+                    0.5, -playerPlatform.rise());
+            Vec3 under = groundPoint(opponent, landing);
+            if (under != null) opponentAt = under;
+        }
+        return new Vec3[]{playerAt, opponentAt};
+    }
+
+    private void configureOpponent(Scenario scenario, Mob mob, BlockPos hint, SpawnPlatform opponentPlatform) {
+        if (mob instanceof Melee melee) {
+            mob.getAttribute(Attributes.MAX_HEALTH).setBaseValue(20);
+            mob.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+            mob.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+            mob.setItemSlot(EquipmentSlot.LEGS, new ItemStack(Items.IRON_LEGGINGS));
+            mob.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.IRON_BOOTS));
+            melee.armoredRush(scenario.id().equals("weapon_switch"), hint);
+            if (melee.profile().plans()) {
+                melee.setApproachHint(hint);
+                if (scenario.id().equals("raider_flank") || scenario.id().equals("raider_shadow")) {
+                    Vec3 foot = opponentPlatform.local(
+                            opponentPlatform.halfWidth() + opponentPlatform.rise() + 2.5,
+                            0.5, -opponentPlatform.rise());
+                    Vec3 standing = groundPoint(mob, foot);
+                    if (standing != null) melee.setDepartureHint(BlockPos.containing(standing));
+                }
+            }
+        }
+    }
+
+    /** Two open, mutually visible ground spots near the arena centre. */
+    private Vec3[] openPair(LivingEntity left, LivingEntity right, double shrink) {
+        Vec3 center = Vec3.atBottomCenterOf(arena.center());
+        Vec3 axis = new Vec3(right.getX() - left.getX(), 0, right.getZ() - left.getZ());
+        if (axis.lengthSqr() < 0.01) axis = new Vec3(1, 0, 0);
+        double separation = Math.clamp(left.position().distanceTo(right.position()) * (1 - shrink), 10, 22);
+        axis = axis.normalize();
+        Vec3 perp = new Vec3(-axis.z, 0, axis.x);
+        PathfinderMob acting = right instanceof PathfinderMob mob ? mob : null;
+        if (acting == null) return null;
+        for (int lateral = 0; lateral <= 20; lateral++) {
+            for (int sign : lateral == 0 ? new int[]{1} : new int[]{1, -1}) {
+                for (int along : new int[]{0, 2, -2, 4, -4, 6, -6, 8, -8}) {
+                    Vec3 aPoint = center.add(axis.scale(separation / 2 + along))
+                            .add(perp.scale(sign * lateral));
+                    Vec3 bPoint = center.subtract(axis.scale(separation / 2 + along))
+                            .subtract(perp.scale(sign * lateral));
+                    Vec3 from = groundPoint(acting, aPoint);
+                    Vec3 to = groundPoint(acting, bPoint);
+                    if (from == null || to == null || from.distanceToSqr(to) < 36) continue;
+                    if (PositionQuery.clearSight(level, acting,
+                            from.add(0, left.getEyeHeight(), 0), to.add(0, right.getEyeHeight(), 0))
+                            && PositionQuery.clearSight(level, acting,
+                            to.add(0, right.getEyeHeight(), 0), from.add(0, left.getEyeHeight(), 0))) {
+                        return new Vec3[]{from, to};
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private Vec3 groundPoint(Mob mob, Vec3 point) {
+        BlockPos base = BlockPos.containing(point);
+        for (int dy : new int[]{0, 1, -1, 2, -2, 3, -3}) {
+            BlockPos pos = base.above(dy);
+            if (!arena.contains(Vec3.atBottomCenterOf(pos))) continue;
+            if (mob instanceof PathfinderMob pathfinder && PositionQuery.canStand(level, pathfinder, pos)) {
+                return Vec3.atBottomCenterOf(pos);
+            }
+            if (level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(),
+                    net.minecraft.core.Direction.UP)
+                    && level.noCollision(mob, mob.getDimensions(mob.getPose())
+                    .makeBoundingBox(Vec3.atBottomCenterOf(pos)))) {
+                return Vec3.atBottomCenterOf(pos);
+            }
+        }
+        return null;
+    }
+
+    private Arena pickArena(Scenario scenario) {
+        List<Arena> pool = arenas.stream().filter(scenario::accepts).toList();
+        if (pool.isEmpty()) throw new IllegalArgumentException("No play arena for scenario " + scenario.id());
+        if (pool.size() == 1) return pool.get(0);
+        Arena pick;
+        do {
+            pick = pool.get(player.getRandom().nextInt(pool.size()));
+        } while (pick == arena);
+        return pick;
     }
 
     /**
@@ -320,7 +479,7 @@ final class PlaySeries {
                     Math.max(0, player.getHealth()), health, shots,
                     current instanceof Ranger ranger ? ranger.getFoodData().getFoodLevel() : -1,
                     current instanceof Ranger ranger ? ranger.breadEaten : 0,
-                    current instanceof Ranger ranger ? ranger.regenerated : 0,
+                    current instanceof Ranger ranger ? ranger.regenerated : 0.0F,
                     current instanceof Ranger ranger ? ranger.stairBypasses : 0,
                     current instanceof Ranger ranger ? ranger.peekShots : 0,
                     current instanceof Ranger ranger ? ranger.coverChanges : 0,
@@ -377,7 +536,8 @@ final class PlaySeries {
         summary.append("- Rounds: ").append(index - (current == null ? 0 : 1)).append("\n");
         summary.append("- Wins: ").append(playerWins).append("  Losses: ").append(rangerWins)
                 .append("  Draws: ").append(draws).append("\n\n");
-        summary.append("| profile | W | L | D |\n|---|---|---|---|\n");
+        summary.append(scenarioMode ? "| scenario | W | L | D |\n|---|---|---|---|\n"
+                : "| profile | W | L | D |\n|---|---|---|---|\n");
         for (var entry : stats.entrySet()) {
             summary.append("| ").append(entry.getKey()).append(" | ").append(entry.getValue()[0]).append(" | ")
                     .append(entry.getValue()[1]).append(" | ").append(entry.getValue()[2]).append(" |\n");
@@ -416,13 +576,14 @@ final class PlaySeries {
         rows.add(TournamentBoard.Row.stat("HP",
                 Math.max(0, (int) player.getHealth()) + "/" + (int) player.getMaxHealth(), ChatFormatting.WHITE));
         if (current instanceof Ranger ranger) {
-            rows.add(TournamentBoard.Row.stat("Ranger HP",
-                    (int) Math.ceil(ranger.getHealth()) + "/" + (int) ranger.getMaxHealth(), ChatFormatting.RED));
-            rows.add(TournamentBoard.Row.stat("Food", ranger.getFoodData().getFoodLevel() + "/20",
+            rows.add(TournamentBoard.Row.stat("Opponent HP",
+                    (int) Math.ceil(current.getHealth()) + "/" + (int) current.getMaxHealth(), ChatFormatting.RED));
+            rows.add(TournamentBoard.Row.stat("Ranger food", ranger.getFoodData().getFoodLevel() + "/20",
                     ChatFormatting.YELLOW));
         } else {
-            rows.add(TournamentBoard.Row.stat("Ranger HP", "-", ChatFormatting.GRAY));
-            rows.add(TournamentBoard.Row.stat("Food", "-", ChatFormatting.GRAY));
+            rows.add(TournamentBoard.Row.stat("Opponent HP",
+                    current == null ? "-" : Math.max(0, (int) current.getHealth()) + "/20", ChatFormatting.RED));
+            rows.add(TournamentBoard.Row.stat("Ranger food", "-", ChatFormatting.GRAY));
         }
         TournamentBoard.update(level, Component.literal("AlexAI Player Tournament")
                 .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), rows, boardWidthChars);
@@ -446,7 +607,12 @@ final class PlaySeries {
         for (ItemEntity item : level.getEntitiesOfClass(ItemEntity.class, box)) item.discard();
     }
 
-    private static String label(String spec) {
+    private String label(String spec) {
+        Scenario scenario = scenarios.get(spec);
+        if (scenario != null) {
+            return scenario.id() + " (" + (scenario.opponent().startsWith("melee")
+                    ? "Melee " + scenario.opponent().substring(6) : "Ranger " + scenario.opponent()) + ")";
+        }
         return spec.startsWith("melee") ? "Melee " + spec.substring(6) : "Ranger " + spec;
     }
 

@@ -1,5 +1,6 @@
 package dev.alex.mobai.melee;
 
+import dev.alex.mobai.ai.CoverEdge;
 import dev.alex.mobai.ai.Duelist;
 import dev.alex.mobai.ai.PositionQuery;
 import java.util.EnumSet;
@@ -14,7 +15,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 
-/** Chase, sprint-jump and melee. The cover variant briefly breaks line of sight first. */
+/** Chase, sprint-jump and melee. The cover variant briefly breaks line of sight
+ * first; the raider and shadow variants plan a long cover route before closing. */
 final class MeleeGoal extends Goal {
     private static final TargetingConditions SIGHT = TargetingConditions.forCombat().range(96);
     private final Melee mob;
@@ -23,6 +25,12 @@ final class MeleeGoal extends Goal {
     private int nextCover;
     private BlockPos cover;
     private EdgeApproach approach;
+    private RaiderApproach raider;
+    private MeleeDodge dodge;
+    private int strafeSign = 1;
+    private int nextStrafe;
+    private int retreatUntil;
+    private int nextJumpAttack;
 
     MeleeGoal(Melee mob) {
         this.mob = mob;
@@ -35,12 +43,14 @@ final class MeleeGoal extends Goal {
     public boolean canUse() {
         if (mob.tickCount < nextScan) return false;
         scan();
-        return validTarget(mob.getTarget());
+        return validTarget(mob.getTarget())
+                || mob.profile().plans() && mob.approachHint() != null;
     }
 
     @Override
     public boolean canContinueToUse() {
-        return validTarget(mob.getTarget());
+        return validTarget(mob.getTarget())
+                || mob.profile().plans() && mob.approachHint() != null;
     }
 
     private boolean validTarget(LivingEntity target) {
@@ -54,6 +64,11 @@ final class MeleeGoal extends Goal {
         nextScan = mob.tickCount + 8 + mob.getRandom().nextInt(4);
         LivingEntity current = mob.getTarget();
         LivingEntity best = current;
+        if (best == null && mob.lastAttacker() != null
+                && mob.tickCount - mob.lastAttackerAt() < 100
+                && validTarget(mob.lastAttacker())) {
+            best = mob.lastAttacker();
+        }
         boolean lost = current == null || mob.profile() == MeleeProfile.EDGE
                 && !SIGHT.test((ServerLevel) mob.level(), mob, current);
         double score = lost ? Double.MAX_VALUE : mob.distanceToSqr(current) * 0.7;
@@ -79,43 +94,116 @@ final class MeleeGoal extends Goal {
                 }
             }
         }
-        if (current != best) approach = null;
+        if (current != best) {
+            approach = null;
+            if (raider != null) raider.reset();
+        }
         mob.setTarget(best);
     }
 
     @Override
     public void tick() {
         LivingEntity target = mob.getTarget();
+        if (target == null && mob.profile().plans() && mob.approachHint() != null) {
+            BlockPos hint = mob.approachHint();
+            mob.shieldUp(mob.hasShield() && Vec3.atCenterOf(hint).distanceToSqr(mob.position()) > 4.5 * 4.5);
+            if (raider == null) raider = new RaiderApproach();
+            if (raider.tick((ServerLevel) mob.level(), mob, null, false, mob.tickCount)) return;
+            return;
+        }
         if (!validTarget(target)) return;
         ServerLevel level = (ServerLevel) mob.level();
+        boolean plans = mob.profile().plans();
         boolean edge = mob.profile() == MeleeProfile.EDGE;
-        boolean visible = edge ? SIGHT.test(level, mob, target) : mob.hasLineOfSight(target);
+        boolean visible = edge || plans ? SIGHT.test(level, mob, target) : mob.hasLineOfSight(target);
+        if (!visible && mob.tickCount - mob.lastHurtByTarget < 25
+                && mob.distanceToSqr(target) < 9.0
+                && PositionQuery.clearSight(level, mob, mob.getEyePosition(),
+                        target.getBoundingBox().getCenter())) {
+            visible = true;
+        }
+        mob.targetVisible = visible;
         if (!edge || visible) mob.getLookControl().setLookAt(target, 45, 30);
         if (edge) {
             if (approach == null) approach = new EdgeApproach();
             if (visible) approach.observe(target, mob.tickCount);
+        } else if (plans && raider == null) {
+            raider = new RaiderApproach();
         }
 
         if (mob.armored && visible && mob.distanceToSqr(target) < 5 * 5) mob.inventory().equip(Items.DIAMOND_SWORD);
         if (visible && mob.isWithinMeleeAttackRange(target)) {
             if (edge) approach.contact();
+            if (raider != null) raider.contact();
             if (!mob.armored) mob.inventory().equip(Items.IRON_SWORD);
             mob.getNavigation().stop();
-            mob.setSprinting(false);
+            boolean proFighter = mob.armored || mob.profile().plans();
+            mob.setSprinting(proFighter);
+            boolean reset = proFighter && mob.lastHurtByTarget >= 0
+                    && mob.tickCount - mob.lastHurtByTarget < 7;
+            if (reset) {
+                Vec3 away = mob.position().subtract(target.position()).horizontal();
+                if (away.lengthSqr() > 0.01) {
+                    Vec3 step = mob.position().add(away.normalize().scale(0.75));
+                    if (CoverEdge.clearWalk(level, mob, mob.position(), step)) mob.forcedStep(step);
+                }
+                return;
+            }
             if (mob.tickCount >= nextAttack) {
+                if (proFighter && mob.onGround() && mob.distanceToSqr(target) > 2.0 * 2.0
+                        && mob.tickCount >= nextJumpAttack) {
+                    // Player-style jump attack: leave the ground, then swing on
+                    // the fall for the critical-hit multiplier.
+                    mob.getJumpControl().jump();
+                    nextJumpAttack = mob.tickCount + 18;
+                    nextAttack = mob.tickCount + 6;
+                    return;
+                }
                 mob.swingForAttack(InteractionHand.MAIN_HAND);
                 mob.doHurtTarget(level, target);
                 nextAttack = mob.tickCount + (mob.armored ? 13 : 20);
+                if (proFighter) retreatUntil = mob.tickCount + 4;
+            } else if (proFighter && mob.tickCount < retreatUntil) {
+                // Reset the melee trade after a swing: step back out of the
+                // defender's counter-reach, then re-enter on our own timing.
+                Vec3 away = mob.position().subtract(target.position()).horizontal();
+                if (away.lengthSqr() > 0.01) {
+                    Vec3 step = mob.position().add(away.normalize().scale(0.8));
+                    if (CoverEdge.clearWalk(level, mob, mob.position(), step)) mob.forcedStep(step);
+                }
+            } else if (proFighter && mob.tickCount >= nextStrafe) {
+                nextStrafe = mob.tickCount + 3;
+                strafeSign = -strafeSign;
+                Vec3 side = target.position().subtract(mob.position()).horizontal();
+                if (side.lengthSqr() > 0.01) {
+                    Vec3 forward = side.normalize();
+                    side = new Vec3(-forward.z, 0, forward.x).scale(0.5 * strafeSign)
+                            .add(forward.scale(0.16));
+                    Vec3 step = mob.position().add(side);
+                    if (CoverEdge.clearWalk(level, mob, mob.position(), step)) mob.forcedStep(step);
+                }
             }
             return;
         }
 
-        if (edge) {
-            approach.tick(level, mob);
-            return;
+        if (dodge == null) dodge = new MeleeDodge();
+        if (plans) {
+            if (raider == null) raider = new RaiderApproach();
+            boolean routed = raider.tick(level, mob, target, visible, mob.tickCount);
+            // Let the route advance even while an arrow dodge overrides this
+            // tick's steering. Dodging in place must not starve the approach.
+            if (dodge.tick(level, mob, mob.tickCount)) return;
+            if (routed) return;
+        } else {
+            if (dodge.tick(level, mob, mob.tickCount)) return;
+            if (edge) {
+                approach.tick(level, mob);
+                return;
+            }
         }
+
         mob.setSprinting(true);
-        if (mob.profile().usesCover() && mob.distanceTo(target) > 10) {
+        if (!plans && mob.profile().usesCover() && mob.distanceTo(target) > 10) {
             if (mob.tickCount >= nextCover) {
                 cover = findCover(level, target);
                 nextCover = mob.tickCount + 20;
@@ -164,7 +252,14 @@ final class MeleeGoal extends Goal {
         mob.getNavigation().stop();
         mob.setSprinting(false);
         mob.setTarget(null);
+        mob.clearApproachHint();
+        mob.targetVisible = false;
+        mob.shieldUp(false);
+        retreatUntil = 0;
+        nextJumpAttack = 0;
         cover = null;
         approach = null;
+        if (raider != null) raider.reset();
+        if (dodge != null) dodge.reset();
     }
 }

@@ -14,7 +14,8 @@ in-game commands and the post-session report.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-Pprofiles` | [PlaySeries pool](../src/main/java/dev/alex/mobai/tournament/PlaySeries.java) | Comma-separated [ranger IDs](../docs/ranger.md) or `melee:rush`, `melee:cover`, `melee:edge`. |
+| `-Pprofiles` | [PlaySeries pool](../src/main/java/dev/alex/mobai/tournament/PlaySeries.java) | Comma-separated [ranger IDs](../docs/ranger.md) or `melee:rush`, `melee:cover`, `melee:edge`, `melee:raider`, `melee:shadow`. |
+| `-Pscenarios` | empty | Run a human scenario series instead: scenario IDs, `raider`, or `all`. `-Prounds` is rounds per scenario. |
 | `-Prounds` | `5` | Rounds each for the default ranger, `planner_tempo`, `planner` and `utility` if selected. |
 | `-PotherRounds` | `2` | Rounds each for all other selected opponents. |
 | `-Pblind` | `false` | Hide the profile on the nametag, sidebar and round messages. |
@@ -55,19 +56,42 @@ Candidates play the same schedule. Self-play pairings are skipped.
 | Focus | Scenario IDs |
 |---|---|
 | Player proxies | `player_proxy`, `player_strafe`, `player_pounce` |
-| Melee pressure | `armored_rush`, `weapon_switch`, `wounded_rusher` |
-| Platform approaches | `covered_rush`, `zigzag_rush`, `spiral_rush` |
+| Raider pressure | `raider_open`, `raider_flank`, `raider_shadow`, `raider_undercroft`, `raider_cutoff` |
+| Legacy melee rush | `covered_rush`, `zigzag_rush`, `armored_rush`, `weapon_switch`, `spiral_rush`, `wounded_rusher` |
 | Sightlines and cover | `locked_angle`, `layered_aperture`, `wounded_camper`, `known_peek`, `blind_corner` |
 | Moving opponents | `equal_open`, `equal_forest`, `pressure_mirror`, `erratic_mobile` |
 | Health and recovery | `hp_advantage`, `hp_disadvantage`, `both_critical`, `recovering_enemy`, `recovering_retreat` |
 | Bait and retreat | `retreat_bait`, `feigned_weakness` |
 
-The three player proxies have 20 HP and full iron armour. `player_proxy`
+The raider scenarios all use the stronger benchmark duelist in full iron
+armour and a 20 HP player-sized body. `raider_open` is a direct open-ground
+pounce; `raider_flank` plans a long cover route across the arena; `raider_shadow`
+starts in dense cover and mirrors the candidate's openings; `raider_undercroft`
+starts under the candidate's platform and climbs; `raider_cutoff` starts on the
+candidate's usual stair exit. The old six rush IDs remain available explicitly
+for comparisons with earlier runs, but are not part of `-Pscenarios=all`.
+
+The three player proxies still use 20 HP and full iron armour. `player_proxy`
 uses an erratic archer. `player_strafe` changes direction or pauses every
 12–35 ticks while drawing. It switches to a sword within seven blocks,
 or twelve against an opponent below 45% HP. `player_pounce` uses the same
 behaviour but starts closer, with the candidate at 40% HP. These are
 scripted stress tests; use real play sessions to assess how the AI feels.
+
+### Player scenario series
+
+To fight the new raider setups yourself instead of running candidates against
+them, start the play server with a scenario list:
+
+```sh
+./gradlew runPlay -Pscenarios=raider -Prounds=3
+```
+
+The human takes the candidate's starting health and position for each round;
+the raider gets the scenario's opponent kit and spawn. `-Pscenarios` also
+accepts explicit IDs such as `raider_undercroft,raider_cutoff`, or `all` for
+the whole suite. In game you can start a fresh series with
+`/alexai scenario raider_flank` for any active scenario ID.
 
 See [Scenario.java](../src/main/java/dev/alex/mobai/tournament/Scenario.java)
 for the exact matchups and [TournamentRunner.java](../src/main/java/dev/alex/mobai/tournament/TournamentRunner.java)
@@ -84,7 +108,7 @@ Omit `-Pscenarios` to play all distinct pairs of selected rangers:
 
 `-Pmode=melee` runs ranger vs duelist and duelist vs duelist.
 `-Pmode=both` adds ranger vs ranger. Select duelists with
-`-Pmelee=rush,cover,edge` (no `melee:` prefix here).
+`-Pmelee=raider,rush,cover,edge,shadow` (no `melee:` prefix here). Default is `rush,cover,edge,raider,shadow`.
 
 ### Headless settings
 

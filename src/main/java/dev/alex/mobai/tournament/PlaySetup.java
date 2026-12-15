@@ -122,6 +122,15 @@ final class PlaySetup {
         player.sendSystemMessage(Component.literal("Kit: " + name).withStyle(ChatFormatting.GREEN));
     }
 
+    /** Start a fresh player series against one named scenario setup. */
+    void scenario(ServerPlayer player, String id) {
+        Scenario.byId(id);
+        System.setProperty("alexai.play.scenarios", id);
+        System.setProperty("alexai.play.rounds", Integer.toString(
+                Math.max(1, Integer.getInteger("alexai.play.scenarioRounds", 3))));
+        join(player);
+    }
+
     /** Reapply the selected kit at the start of each round. Arrows go to the main inventory, not the hotbar. */
     void refreshKit(ServerPlayer player) {
         applyKit(player, selectedKit);

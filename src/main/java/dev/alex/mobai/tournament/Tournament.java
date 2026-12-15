@@ -173,6 +173,7 @@ public final class Tournament {
                         .then(Commands.literal("next").executes(Tournament::nextSeries))
                         .then(Commands.literal("stop").executes(Tournament::stopSeries)))
                 .then(fightCommand())
+                .then(scenarioCommand())
                 .then(kitCommand())
                 .then(Commands.literal("next").executes(Tournament::nextRound))
                 .then(Commands.literal("stop").executes(Tournament::stopPlay))
@@ -208,6 +209,29 @@ public final class Tournament {
             fight.then(Commands.literal(spec).executes(context -> fight(context, spec)));
         }
         return fight;
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> scenarioCommand() {
+        var scenario = Commands.literal("scenario");
+        for (Scenario spec : Scenario.all()) {
+            scenario.then(Commands.literal(spec.id()).executes(context -> scenario(context, spec.id())));
+        }
+        return scenario;
+    }
+
+    private static int scenario(CommandContext<CommandSourceStack> context, String id) {
+        ServerPlayer player = context.getSource().getPlayer();
+        if (player == null) {
+            context.getSource().sendFailure(Component.literal("Only a player can start a scenario"));
+            return 0;
+        }
+        if (play == null) {
+            context.getSource().sendFailure(Component.literal("This server is not in play mode"));
+            return 0;
+        }
+        play.scenario(player, id);
+        context.getSource().sendSuccess(() -> Component.literal("Scenario series: " + id), false);
+        return 1;
     }
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> kitCommand() {

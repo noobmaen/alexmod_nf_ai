@@ -10,6 +10,9 @@ import net.minecraft.world.phys.Vec3;
 final class MeleeMoveControl extends EdgeMoveControl<Melee> {
     private int nextJump;
     private Vec3 takeoff;
+    private int nextJink;
+    private int jinkUntil;
+    private float jinkAngle;
 
     MeleeMoveControl(Melee mob) {
         super(mob);
@@ -22,6 +25,24 @@ final class MeleeMoveControl extends EdgeMoveControl<Melee> {
         if (tickEdge(1)) return;
         boolean moving = hasWanted();
         Vec3 direction = takeoff != null ? takeoff : new Vec3(wantedX - mob.getX(), 0, wantedZ - mob.getZ()).normalize();
+        // A pro closer does not run in a straight line while an archer is
+        // looking at it. Periodic lateral cuts spoil the lead without giving
+        // up forward progress.
+        Vec3 travel = direction;
+        double goalDistance = mob.getTarget() == null ? Double.MAX_VALUE
+                : mob.distanceToSqr(mob.getTarget());
+        if (mob.targetVisible && mob.isSprinting() && goalDistance > 6 * 6
+                && (mob.profile().plans() || mob.armored)) {
+            boolean pro = mob.profile().plans();
+            if (mob.tickCount >= nextJink) {
+                nextJink = mob.tickCount + (pro ? 4 : 8) + mob.getRandom().nextInt(pro ? 6 : 10);
+                jinkAngle = (mob.getRandom().nextBoolean() ? 1 : -1)
+                        * ((pro ? 0.30F : 0.18F) + mob.getRandom().nextFloat() * (pro ? 0.38F : 0.24F));
+                jinkUntil = mob.tickCount + (pro ? 3 : 5) + mob.getRandom().nextInt(pro ? 4 : 5);
+                mob.meleeJinks++;
+            }
+            if (mob.tickCount < jinkUntil) direction = direction.yRot(jinkAngle);
+        }
         if (moving) mob.setYRot(yaw(direction));
         super.tick();
         if (!moving && operation != Operation.JUMPING) return;
@@ -29,9 +50,10 @@ final class MeleeMoveControl extends EdgeMoveControl<Melee> {
         mob.setZza(mob.armored ? 0.98F : 1.0F);
         if (mob.isSprinting()) {
             mob.setYRot(yaw(direction));
-            if (moving && mob.onGround() && mob.tickCount >= nextJump && canJump((ServerLevel) mob.level(), direction)) {
+            if (moving && mob.onGround() && mob.tickCount >= nextJump
+                    && canJump((ServerLevel) mob.level(), travel)) {
                 mob.getJumpControl().jump();
-                takeoff = direction;
+                takeoff = travel;
                 nextJump = mob.tickCount + 12;
             }
         } else {
