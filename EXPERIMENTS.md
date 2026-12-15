@@ -630,3 +630,15 @@ the stated reference.
   profiles, 768 bouts. Feint won 383/384 (99.74%) vs Kestrel's 379/384
   (98.70%). Feint matched or beat Kestrel in all six scenarios, taking
   7.47 vs 9.13 contact damage per bout.
+- `pilot-20261215-falcon-final-scen-shards8`: 256 rounds × 24 scenarios
+  × 2 profiles, 12,288 bouts, 0 verification problems. Feint scored
+  85.3% vs Kestrel's 81.5% (+3.85pp, paired 95% CI +2.8 to +4.9).
+  Raiders scored 66.7% vs 58.1% (+8.55pp, CI +5.4 to +11.7); the three
+  player proxies scored 83.0% vs 76.6% (+6.38pp, CI +3.1 to +9.7).
+  Feint averaged 5.28 shots, 0.88 melee hits, 3.39 sword damage and
+  19.66 arrow damage per bout, vs Kestrel's 5.84, 0.60, 2.11 and 20.95.
+  Its largest gains were `raider_open` (+21.3pp), `player_pounce`
+  (+10.5pp), `blind_corner` (+10.2pp), `known_peek` (+10.0pp) and
+  `raider_flank` (+8.8pp). Regressions included `locked_angle`
+  (−2.9pp, CI −5.7 to −0.2) and `pressure_mirror` (−4.3pp, CI −9.1
+  to +0.5).
