@@ -715,21 +715,31 @@ final class TournamentRunner {
         while (rows.size() < 4 + fightSlots) rows.add(TournamentBoard.Row.empty());
 
         rows.add(TournamentBoard.Row.empty());
-        rows.add(TournamentBoard.Row.heading("Wins"));
-        Map<String, Integer> wins = new HashMap<>();
+        rows.add(TournamentBoard.Row.heading("Win rate"));
+        Map<String, int[]> records = new HashMap<>();
         for (Result result : results) {
-            if (!result.winner().equals("draw")) wins.merge(result.winner(), 1, Integer::sum);
+            records.computeIfAbsent(result.left(), k -> new int[2])[1]++;
+            records.computeIfAbsent(result.right(), k -> new int[2])[1]++;
+            if (!result.winner().equals("draw")) records.get(result.winner())[0]++;
         }
-        List<Map.Entry<String, Integer>> ranking = wins.entrySet().stream()
-                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()
-                        .thenComparing(Map.Entry.comparingByKey()))
+        List<Map.Entry<String, int[]>> ranking = records.entrySet().stream()
+                .filter(entry -> entry.getValue()[1] > 0)
+                .sorted((a, b) -> {
+                    int cmp = Long.compare((long) b.getValue()[0] * a.getValue()[1],
+                            (long) a.getValue()[0] * b.getValue()[1]);
+                    if (cmp != 0) return cmp;
+                    cmp = Integer.compare(b.getValue()[1], a.getValue()[1]);
+                    return cmp != 0 ? cmp : a.getKey().compareTo(b.getKey());
+                })
                 .limit(4)
                 .toList();
         for (int i = 0; i < ranking.size(); i++) {
-            Map.Entry<String, Integer> entry = ranking.get(i);
-            Component left = Component.literal((i + 1) + ". ").withStyle(ChatFormatting.GOLD)
+            Map.Entry<String, int[]> entry = ranking.get(i);
+            int wins = entry.getValue()[0];
+            int games = entry.getValue()[1];
+            Component left = Component.literal((i + 1) + ". ").withStyle(ChatFormatting.GRAY)
                     .append(Component.literal(entry.getKey()).withStyle(ChatFormatting.WHITE));
-            Component right = Component.literal(String.valueOf(entry.getValue())).withStyle(ChatFormatting.GOLD);
+            Component right = Component.literal(Math.round(100.0 * wins / games) + "%").withStyle(ChatFormatting.YELLOW);
             rows.add(new TournamentBoard.Row(left, right));
         }
         while (rows.size() < 15) rows.add(TournamentBoard.Row.empty());
@@ -753,10 +763,10 @@ final class TournamentRunner {
         }
         String left = TournamentBoard.midpoint(leftId, Math.max(1, leftBudget));
         String right = TournamentBoard.midpoint(rightId, Math.max(1, rightBudget));
-        Component line = Component.literal(arena + " ").withStyle(ChatFormatting.DARK_GRAY)
-                .append(Component.literal(left).withStyle(spec.left().melee() ? ChatFormatting.RED : ChatFormatting.AQUA))
+        Component line = Component.literal(arena + " ").withStyle(ChatFormatting.GRAY)
+                .append(Component.literal(left).withStyle(ChatFormatting.WHITE))
                 .append(Component.literal(" v ").withStyle(ChatFormatting.GRAY))
-                .append(Component.literal(right).withStyle(spec.right().melee() ? ChatFormatting.RED : ChatFormatting.AQUA));
+                .append(Component.literal(right).withStyle(ChatFormatting.WHITE));
         return TournamentBoard.Row.text(line);
     }
 

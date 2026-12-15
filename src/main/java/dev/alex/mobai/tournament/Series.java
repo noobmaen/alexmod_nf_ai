@@ -188,7 +188,7 @@ final class Series {
         int match = Math.min(index + 1, labels.size());
         rows.add(TournamentBoard.Row.stat("Match", match + "/" + labels.size(), ChatFormatting.WHITE));
         rows.add(TournamentBoard.Row.stat("Ranger",
-                index >= 0 && index < labels.size() ? labels.get(index) : "-", ChatFormatting.AQUA));
+                index >= 0 && index < labels.size() ? labels.get(index) : "-", ChatFormatting.WHITE));
         rows.add(TournamentBoard.Row.empty());
         rows.add(TournamentBoard.Row.stat("Player wins", String.valueOf(playerWins), ChatFormatting.GREEN));
         rows.add(TournamentBoard.Row.stat("Ranger wins", String.valueOf(rangerWins), ChatFormatting.RED));

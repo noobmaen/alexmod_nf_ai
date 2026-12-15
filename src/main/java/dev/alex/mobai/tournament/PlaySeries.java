@@ -400,12 +400,12 @@ final class PlaySeries {
         rows.add(TournamentBoard.Row.stat("Round", Math.min(index, order.size()) + "/" + order.size(),
                 ChatFormatting.WHITE));
         rows.add(TournamentBoard.Row.stat("Arena", arena == null ? "-" : TournamentBoard.arenaTag(arena.name()),
-                ChatFormatting.AQUA));
+                ChatFormatting.WHITE));
         if (!blind && index > 0 && index <= order.size()) {
             String spec = order.get(index - 1);
             rows.add(TournamentBoard.Row.text(Component.literal("vs ").withStyle(ChatFormatting.GRAY)
                     .append(Component.literal(label(spec)).withStyle(spec.startsWith("melee")
-                            ? ChatFormatting.RED : ChatFormatting.AQUA))));
+                            ? ChatFormatting.RED : ChatFormatting.WHITE))));
         } else {
             rows.add(TournamentBoard.Row.empty());
         }
@@ -419,7 +419,7 @@ final class PlaySeries {
             rows.add(TournamentBoard.Row.stat("Ranger HP",
                     (int) Math.ceil(ranger.getHealth()) + "/" + (int) ranger.getMaxHealth(), ChatFormatting.RED));
             rows.add(TournamentBoard.Row.stat("Food", ranger.getFoodData().getFoodLevel() + "/20",
-                    ChatFormatting.GOLD));
+                    ChatFormatting.YELLOW));
         } else {
             rows.add(TournamentBoard.Row.stat("Ranger HP", "-", ChatFormatting.GRAY));
             rows.add(TournamentBoard.Row.stat("Food", "-", ChatFormatting.GRAY));

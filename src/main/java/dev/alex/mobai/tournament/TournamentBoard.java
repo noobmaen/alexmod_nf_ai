@@ -38,7 +38,7 @@ final class TournamentBoard {
         }
 
         static Row heading(String label) {
-            return text(Component.literal(label).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD));
+            return text(Component.literal(label).withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD));
         }
 
         static Row empty() {
