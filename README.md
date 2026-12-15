@@ -1,8 +1,8 @@
 # Alex's Mob AI
 
 A Minecraft Java mod for fighting and testing the **Woodland Ranger**. The
-default ranger, **Kestrel**, draws behind cover, dodges incoming arrows and
-jumps to get a brief view over low walls. You can fight it yourself or run
+default ranger, **Falcon Feint**, shoots from cover, dodges arrows and
+switches to a sword as it closes on a vulnerable opponent. You can fight it yourself or run
 automated matches between AI profiles.
 
 Minecraft Java 26.4 · NeoForge 26.4.0.31-beta · Java 25
@@ -22,16 +22,16 @@ switch to Survival. Rangers ignore Creative and Spectator players and don't
 spawn naturally. To try another profile, specify it when summoning:
 
 ```mcfunction
-/summon alexai:ranger ~ ~ ~ {RangerProfile:"edge_rotate_cascade"}
+/summon alexai:ranger ~ ~ ~ {RangerProfile:"edge_rotate_kestrel"}
 ```
 
 ## Play server
 
-For **six rounds each against Cascade and Kestrel**, start a blinded series:
+For **six rounds each against Kestrel and Falcon Feint**, start a blinded series:
 
 ```sh
 ./gradlew runPlay -Pblind=true -Prounds=6 -PotherRounds=6 \
-  -Pprofiles=edge_rotate_cascade,edge_rotate_kestrel
+  -Pprofiles=edge_rotate_kestrel,edge_rotate_falcon_feint
 ```
 
 In another terminal, run `./gradlew runClient` and join `localhost:25565`.
@@ -55,7 +55,7 @@ IDs. The player takes the candidate's starting health and position; the raider
 uses the scenario setup. See [scenario play](tournament/README.md#player-scenario-series).
 
 Set `-Prounds` and `-PotherRounds` to the same value for equal match counts.
-To include the previous default, append `,edge_rotate_tenacious` to the
+To include the earlier Tenacious profile, append `,edge_rotate_tenacious` to the
 profile list. To practise in the forest, pass `-PplayMap=canopy` separately.
 
 ### Review a session
@@ -96,7 +96,7 @@ After a Gradle clean or version change, regenerate, refresh and rebuild.
 
 ## Guides
 
-- [Ranger AI and profiles](docs/ranger.md) — Kestrel's tactics, other profiles and the melee duelist.
+- [Ranger AI and profiles](docs/ranger.md) — Falcon's tactics, other profiles and the melee duelist.
 - [Tournaments](tournament/README.md) — play options, automated scenarios, round-robins and analysis.
 - [Experiment log](EXPERIMENTS.md) — dated results and decisions, oldest first. Add new findings there.
 - [Woodland Worker](docs/worker.md) — gathering, crafting and farming.

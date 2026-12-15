@@ -44,6 +44,7 @@ eclipse {
 
 // Each parallel shard gets its own world directory, port and result folder.
 def tournamentShard = (project.findProperty('shard') ?: '0').toString().toInteger()
+def tournamentPort = providers.gradleProperty('tournamentPort').getOrElse('25566').toInteger()
 def tournamentShards = Math.max(1, (project.findProperty('shards') ?: '1').toString().toInteger())
 def tournamentPrefix = project.findProperty('gamePrefix')?.toString()
 def tournamentDirName = tournamentPrefix
@@ -186,7 +187,7 @@ tasks.matching { tournamentTasks.containsKey(it.name) }.configureEach {
         taskDir.mkdirs()
         new File(taskDir, 'eula.txt').text = 'eula=true\n'
         new File(taskDir, 'server.properties').text = """# Generated for the headless AI tournament.
-server-port=${25566 + taskShard}
+server-port=${tournamentPort + taskShard}
 level-name=world
 level-type=minecraft:flat
 generator-settings={"layers":[{"block":"minecraft:bedrock","height":1}],"biome":"minecraft:the_void"}

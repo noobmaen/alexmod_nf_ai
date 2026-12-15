@@ -1,10 +1,8 @@
 package dev.alex.mobai.melee;
 
-import dev.alex.mobai.ai.CoverEdge;
-import dev.alex.mobai.ai.PositionQuery;
 import dev.alex.mobai.ai.SpatialIndex;
 import dev.alex.mobai.ai.tactical.OpponentBelief;
-import dev.alex.mobai.ai.tactical.TacticalPathfinder;
+import dev.alex.mobai.ai.tactical.Pursuit;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
@@ -14,7 +12,8 @@ import net.minecraft.world.phys.Vec3;
 /** The long approach and the last few blocks have different steering needs.
  * A direct chase lasts only while it is still walkable and observed. */
 final class TacticalApproach {
-    private final OpponentBelief belief = new OpponentBelief();
+    private final Pursuit pursuit = new Pursuit();
+    private final OpponentBelief belief = pursuit.belief;
     private Path route;
     private Vec3 plannedFor;
     private Vec3 progress;
@@ -25,12 +24,10 @@ final class TacticalApproach {
     private int avoidUntil;
     private boolean chasing;
     private boolean detour;
-    private boolean predicted;
     private int holdUntil;
     private int nextHold;
     private int misses;
     private int failedPlans;
-    private int retryAngle;
 
     void observe(LivingEntity target, int now) {
         belief.observe(target, now);
@@ -57,14 +54,18 @@ final class TacticalApproach {
         Vec3 target = belief.feet();
         double gap = target.distanceTo(mob.position());
         boolean visible = belief.age(now) == 0 && belief.sighted();
-        boolean adaptive = mob.profile() == MeleeProfile.RAIDER_ADAPTIVE;
-        boolean ghost = mob.profile() == MeleeProfile.RAIDER_GHOST;
-        boolean predict = adaptive || mob.profile() == MeleeProfile.RAIDER_INTERCEPT;
-        boolean approaching = belief.motion().dot(mob.position().subtract(target).horizontal().normalize()) > 0.12;
+        Pursuit.Style style = switch (mob.profile()) {
+            case RAIDER_ADAPTIVE -> Pursuit.Style.ADAPTIVE;
+            case RAIDER_GHOST -> Pursuit.Style.GHOST;
+            case RAIDER_INTERCEPT -> Pursuit.Style.INTERCEPT;
+            default -> Pursuit.Style.GLOBAL;
+        };
         mob.shieldUp(mob.hasShield() && visible && gap > 5);
         mob.setSprinting(true);
         mob.coveredRoute = false;
-        if (visible && gap < (chasing ? 10 : 7) && close(level, mob, target, predict)) {
+        Vec3 step = visible && gap < (chasing ? 10 : 7) ? pursuit.direct(level, mob, now, style) : null;
+        if (step != null) {
+            mob.forcedStep(step);
             if (!chasing) mob.raiderCommits++;
             chasing = true;
             failedPlans = 0;
@@ -76,7 +77,7 @@ final class TacticalApproach {
         chasing = false;
 
         // A brief wait can let a closing opponent clear a corner on their own.
-        if (!visible && belief.sighted() && (ghost || adaptive) && approaching
+        if (!visible && belief.sighted() && style.watchesFacing() && pursuit.approaching(mob)
                 && gap < 6 && belief.age(now) < 10 && now >= nextHold) {
             holdUntil = now + 6;
             nextHold = now + 60;
@@ -108,7 +109,7 @@ final class TacticalApproach {
         }
         if (!mob.onGround() && !mob.isInLiquid()) return;
         if (route != null && !route.isDone() && now < expires && plannedFor.distanceToSqr(target) < 9
-                && !(visible && !predicted && predict && belief.motion().lengthSqr() > 0.025 && now >= replan)) {
+                && !(visible && !pursuit.predicted() && style.predicts() && belief.motion().lengthSqr() > 0.025 && now >= replan)) {
             if (navigation.getPath() == route) return;
             // A temporary dodge stops navigation. Resume only if the next
             // edge remains adjacent; a displacement may require a new path.
@@ -117,21 +118,8 @@ final class TacticalApproach {
         }
         if (now < replan || !SpatialIndex.of(level).requestTacticalSearch(false)) return;
         long start = System.nanoTime();
-        BlockPos goal = belief.estimate(level, mob, now, predict);
-        predicted = !goal.equals(BlockPos.containing(target)) && belief.motion().lengthSqr() > 0.008;
-        if (failedPlans > 0) {
-            goal = alternate(level, mob, goal);
-            predicted = false;
-        }
-        double weight = ghost ? 3.4 : adaptive ? (visible && approaching ? 0.65 : 2.2)
-                : predict ? 0.85 : 1.55;
-        // Stale observations should not force long detours around empty ground.
-        weight *= Math.clamp(1.2 - belief.age(now) / 120.0, 0.15, 1);
-        Vec3 attention = ghost || adaptive ? belief.facing().scale(Math.max(0, 1 - belief.age(now) / 40.0)) : Vec3.ZERO;
-        var policy = new TacticalPathfinder.Policy(weight, 0, 1, 3, attention);
-        Vec3 observer = predicted && !visible ? Vec3.atBottomCenterOf(goal).add(0, 1.62, 0) : belief.eye();
-        var result = TacticalPathfinder.find(level, mob, goal, observer, policy,
-                now < avoidUntil ? blocked : null);
+        var result = pursuit.find(level, mob, now, style,
+                failedPlans > 0, now < avoidUntil ? blocked : null);
         mob.planNanos += System.nanoTime() - start;
         mob.raiderPlans++;
         replan = now + (visible ? 10 : 16);
@@ -151,7 +139,7 @@ final class TacticalApproach {
         detour = result.detour();
         mob.coveredRoute = detour;
         if (detour) mob.detours++;
-        if (predicted) mob.intercepts++;
+        if (pursuit.predicted()) mob.intercepts++;
         mob.routeExpansions += result.expanded();
         mob.raiderRouteLength += route.getNodeCount();
         expires = now + (visible ? 32 : 60);
@@ -164,38 +152,5 @@ final class TacticalApproach {
             double facing = belief.facing().dot(entry.subtract(target).horizontal().normalize());
             mob.raiderFlankDeg = (int) Math.round(Math.toDegrees(Math.acos(Math.clamp(facing, -1, 1))));
         }
-    }
-
-    private BlockPos alternate(ServerLevel level, Melee mob, BlockPos goal) {
-        Vec3 forward = belief.feet().subtract(mob.position()).horizontal().normalize();
-        // Change the approach bearing rather than being pinned directly
-        // below a ledge. Never infer the enemy's position from this probe.
-        for (int i = 0; i < 6; i++) {
-            int turn = retryAngle++ % 6;
-            Vec3 offset = forward.yRot((float) ((turn % 2 == 0 ? 1 : -1) * (1 + turn / 2) * Math.PI / 4));
-            BlockPos base = BlockPos.containing(mob.position().add(offset.scale(5)));
-            for (int dy : new int[]{0, -1, 1, -2, 2, -3}) {
-                BlockPos pos = base.above(dy);
-                if (mob.isWithinHome(pos) && PositionQuery.canStand(level, mob, pos)) return pos;
-            }
-        }
-        return goal;
-    }
-
-    private boolean close(ServerLevel level, Melee mob, Vec3 target, boolean predict) {
-        if (Math.abs(mob.getY() - target.y) > 1.25) return false;
-        Vec3 from = mob.position();
-        if (!mob.onGround()) from = new Vec3(from.x, target.y, from.z);
-        Vec3 aim = new Vec3(target.x, from.y, target.z);
-        if (predict) {
-            Vec3 lead = aim.add(belief.motion().scale(Math.min(5, from.distanceTo(aim) * 0.8)));
-            if (CoverEdge.clearWalk(level, mob, from, lead)) {
-                mob.forcedStep(lead);
-                return true;
-            }
-        }
-        if (!CoverEdge.clearWalk(level, mob, from, aim)) return false;
-        mob.forcedStep(aim);
-        return true;
     }
 }

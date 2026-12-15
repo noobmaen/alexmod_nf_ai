@@ -164,6 +164,7 @@ public final class Ranger extends Monster implements Duelist {
         float before = getHealth();
         super.actuallyHurt(level, source, damage);
         if (getHealth() < before) {
+            recordDamage(source, before - getHealth());
             food.exhaust(source.getFoodExhaustion());
             // Damage arriving just after a peek identifies the exposure, even
             // if the opponent was never visible from the ranger's side. Falls
@@ -172,6 +173,14 @@ public final class Ranger extends Monster implements Duelist {
             if (getTarget() != null && source.getEntity() == getTarget()) {
                 exchanges.hurt(this, before - getHealth(), source.getDirectEntity() instanceof Projectile);
             }
+        }
+    }
+
+    /** Credit actual HP removed, including the final hit before a bout ends. */
+    public static void recordDamage(DamageSource source, float lost) {
+        if (source.getEntity() instanceof Ranger attacker && attacker.bout() != 0) {
+            if (source.getDirectEntity() == attacker) attacker.metrics().swordDamage += lost;
+            else if (source.getDirectEntity() instanceof Projectile) attacker.metrics().arrowDamage += lost;
         }
     }
 

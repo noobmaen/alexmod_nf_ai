@@ -5,6 +5,7 @@ import dev.alex.mobai.ai.CombatInventory;
 import dev.alex.mobai.ai.CombatRange;
 import dev.alex.mobai.ai.CoverMemory;
 import dev.alex.mobai.ai.Duelist;
+import dev.alex.mobai.ranger.Ranger;
 import dev.alex.mobai.ranger.RangerFood;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -174,6 +175,7 @@ public final class Melee extends Monster implements Duelist {
     @Override protected void actuallyHurt(ServerLevel level, DamageSource source, float damage) {
         float hp = getHealth();
         super.actuallyHurt(level, source, damage);
+        if (getHealth() < hp) Ranger.recordDamage(source, hp - getHealth());
         if (rushFood != null && getHealth() < hp) rushFood.exhaust(source.getFoodExhaustion());
         if (getHealth() < hp && source.getEntity() instanceof LivingEntity attacker
                 && attacker != this && !isAlliedTo(attacker)) {

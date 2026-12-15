@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:falcon_corner",
+  "environment": "alexai:falcon_corner",
+  "structure": "alexai:field",
+  "max_ticks": 45
+}

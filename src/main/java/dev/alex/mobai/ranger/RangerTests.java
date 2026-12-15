@@ -76,7 +76,131 @@ public final class RangerTests {
         tests.register("player_bow", () -> RangerTests::playerBow);
         tests.register("weak_lethal", () -> RangerTests::weakLethal);
         tests.register("pathfinder", () -> RangerTests::pathfinder);
+        tests.register("falcon_pursuit", () -> RangerTests::falconPursuit);
+        tests.register("falcon_draw", () -> RangerTests::falconDraw);
+        tests.register("falcon_corner", () -> RangerTests::falconCorner);
+        tests.register("falcon_guard", () -> RangerTests::falconGuard);
+        tests.register("falcon_feint", () -> RangerTests::falconFeint);
         tests.register(bus);
+    }
+
+    /** A low wall blocks the sprint but leaves the archer visible. A hit,
+     * followed by a large separation, should produce exactly one sword visit. */
+    private static void falconPursuit(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_FALCON_PRIME);
+        test.setBlock(11, 1, 12, Blocks.STONE);
+        FakePlayer player = opponent(test, new Vec3(15.5, 1, 12.5));
+        player.setHealth(18);
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        simulate(test, ranger, player, 90, tick -> {
+            if (tick == 6) {
+                test.assertTrue(ranger.metrics().pursuitRoutes > 0 && ranger.getMainHandItem().is(Items.IRON_SWORD),
+                        "Did not plan around the obstruction");
+            }
+            if (tick == 40) {
+                test.assertTrue(ranger.meleeHits == 1 && player.getHealth() < 18,
+                        "Did not convert the approach into a hit: " + ranger.position());
+                player.snapTo(test.absoluteVec(new Vec3(42.5, 1, 12.5)));
+                player.setHealth(80);
+                player.damageCooldownTime = 0;
+            }
+            if (tick == 90) {
+                test.assertTrue(ranger.metrics().swordSwitches == 1 && ranger.metrics().bowReturns == 1
+                                && ranger.arrowsFired > 0, "Failed to return cleanly to the bow");
+            }
+        });
+    }
+
+    /** Finish a ready shot, respect its damage cooldown, then counter at contact. */
+    private static void falconDraw(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_FALCON_PRIME);
+        FakePlayer player = opponent(test, new Vec3(32.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIAMOND_SWORD));
+        simulate(test, ranger, player, 42, tick -> {
+            if (ranger.getTicksUsingItem() >= 19 || ranger.arrowsFired > 0) {
+                player.snapTo(ranger.position().add(2, 0, 0));
+            }
+            if (tick == 27) {
+                test.assertTrue(ranger.arrowsFired == 1 && player.getHealth() < 80 && ranger.meleeHits == 0,
+                        "Did not preserve the shot and wait for its damage cooldown");
+                // FakePlayer.tick does not advance this vanilla timer.
+                player.damageCooldownTime = 10;
+            }
+            if (tick == 42) test.assertTrue(ranger.meleeHits == 1,
+                    "Spent the swing during immunity or failed to counter");
+        });
+    }
+
+    /** Moving the opponent back into reach behind a solid wall must neither
+     * produce a swing nor renew the original short pursuit. */
+    private static void falconCorner(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_FALCON_PRIME);
+        FakePlayer player = opponent(test, new Vec3(15.5, 1, 12.5));
+        player.setHealth(16);
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        simulate(test, ranger, player, 27, tick -> {
+            if (tick == 5) {
+                test.assertTrue(ranger.metrics().pursuitTicks > 0, "Never started the approach");
+                for (int z = 1; z < 24; z++) {
+                    for (int y = 1; y <= 4; y++) test.setBlock(11, y, z, Blocks.BRICKS);
+                }
+                player.snapTo(test.absoluteVec(new Vec3(12.5, 1, 12.5)));
+            }
+            if (tick == 27) {
+                test.assertTrue(!ranger.hasLineOfSight(player) && player.getHealth() == 16 && ranger.meleeHits == 0,
+                        "Attacked through the wall");
+                test.assertTrue(ranger.metrics().disengages == 1 && ranger.getMainHandItem().is(Items.BOW),
+                        "Hidden movement refreshed the chase");
+            }
+        });
+    }
+
+    /** A player approaches behind a shield, then drops it to switch items. */
+    private static void falconGuard(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_FALCON_PRIME);
+        FakePlayer player = opponent(test, new Vec3(23.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIAMOND_SWORD));
+        player.startUsingItem(InteractionHand.OFF_HAND);
+        simulate(test, ranger, player, 32, tick -> {
+            if (tick <= 25) {
+                advanceUse(player);
+                player.snapTo(test.absoluteVec(new Vec3(23.5 - tick * 0.32, 1, 12.5)));
+            }
+            if (tick == 25) {
+                test.assertTrue(player.isBlocking() && ranger.arrowsFired == 0 && ranger.getTicksUsingItem() >= 20,
+                        "Gave up the prepared shot against a closing shield");
+                player.stopUsingItem();
+            }
+            if (tick == 32) test.assertTrue(ranger.arrowsFired == 1 && player.getHealth() < 80,
+                    "Missed the opening after the shield dropped");
+        });
+    }
+
+    /** A retreat at sprint speed should end the first attempt without a slot
+     * change. A sudden return to contact should still get a legal counter. */
+    private static void falconFeint(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_FALCON_FEINT);
+        FakePlayer player = opponent(test, new Vec3(15.5, 1, 12.5));
+        player.setHealth(18);
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        simulate(test, ranger, player, 29, tick -> {
+            if (tick < 19) player.snapTo(ranger.position().add(7, 0, 0));
+            if (tick == 6) test.assertTrue(ranger.isSprinting() && ranger.getMainHandItem().is(Items.BOW)
+                    && !ranger.isUsingItem(), "Revealed the switch or drew while closing");
+            if (tick == 19) {
+                test.assertTrue(ranger.metrics().disengages == 1 && ranger.metrics().swordSwitches == 0,
+                        "Kept chasing without gaining ground");
+                player.snapTo(ranger.position().add(1.8, 0, 0));
+            }
+            if (tick == 29) test.assertTrue(ranger.meleeHits == 1 && ranger.metrics().swordSwitches == 1,
+                    "Retry delay prevented a contact counter");
+        });
     }
 
     /** A normal-world relocation must use the covered route, stay within

@@ -22,7 +22,22 @@ final class SightHistory {
     void observe(ServerLevel level, Ranger mob, LivingEntity target, Vec3 center) {
         Vec3 eye = target.getEyePosition();
         delta = lastSeen == null || unseen > 0 ? Vec3.ZERO : eye.subtract(lastSeen);
-        if (!(target instanceof Player)) {
+        if (mob.profile().prime()) {
+            // LivingEntity stores velocity *after* ground friction and gravity.
+            // Measure actual travel across consecutive sightings instead. In
+            // particular, a stationary archer isn't falling at 0.078 blocks/tick.
+            Vec3 horizontal = delta.horizontal();
+            if (exposed == 0 || horizontal.lengthSqr() > 0.6) motion = Vec3.ZERO;
+            else motion = motion.horizontal().lerp(horizontal, 0.55);
+            if (!target.onGround() && exposed > 0 && Math.abs(delta.y) < 0.8) {
+                // A jump reverses in flight. Predict a bounded displacement
+                // rather than extending takeoff speed all the way to impact.
+                double flight = Math.clamp(eye.distanceTo(mob.getEyePosition()) / 3, 1, 25);
+                double ticks = Math.min(flight, 6);
+                double rise = delta.y * ticks - 0.04 * ticks * (ticks + 1);
+                motion = motion.add(0, Math.clamp(rise, -1.1, 1.1) / flight, 0);
+            }
+        } else if (!(target instanceof Player)) {
             // Mobs are server-simulated; use the exact velocity, including jump motion.
             Vec3 velocity = target.getDeltaMovement();
             motion = unseen > 0 || velocity.lengthSqr() > 1 ? Vec3.ZERO

@@ -20,6 +20,9 @@ public final class ExchangeMemory {
         public int weakShots, weakHits, weakChargeTicks;
         public int weakEscapeShots, weakWindowShots, weakEvadeShots, weakLethalShots, weakKnockbackShots;
         public float weakDamage, contactDamage, recoveredDuringLead;
+        public int commits, connected, disengages, pursuitTicks, pursuitRoutes, pursuitFailures;
+        public int swordSwitches, bowReturns, quickReturns;
+        public float swordDamage, arrowDamage;
     }
 
     private record Lane(Vec3 observer, Vec3 exposed, int tick, float cost) {
@@ -197,6 +200,7 @@ public final class ExchangeMemory {
     int leadAge() { return leadAge; }
     boolean mobileDuel() { return mobileDuel; }
     boolean armoredRush() { return rushing && armor >= 6; }
+    boolean armoredArcher() { return bow && armor >= 6 && !rushing; }
     boolean chargingMelee() { return chargingMelee; }
     boolean rushesMelee() { return chargingMelee || armoredRush(); }
     boolean obstructedRepeatedly() { return blocked >= 3; }

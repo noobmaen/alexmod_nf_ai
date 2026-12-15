@@ -27,6 +27,8 @@ final class RangerGoal extends Goal {
     private final BlindDescent descent = new BlindDescent();
     private EdgePlan edge;
     private ManeuverPlan maneuver;
+    private FalconPlan falcon;
+    private int swordSince;
     private boolean maneuvering;
     private Vec3 lockedAim;
     private Vec3 lockedFeet;
@@ -271,6 +273,7 @@ final class RangerGoal extends Goal {
             // previous fight's cadence or compromised posts.
             opponent.reset();
             maneuver = mob.profile().adaptiveMovement() ? new ManeuverPlan() : null;
+            falcon = mob.profile().falcon() ? new FalconPlan() : null;
             maneuvering = false;
             lockedAim = null;
             lockedFeet = mob.position();
@@ -311,6 +314,7 @@ final class RangerGoal extends Goal {
         if (visible) {
             descent.cancel(mob);
             sight.observe(level, mob, target, visiblePoint);
+            if (falcon != null) falcon.observe(target, mob.tickCount);
         } else {
             sight.loseSight(level, mob);
         }
@@ -335,7 +339,7 @@ final class RangerGoal extends Goal {
         }
         mob.targetRecovered = opponent.recoveredAfterLow();
         boolean crossing = descent.continuing(mob);
-        if (!crossing && eat(level, visible)) return;
+        if (!crossing && (falcon == null || !falcon.active()) && eat(level, visible)) return;
         if (!crossing && (mob.profile().rests() || mob.profile().pressures()) && recover(level)) return;
         if (!mob.profile().advances()) {
             engagement.assess(level, mob, sight);
@@ -359,11 +363,19 @@ final class RangerGoal extends Goal {
         mob.getLookControl().setLookAt(look.x, look.y, look.z, 65, 50);
         long start = mob.bout() == 0 ? 0 : System.nanoTime();
         if (visible && mob.profile().weak() && mob.isUsingItem()) tryWeakShot(level, target);
+        boolean sword = mob.getMainHandItem().is(Items.IRON_SWORD);
         chooseAction(level, target, visible);
+        if (!sword && mob.getMainHandItem().is(Items.IRON_SWORD)) {
+            mob.metrics().swordSwitches++;
+            swordSince = mob.tickCount;
+        } else if (sword && mob.getMainHandItem().is(Items.BOW)) {
+            mob.metrics().bowReturns++;
+            if (mob.tickCount - swordSince < 6) mob.metrics().quickReturns++;
+        }
         boolean poised = mob.profile().shootsRushers() && !visible
                 && sight.unseen <= mob.profile().rusherPoiseTicks()
                 && mob.exchanges.rushesMelee() && mob.getNavigation().isDone();
-        if (!visible && !poised && !(maneuver != null && maneuver.escaping())
+        if (!visible && !poised && (falcon == null || !falcon.active()) && !(maneuver != null && maneuver.escaping())
                 && descent.redirect(level, mob, sight.lastSeen)) {
             edge = null;
             plan.reset();
@@ -371,7 +383,7 @@ final class RangerGoal extends Goal {
             mob.setSprinting(true);
         }
         if (mob.bout() != 0) mob.planNanos += System.nanoTime() - start;
-        if (!mob.getMainHandItem().is(Items.BOW)) return;
+        if (!mob.getMainHandItem().is(Items.BOW) || falcon != null && falcon.active()) return;
         if (mob.isSprinting() || edge != null && !edge.canDraw()
                 || mob.getEyePosition().distanceToSqr(sight.lastSeen) > 76 * 76) {
             if (mob.isUsingItem()) mob.stopUsingItem();
@@ -381,11 +393,14 @@ final class RangerGoal extends Goal {
         if (!mob.isUsingItem()) {
             mob.startUsingItem(InteractionHand.MAIN_HAND);
         } else if (visible && mob.getTicksUsingItem() >= 20) {
+            if (falcon != null && falcon.waitingForGuard(mob.tickCount)) return;
             // The arc may clear for only one tick near the top of a jump.
             boolean jumping = maneuvering && maneuver.jumpPeeking(mob.tickCount);
             if (!jumping && mob.tickCount < nextAttempt) return;
             boolean peek = edge != null && edge.peeking();
-            if (!peek && sight.exposed < 2) return;
+            // Confirm the lane before trading with an armored archer. The
+            // first glimpse after an occlusion gives us no travel estimate.
+            if (!peek && sight.exposed < 2 && (!mob.profile().prime() || mob.exchanges.armoredArcher())) return;
             nextAttempt = mob.tickCount + (peek || jumping ? 1 : 4);
             if (RangerBow.release(level, mob, target, sight.motion, lockedAim)) {
                 if (maneuver != null) maneuver.released(mob);
@@ -553,6 +568,43 @@ final class RangerGoal extends Goal {
         lockedAim = lockedAim.scale(Math.cos(turn)).add(tangent.scale(Math.sin(turn)));
     }
 
+    /** A pursuit owns movement before a cover maneuver can re-equip the bow. */
+    private boolean takeOpening(ServerLevel level, LivingEntity target, boolean sword, boolean noBow) {
+        if (mob.inventory().find(Items.IRON_SWORD) < 0) {
+            falcon.disengage(mob);
+            return false;
+        }
+        boolean pursuing = falcon.active();
+        var action = falcon.choose(mob, target, nextSwing, nextDraw, noBow);
+        if (action == FalconPlan.Action.RANGED) return false;
+        edge = null;
+        if (action == FalconPlan.Action.FINISH_DRAW) {
+            mob.exchanges.action = "finish_draw";
+            falcon.space(level, mob, nextSwing);
+            return true;
+        }
+        if (!pursuing) {
+            mob.stopUsingItem();
+            plan.reset();
+            maneuver = new ManeuverPlan();
+        }
+        if (!sword && (noBow || action == FalconPlan.Action.CONTACT || falcon.reveal(mob))) {
+            mob.inventory().equip(Items.IRON_SWORD);
+            nextSwing = Math.max(nextSwing, mob.tickCount + 1);
+        }
+        maneuvering = false;
+        if (action == FalconPlan.Action.CONTACT) {
+            mob.exchanges.action = "counter";
+            if (mob.tickCount >= nextSwing && target.damageCooldownTime <= 10 && swing(level, target)) {
+                falcon.hit(mob);
+            }
+            falcon.space(level, mob, nextSwing);
+        } else {
+            falcon.pursue(level, mob, opponent, nextSwing);
+        }
+        return true;
+    }
+
     private void chooseAction(ServerLevel level, LivingEntity target, boolean visible) {
         if (mob.tickCount < retreatUntil) {
             edge = null;
@@ -562,6 +614,7 @@ final class RangerGoal extends Goal {
         boolean sword = mob.getMainHandItem().is(Items.IRON_SWORD);
         double gap = visible ? mob.distanceToSqr(target) : Double.POSITIVE_INFINITY;
         boolean noBow = mob.inventory().find(Items.BOW) < 0;
+        if (falcon != null && takeOpening(level, target, sword, noBow)) return;
         if (maneuver != null && !noBow && maneuver.tick(level, mob, sight, opponent, plan, edge)) {
             edge = null;
             chaseUntil = 0;
@@ -593,7 +646,7 @@ final class RangerGoal extends Goal {
             canSwitch = visible && mob.isWithinMeleeAttackRange(target);
             engage = canSwitch && !(mob.getUseItem().is(Items.BOW) && mob.getTicksUsingItem() >= 19);
         }
-        if (visible && (canSwitch && engage || noBow) && mob.inventory().equip(Items.IRON_SWORD)) {
+        if (falcon == null && visible && (canSwitch && engage || noBow) && mob.inventory().equip(Items.IRON_SWORD)) {
             melee(level, target, !sword);
             return;
         }
@@ -656,7 +709,7 @@ final class RangerGoal extends Goal {
             plan.hunting(false);
         }
         boolean run = plan.tick(level, mob, sight, mob.tickCount < repositionUntil, Math.max(0, nextDraw - mob.tickCount));
-        if (visible && canSwitch && plan.wantsMelee() && mob.inventory().equip(Items.IRON_SWORD)) {
+        if (falcon == null && visible && canSwitch && plan.wantsMelee() && mob.inventory().equip(Items.IRON_SWORD)) {
             melee(level, target, true);
         } else if (mob.isSprinting() != run) {
             mob.setSprinting(run);
@@ -676,10 +729,7 @@ final class RangerGoal extends Goal {
             mob.getNavigation().stop();
             mob.setSprinting(false);
             if (now >= nextSwing) {
-                mob.swingForAttack(InteractionHand.MAIN_HAND);
-                if (mob.doHurtTarget(level, target)) mob.meleeHits++;
-                nextSwing = now + Ranger.MELEE_COOLDOWN;
-                nextDraw = now + 6;
+                swing(level, target);
                 chaseUntil = now + 24;
             }
         } else {
@@ -689,6 +739,15 @@ final class RangerGoal extends Goal {
                 mob.getNavigation().moveTo(target, 1);
             }
         }
+    }
+
+    private boolean swing(ServerLevel level, LivingEntity target) {
+        mob.swingForAttack(InteractionHand.MAIN_HAND);
+        boolean hit = mob.doHurtTarget(level, target);
+        if (hit) mob.meleeHits++;
+        nextSwing = mob.tickCount + Ranger.MELEE_COOLDOWN;
+        nextDraw = mob.tickCount + 6;
+        return hit;
     }
 
     private void withdraw(ServerLevel level) {
@@ -703,6 +762,7 @@ final class RangerGoal extends Goal {
     public void stop() {
         descent.cancel(mob);
         maneuver = null;
+        falcon = null;
         lockedAim = null;
         edge = null;
         hunting = false;

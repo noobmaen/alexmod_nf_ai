@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:falcon_pursuit",
+  "environment": "alexai:falcon_pursuit",
+  "structure": "alexai:field",
+  "max_ticks": 110
+}

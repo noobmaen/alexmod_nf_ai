@@ -11,12 +11,18 @@ lists every ID and defines the default.
 
 | Profile | What to look for |
 |---|---|
-| `edge_rotate_kestrel` (default) | Cascade's movement plus jump peeks over low walls. |
+| `edge_rotate_falcon_feint` (default) | Prime with duelist spacing. Keeps the bow in hand while sprinting and shows the sword only near contact. |
+| `edge_rotate_kestrel` | Previous default. Cascade's movement plus jump peeks over low walls. |
+| `edge_rotate_falcon` | Kestrel with adaptive pursuit, close-range counters and a return to ranged play when the trade turns bad. |
+| `edge_rotate_falcon_pressure` | Accepts a longer approach and a smaller health advantage. |
+| `edge_rotate_falcon_selective` | Closes only for a clear advantage, an interrupted meal or a forced counter. |
+| `edge_rotate_falcon_duelist` | Opens space between swings and cuts back in as the cooldown ends. |
+| `edge_rotate_falcon_prime` | Breaks off unproductive chases early, measures target travel and times shots against a closing shield. |
 | `edge_rotate_pathfinder` | Kestrel with experimental visibility-aware routes on longer relocations and escapes. |
 | `edge_rotate_cascade` | Holds a productive long view, jumps over low arrows and keeps watching visible arrows briefly after losing sight of the shooter. |
 | `edge_rotate_kestrel_weak_best` | Kestrel with experimental partial-shot combo-break and sprint-interrupt triggers. |
 | `edge_rotate_flow` | Times steps out of cover and predicts when to sidestep. Useful for testing the same movement without the jumps over low arrows. |
-| `edge_rotate_tenacious` | Previous default. Replans an escape immediately if a melee threat is still within six blocks. |
+| `edge_rotate_tenacious` | Replans an escape immediately if a melee threat is still within six blocks. |
 | `legacy` | Holds cover and gives up when sight is lost. |
 
 To isolate one change, try `edge_rotate_sync` for timed peeks or
@@ -26,7 +32,7 @@ arrows, `edge_rotate_afterimage` watches for incoming arrows for up to ten
 ticks after losing sight, and `edge_rotate_overwatch` holds range. Cascade
 combines all three.
 
-## How Kestrel fights
+## Ranged tactics shared by Kestrel and Falcon
 
 **Finding you.** A fully exposed player can be spotted up to 112 blocks
 away, subject to vanilla visibility modifiers. Once you break sight, the
@@ -54,7 +60,7 @@ charge curve, one-degree spread, inherited shooter movement, full-charge
 critical arrows and bow durability. Ammunition is infinite for now. The ranger
 can draw within 76 blocks. It checks visible points from torso to feet and
 verifies that the arrow's path clears the terrain before releasing. The
-default Kestrel still waits for a full draw. Experimental profiles
+Kestrel and Falcon profiles wait for a full draw. Experimental profiles
 (`edge_rotate_kestrel_weak_*`) test partial releases for a close melee combo
 break, a fleeting cover window, an incoming-arrow dodge, a guaranteed finisher
 and a sprint interrupt. They are selectable for testing but none is the
@@ -71,6 +77,30 @@ contact with the remaining draw and looks for a walkable escape. At contact
 it can switch to an iron sword, then return to the bow as the gap opens.
 Melee combatants (ranger and duelist alike) use the player's eye-to-hitbox
 attack-range check at 90% of the player's reach.
+
+## Fighting Falcon
+
+Try `/alexai fight edge_rotate_falcon_feint` on the play server. At distance,
+Falcon uses Kestrel's full draws, timed peeks and dodges. When an opening
+appears it compares time to contact with time to shoot. A drawn bow pointed
+at it discourages a long approach. A wounded opponent or a meal can justify
+closing earlier. At contact it can finish a nearly ready shot and delay its
+sword swing until the previous hit's damage cooldown expires.
+
+The approach uses the adaptive raider's covered route search and short-range
+interception. If sight breaks, Falcon can follow the last observation around
+a corner for up to 16 ticks. A failed approach gets a retry from another
+angle, then gives the bow a turn. A close counter against a stronger melee
+opponent need not turn into a chase. The ranger uses its usual kit, movement
+speed, hunger and 20-tick melee cooldown.
+
+Prime and Feint check whether they are actually gaining ground after the
+initial sprint. They can shoot on the first visible tick of an opening and
+hold a full draw for up to 28 ticks against a closing shield. Against an
+armored archer, they prefer a protected peek and take a second observation
+before firing in the open. For lead, they measure travel between consecutive
+sightings and bound the vertical projection of a jump. Breaking sight resets
+that estimate.
 
 ## Health and supplies
 

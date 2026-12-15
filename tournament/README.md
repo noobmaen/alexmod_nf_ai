@@ -45,7 +45,7 @@ For a quick comparison of two candidates against three player proxies
 
 ```sh
 ./gradlew runTournament -Prounds=32 -Ptraces=false \
-  -Pprofiles=edge_rotate_cascade,edge_rotate_kestrel \
+  -Pprofiles=edge_rotate_kestrel,edge_rotate_falcon_feint \
   -Pscenarios=player_proxy,player_strafe,player_pounce
 ```
 
@@ -175,6 +175,9 @@ PROFILES=edge_rotate_tenacious,edge_rotate_cascade,edge_rotate_kestrel \
 balance the shards. At 256 rounds each shard visits every arena for an
 unrestricted pairing. Run one sharded tournament at a time; the first
 shard also shares its port with the single-server runner.
+If a spectator server is using 25566, set `ORG_GRADLE_PROJECT_tournamentPort=25666`
+for `parallel.sh` to use ports 25666–25673 instead (`-PtournamentPort=25666`
+for a direct Gradle invocation).
 
 ### 24-profile comparison
 
@@ -208,13 +211,23 @@ unequal pair counts. See `shards.json` for its report.
 **Scenario results** (Python 3):
 
 ```sh
-python3 tournament/analyze_scenarios.py RUN --paired --reference edge_rotate_cascade
+python3 tournament/analyze_scenarios.py RUN --paired --reference edge_rotate_kestrel
 ```
 
 `--paired` checks matching schedules and keeps both sides of each rematch
 together when estimating 95% intervals. They measure variation on the tested
 maps and opponents. Filter with `--scenarios player_strafe,player_pounce`,
 group by spawn with `--platforms`, or export per-scenario data with `--json`.
+
+For mixed combat, inspect `metricsLeft` and `metricsRight` in `bouts.jsonl`.
+`commits` counts Falcon melee commitments (including forced counters and
+approaches abandoned before Feint equips the sword);
+`connected` counts engagements with at least one successful swing.
+`pursuitTicks`, `pursuitRoutes` and `pursuitFailures` distinguish closing
+from contact. `disengages` counts returns to ranged tactics; a bout can end
+during an engagement. `quickReturns` counts returns to the bow within six
+ticks of switching to the sword. `swordDamage` and `arrowDamage` count HP
+removed from tournament mobs, including killing blows.
 
 **Round-robin results** (the environment setup uses `uv` on first install):
 

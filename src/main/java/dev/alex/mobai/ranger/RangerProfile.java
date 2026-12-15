@@ -150,6 +150,15 @@ public enum RangerProfile {
     /** Cascade with an extra vertical opening over low obstacles. */
     EDGE_ROTATE_KESTREL("edge_rotate_kestrel"),
     EDGE_ROTATE_PATHFINDER("edge_rotate_pathfinder"),
+    /** Kestrel with adaptive pursuit, weapon timing and melee spacing. */
+    EDGE_ROTATE_FALCON("edge_rotate_falcon"),
+    EDGE_ROTATE_FALCON_PRESSURE("edge_rotate_falcon_pressure"),
+    EDGE_ROTATE_FALCON_SELECTIVE("edge_rotate_falcon_selective"),
+    EDGE_ROTATE_FALCON_DUELIST("edge_rotate_falcon_duelist"),
+    /** Falcon with measured lead, faster opening shots and a pursuit progress check. */
+    EDGE_ROTATE_FALCON_PRIME("edge_rotate_falcon_prime"),
+    /** Prime with a late sword reveal and spaced follow-ups. */
+    EDGE_ROTATE_FALCON_FEINT("edge_rotate_falcon_feint"),
     /** Kestrel releasing a partial shot before committing to a retreat sprint. */
     EDGE_ROTATE_KESTREL_WEAK_ESCAPE("edge_rotate_kestrel_weak_escape"),
     /** Kestrel releasing a partial shot when a cover peek is about to end. */
@@ -179,7 +188,7 @@ public enum RangerProfile {
     BENCH_FEIGN("bench_feign", true, true, false, false, false, true, true, true, true, 23),
     HYBRID("hybrid");
 
-    public static final RangerProfile DEFAULT = EDGE_ROTATE_KESTREL;
+    public static final RangerProfile DEFAULT = EDGE_ROTATE_FALCON_FEINT;
 
     // Experimental edge settings, kept immutably shared so ticks allocate none.
     private static final EdgeTuning QUICK = new EdgeTuning(1, 0, 0.08, 0.08, true, true);
@@ -304,7 +313,21 @@ public enum RangerProfile {
 
     /** Kestrel and every experimental variant built directly on it. */
     boolean kestrel() {
-        return this == EDGE_ROTATE_KESTREL || this == EDGE_ROTATE_PATHFINDER || weak();
+        return this == EDGE_ROTATE_KESTREL || this == EDGE_ROTATE_PATHFINDER || weak() || falcon();
+    }
+
+    boolean falcon() {
+        return this == EDGE_ROTATE_FALCON || this == EDGE_ROTATE_FALCON_PRESSURE
+                || this == EDGE_ROTATE_FALCON_SELECTIVE || this == EDGE_ROTATE_FALCON_DUELIST
+                || prime();
+    }
+
+    boolean prime() {
+        return this == EDGE_ROTATE_FALCON_PRIME || this == EDGE_ROTATE_FALCON_FEINT;
+    }
+
+    boolean spacesSwings() {
+        return this == EDGE_ROTATE_FALCON_DUELIST || this == EDGE_ROTATE_FALCON_FEINT;
     }
 
     private boolean cascade() {

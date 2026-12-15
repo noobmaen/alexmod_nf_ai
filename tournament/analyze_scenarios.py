@@ -159,41 +159,51 @@ def main():
         return
 
     print(f"run={path} reference={reference}")
-    print(f"{'scenario':22}" + "".join(f"{c.replace('edge_rotate_', ''):>13}" for c in candidates))
+    width = max(24, max(map(len, candidates)) + 1)
+    label_width = max(13, 1 + max(len(c.removeprefix("edge_rotate_")) for c in candidates))
+    print(f"{'scenario':22}" + "".join(f"{c.removeprefix('edge_rotate_'):>{label_width}}" for c in candidates))
     for scenario in scenarios:
         line = f"{scenario:22}"
         for candidate in candidates:
             cell = table[scenario][candidate]
-            line += f"{100 * cell['score']:12.1f}%"
+            line += f"{100 * cell['score']:{label_width - 1}.1f}%"
         print(line)
     print()
     uncertainty = "   paired 95% CI (pp)" if args.paired else ""
-    print(f"{'candidate':22}{'score':>8}{'n':>6}{'diff vs ref':>13}{uncertainty}")
+    print(f"{'candidate':{width}}{'score':>8}{'n':>6}{'diff vs ref':>13}{uncertainty}")
     for candidate in candidates:
         cell = overall[candidate]
         ref = overall[reference]
         diff = 100 * (cell["score"] - ref["score"])
-        print(f"{candidate:22}{100 * cell['score']:7.1f}%{cell['n']:6d}{diff:+12.2f}pp"
+        print(f"{candidate:{width}}{100 * cell['score']:7.1f}%{cell['n']:6d}{diff:+12.2f}pp"
               + uncertainty_text(cell, ref, args.paired))
     print()
     if any(cell["metrics"] for cell in overall.values()):
         print("## Candidate means per bout (drought in ticks, planning in us/tick, noContact is a count)")
-        print(f"{'candidate':24}" + "".join(f"{key:>10}" for key in
+        print(f"{'candidate':{width}}" + "".join(f"{key:>10}" for key in
               ("escapes", "contactHP", "laneMoves", "repeatHit", "leadShots", "drought", "healedOpp",
                "apShots", "plan", "noContact")))
         for candidate, cell in overall.items():
             m = cell["metrics"]
             values = [m.get(k, 0) for k in ("escapes", "contactDamage", "laneChanges", "repeatedLaneHits",
                                             "leadShots", "longestLeadDrought", "recoveredDuringLead", "apertureShots")]
-            print(f"{candidate:24}" + "".join(f"{v:10.2f}" for v in values)
+            print(f"{candidate:{width}}" + "".join(f"{v:10.2f}" for v in values)
                   + f"{cell['plan_us_tick']:10.1f}{cell['no_contact']:10d}")
         print()
     if any("slipWalks" in cell["metrics"] for cell in overall.values()):
         print("## Movement per bout (vaults included in walks)")
         keys = ("slipWalks", "slipSprints", "slipVaults", "jumpPeeks", "jumpShots")
-        print(f"{'candidate':24}" + "".join(f"{key:>13}" for key in keys))
+        print(f"{'candidate':{width}}" + "".join(f"{key:>13}" for key in keys))
         for candidate, cell in overall.items():
-            print(f"{candidate:24}" + "".join(f"{cell['metrics'].get(k, 0):13.2f}" for k in keys))
+            print(f"{candidate:{width}}" + "".join(f"{cell['metrics'].get(k, 0):13.2f}" for k in keys))
+        print()
+    if any("swordSwitches" in cell["metrics"] for cell in overall.values()):
+        print("## Mixed combat per bout (damage in HP)")
+        keys = ("swordDamage", "arrowDamage", "swordSwitches", "quickReturns", "commits",
+                "connected", "disengages", "pursuitTicks", "pursuitRoutes", "pursuitFailures")
+        print(f"{'candidate':{width}}" + "".join(f"{key:>{len(key) + 2}}" for key in keys))
+        for candidate, cell in overall.items():
+            print(f"{candidate:{width}}" + "".join(f"{cell['metrics'].get(k, 0):{len(k) + 2}.2f}" for k in keys))
         print()
     if platform_table is not None:
         print()

@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:falcon_draw",
+  "environment": "alexai:falcon_draw",
+  "structure": "alexai:field",
+  "max_ticks": 60
+}

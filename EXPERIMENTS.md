@@ -539,3 +539,94 @@ the stated reference.
   as controls and `edge_rotate_pathfinder` as an experimental ranger. In
   `pilot-20261215-041354`, Pathfinder went 35–30 with 31 draws against
   Kestrel (52.6% score). Too small a sample to change the ranger default.
+
+## 2026-12-15 04:56 — Falcon mixed-combat screen
+
+- Extracted the adaptive raider's direct interception, exposure-aware routing
+  and alternate approach into `Pursuit`. The ranger keeps its equipment,
+  movement, attack reach, 20-tick swing cooldown and Kestrel cover cycle.
+  Falcon evaluates the approach before Kestrel takes an escape path, checks
+  for a viable full draw, and respects damage cooldown at contact. Only a
+  visible opponent updates the pursuit estimate.
+- `pilot-20261215-falcon-alpha-rr-shards8`: 128 rounds per pair, 1,280 bouts.
+  The spectator server occupied port 25566; shard 0 was recovered on 25666.
+  All eight shards verified after re-aggregation. Kestrel and Falcon scored
+  53.5% each across the field, selective 51.1%, duelist 47.7%, pressure 44.2%.
+  Direct W/L/D vs Kestrel: Falcon 47/56/25, selective 46/55/27, duelist
+  52/55/21, pressure 48/63/17. None won the direct comparison.
+- Across the 512 direct bouts, 344 had no Falcon commitment, 96 had at
+  least one commitment but no melee hit, and 72 connected. Scores were
+  41%, 42% and 81% respectively. These groups are selected by outcome of
+  the approach, not evidence that forcing more approaches wins.
+- Follow-up `edge_rotate_falcon_prime`: check progress before spending a
+  second draw's worth of time chasing, retain useful bow charge against
+  retreating opponents, and take short visible openings. Use consecutive
+  sightings for motion lead: vanilla grounded velocity already includes
+  friction and downward gravity. A closing shield can delay a prepared
+  shot until the guard drops.
+- `pilot-20261215-falcon-alpha-scen-shards8`: 64 rounds × 24 scenarios
+  × 5 profiles = 7,680 bouts. Kestrel scored 80.7%, selective 82.0%
+  (+1.30pp, CI −0.7 to +3.3), duelist 81.0% (+0.33pp), Falcon 79.4%
+  (−1.27pp), pressure 78.8% (−1.92pp). All four intervals include zero.
+  Duelist had the highest raider score, 63.1% vs Kestrel's 58.9%.
+  `pilot-20261215-falcon-alpha-legacy-shards8`: 64 rounds × 6 older
+  rush scenarios × 5 profiles = 1,920 bouts. Scores were 99.2–100%;
+  these opponents leave little room to distinguish the variants.
+- `pilot-20261215-falcon-prime-screen`: Prime 146–73 with 37 draws
+  vs Kestrel (64.3% score; 128 side-swapped pairs). Arrow damage was
+  30.70 vs 22.84 HP/bout; sword damage was 0.35 vs 0.36. The advantage
+  here was ranged. Only 15 of 228 sword engagements produced a hit.
+- `pilot-20261215-falcon-prime-rush`: after adding the shield hold,
+  32 rounds × 8 scenarios × 2 profiles = 512 bouts. Raider score 73.4%
+  vs 63.8% (+9.69pp, CI +0.8 to +18.6); player proxies 79.7% vs 80.7%
+  (−1.04pp, CI −12.3 to +10.2). Against raiders Prime scored 3.34
+  sword hits vs 2.61, with 11.25 vs 8.98 sword damage and 7.76 vs 9.54
+  arrow damage. In contrast to the bow duels, 2.85 of 3.43 commitments
+  per bout connected. This is a screen, not an isolated shield comparison.
+
+## 2026-12-15 05:03 — Late sword reveal and mixed-combat controls
+
+- `edge_rotate_falcon_feint` retains Prime's shot timing and lead, but
+  keeps the bow idle in hand while closing until within 4.5 blocks and
+  uses the duelist's spacing between swings.
+- `pilot-20261215-falcon-melee-control`: 32 rounds × 8 scenarios × 3
+  profiles, 768 bouts. Against the five raiders, `edge_rotate_falcon_prime:bow`
+  scored 24.1%, Prime 62.5% (+38.4pp, CI +29.5 to +47.4), Feint 71.3%
+  (+47.2pp, CI +39.5 to +54.9). Both mixed profiles landed 3.28 sword
+  hits per raider bout. Across the three player proxies both scored 77.1%
+  vs 74.5% for the control; both intervals include zero. Removing the
+  sword also bypasses the opening, shield timing and pursuit decisions.
+  This measures the mixed policy as a whole, not just sword damage.
+- `pilot-20261215-falcon-beta-rr-shards8`: 192 rounds/pair, 576 bouts.
+  Prime beat Kestrel 97/69/26 (57.3%), Feint beat Kestrel 106/65/21
+  (60.7%), and Prime beat Feint 92/76/24 (54.2%). Prime equipped the
+  sword 1.02 times per bout vs Feint's 0.44, with 20.8% vs 30.3% of
+  approaches connecting. These comparisons do not establish a clear
+  winner between the two Falcons.
+- `pilot-20261215-falcon-beta-scen-shards8`: 64 rounds × 24 scenarios
+  × 3 profiles = 4,608 bouts. Both Falcons scored 83.8% vs Kestrel's
+  80.4% (Prime +3.39pp, CI +1.3 to +5.4; Feint +3.39pp, +1.2 to +5.5).
+  Raider scores were Prime 68.0%, Feint 65.9%, Kestrel 56.6%; player
+  proxies 75.0%, 80.7%, 75.3%. Selected Feint for confirmation for its
+  lower switch count, higher conversion and performance against the
+  player proxies and Kestrel. Both variants regressed by 18.8pp on
+  `layered_aperture`, motivating a focused armored-archer check.
+
+## 2026-12-15 05:08 — Falcon Feint against Kestrel
+
+- `pilot-20261215-falcon-final-rr`: Feint won 284, lost 182 and drew 46
+  (55.5% outright wins; 60.0% score, 95% CI 56.1–63.8% over 256
+  side-swapped pairs). Arrow damage was 28.54 vs 22.80 HP/bout, sword
+  damage 1.29 vs 0.92, planning 20.23 vs 21.39 µs/tick. Feint scored
+  80.5% on hills and 71.1% in mazes, but only 32.8% on peaks (32 bouts).
+- `pilot-20261215-falcon-angle-shards8`: 640 bouts. Avoiding long charges
+  into armored archers still left `layered_aperture` at 85.2% vs 100%.
+  The three player proxies scored 81.5% vs 72.4%. After this check, Feint
+  also retained protected peeks and required a second sighting in the open
+  against non-rushing armored archers. The direct duel uses unarmored rangers.
+- Selected Feint as the default based on the direct confirmation and the
+  24-scenario screen. Build and all 60 GameTests passed with Feint as default.
+- `pilot-20261215-falcon-final-legacy`: 64 rounds × 6 rush scenarios × 2
+  profiles, 768 bouts. Feint won 383/384 (99.74%) vs Kestrel's 379/384
+  (98.70%). Feint matched or beat Kestrel in all six scenarios, taking
+  7.47 vs 9.13 contact damage per bout.
