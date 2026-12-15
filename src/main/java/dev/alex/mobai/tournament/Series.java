@@ -33,6 +33,7 @@ import net.minecraft.world.phys.Vec3;
  */
 final class Series {
     private static final String STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(LocalDateTime.now());
+    private static final int BOARD_WIDTH = 28;
     private final ServerLevel level;
     private final ServerPlayer player;
     private final Path dir;
@@ -183,16 +184,19 @@ final class Series {
     }
 
     private void updateBoard() {
-        List<String> lines = new ArrayList<>();
+        List<TournamentBoard.Row> rows = new ArrayList<>();
         int match = Math.min(index + 1, labels.size());
-        lines.add("Match " + match + "/" + labels.size());
-        lines.add("Ranger " + (index >= 0 && index < labels.size() ? labels.get(index) : "-"));
-        lines.add(" ");
-        lines.add("Player wins " + playerWins);
-        lines.add("Ranger wins " + rangerWins);
-        lines.add("Stopped " + stopped);
-        lines.add("Remaining " + Math.max(0, labels.size() - match));
-        TournamentBoard.update(level, Component.literal("AlexAI Live Series"), lines);
+        rows.add(TournamentBoard.Row.stat("Match", match + "/" + labels.size(), ChatFormatting.WHITE));
+        rows.add(TournamentBoard.Row.stat("Ranger",
+                index >= 0 && index < labels.size() ? labels.get(index) : "-", ChatFormatting.AQUA));
+        rows.add(TournamentBoard.Row.empty());
+        rows.add(TournamentBoard.Row.stat("Player wins", String.valueOf(playerWins), ChatFormatting.GREEN));
+        rows.add(TournamentBoard.Row.stat("Ranger wins", String.valueOf(rangerWins), ChatFormatting.RED));
+        rows.add(TournamentBoard.Row.stat("Stopped", String.valueOf(stopped), ChatFormatting.GRAY));
+        rows.add(TournamentBoard.Row.stat("Remaining", String.valueOf(Math.max(0, labels.size() - match)),
+                ChatFormatting.WHITE));
+        TournamentBoard.update(level, Component.literal("AlexAI Live Series")
+                .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), rows, BOARD_WIDTH);
     }
 
     private void finish() {
@@ -202,12 +206,13 @@ final class Series {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        List<String> lines = new ArrayList<>();
-        lines.add("Series complete");
-        lines.add("Player wins " + playerWins);
-        lines.add("Ranger wins " + rangerWins);
-        lines.add("Stopped " + stopped);
-        TournamentBoard.update(level, Component.literal("AlexAI Live Series"), lines);
+        List<TournamentBoard.Row> rows = new ArrayList<>();
+        rows.add(TournamentBoard.Row.heading("Series complete"));
+        rows.add(TournamentBoard.Row.stat("Player wins", String.valueOf(playerWins), ChatFormatting.GREEN));
+        rows.add(TournamentBoard.Row.stat("Ranger wins", String.valueOf(rangerWins), ChatFormatting.RED));
+        rows.add(TournamentBoard.Row.stat("Stopped", String.valueOf(stopped), ChatFormatting.GRAY));
+        TournamentBoard.update(level, Component.literal("AlexAI Live Series")
+                .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), rows, BOARD_WIDTH);
         player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
                 "Series complete (" + labels.size() + " matches). Mapping: " + dir.resolve("mapping.json")
                         + ". Tell the assistant you are done."));

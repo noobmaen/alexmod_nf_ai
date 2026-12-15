@@ -67,6 +67,7 @@ final class TournamentRunner {
     private final Map<String, Long> readyAt = new HashMap<>();
     private int roundsPerPairing;
     private int plannedBouts;
+    private int boardWidthChars = 24;
     private int shard;
     private int shards;
     private int maxTicks;
@@ -188,6 +189,11 @@ final class TournamentRunner {
             }
         }
 
+        int maxName = 0;
+        for (Pairing pairing : pairings) {
+            maxName = Math.max(maxName, Math.max(pairing.left().id().length(), pairing.right().id().length()));
+        }
+        boardWidthChars = Math.max(24, maxName + 12);
         int bouts = 0;
         int totalBouts = 0;
         int pairingIndex = 0;
@@ -689,36 +695,69 @@ final class TournamentRunner {
             }
         }
 
-        private String label() {
-            return arena.name() + ": " + shortId(spec.left().id()) + " v " + shortId(spec.right().id());
-        }
     }
 
     private void updateBoard(long now) {
-        List<String> lines = new ArrayList<>();
-        lines.add("Bouts " + results.size() + "/" + plannedBouts);
-        lines.add("Active " + active.size() + "/" + concurrency);
-        lines.add(" ");
-        lines.add("Fights");
-        for (Bout bout : active.values()) {
-            if (lines.size() >= 10) break;
-            lines.add(bout.label());
+        List<TournamentBoard.Row> rows = new ArrayList<>(15);
+        rows.add(TournamentBoard.Row.stat("Bouts", results.size() + "/" + plannedBouts, ChatFormatting.WHITE));
+        rows.add(TournamentBoard.Row.stat("Active", active.size() + "/" + concurrency, ChatFormatting.GREEN));
+        rows.add(TournamentBoard.Row.empty());
+        rows.add(TournamentBoard.Row.heading("Fights"));
+
+        int fightSlots = 5;
+        int shown = active.size() > fightSlots ? fightSlots - 1 : active.size();
+        var iterator = active.values().iterator();
+        for (int i = 0; i < shown; i++) rows.add(fightRow(iterator.next()));
+        if (active.size() > shown) {
+            rows.add(TournamentBoard.Row.text(Component.literal("+" + (active.size() - shown) + " more")
+                    .withStyle(ChatFormatting.GRAY)));
         }
-        lines.add(" ");
-        lines.add("Wins");
+        while (rows.size() < 4 + fightSlots) rows.add(TournamentBoard.Row.empty());
+
+        rows.add(TournamentBoard.Row.empty());
+        rows.add(TournamentBoard.Row.heading("Wins"));
         Map<String, Integer> wins = new HashMap<>();
         for (Result result : results) {
             if (!result.winner().equals("draw")) wins.merge(result.winner(), 1, Integer::sum);
         }
-        wins.entrySet().stream()
-                .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+        List<Map.Entry<String, Integer>> ranking = wins.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()
+                        .thenComparing(Map.Entry.comparingByKey()))
                 .limit(4)
-                .forEach(entry -> lines.add(shortId(entry.getKey()) + " " + entry.getValue()));
-        TournamentBoard.update(level, Component.literal("AlexAI Tournament"), lines);
+                .toList();
+        for (int i = 0; i < ranking.size(); i++) {
+            Map.Entry<String, Integer> entry = ranking.get(i);
+            Component left = Component.literal((i + 1) + ". ").withStyle(ChatFormatting.GOLD)
+                    .append(Component.literal(entry.getKey()).withStyle(ChatFormatting.WHITE));
+            Component right = Component.literal(String.valueOf(entry.getValue())).withStyle(ChatFormatting.GOLD);
+            rows.add(new TournamentBoard.Row(left, right));
+        }
+        while (rows.size() < 15) rows.add(TournamentBoard.Row.empty());
+
+        TournamentBoard.update(level, Component.literal("AlexAI Tournament")
+                .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), rows, boardWidthChars);
     }
 
-    private static String shortId(String id) {
-        return id.length() <= 12 ? id : id.substring(0, 12);
+    private TournamentBoard.Row fightRow(Bout bout) {
+        RoundSpec spec = bout.spec;
+        String arena = TournamentBoard.arenaTag(spec.arena().name());
+        String leftId = spec.left().id();
+        String rightId = spec.right().id();
+        int budget = Math.max(2, boardWidthChars - arena.length() - 1 - 3);
+        int leftBudget = budget / 2;
+        int rightBudget = budget - leftBudget;
+        if (leftId.length() < leftBudget) {
+            rightBudget += leftBudget - leftId.length();
+        } else if (rightId.length() < rightBudget) {
+            leftBudget += rightBudget - rightId.length();
+        }
+        String left = TournamentBoard.midpoint(leftId, Math.max(1, leftBudget));
+        String right = TournamentBoard.midpoint(rightId, Math.max(1, rightBudget));
+        Component line = Component.literal(arena + " ").withStyle(ChatFormatting.DARK_GRAY)
+                .append(Component.literal(left).withStyle(spec.left().melee() ? ChatFormatting.RED : ChatFormatting.AQUA))
+                .append(Component.literal(" v ").withStyle(ChatFormatting.GRAY))
+                .append(Component.literal(right).withStyle(spec.right().melee() ? ChatFormatting.RED : ChatFormatting.AQUA));
+        return TournamentBoard.Row.text(line);
     }
 
     private Mob spawn(Arena arena, Vec3 at, Contender contender, int bout) {

@@ -52,6 +52,7 @@ final class PlaySeries {
     private final BufferedWriter out;
     private final BufferedWriter trace;
     private final int maxTicks;
+    private final int boardWidthChars;
     private final boolean blind = Boolean.getBoolean("alexai.play.blind");
     private final java.util.function.Consumer<ServerPlayer> refresh;
     private int index;
@@ -101,7 +102,12 @@ final class PlaySeries {
             for (int i = 0; i < rounds; i++) order.add(spec);
         }
         Collections.shuffle(order);
-        for (String spec : new java.util.LinkedHashSet<>(order)) stats.put(spec, new int[3]);
+        int maxLabel = 0;
+        for (String spec : new java.util.LinkedHashSet<>(order)) {
+            stats.put(spec, new int[3]);
+            maxLabel = Math.max(maxLabel, label(spec).length());
+        }
+        boardWidthChars = Math.max(28, Math.max(26, maxLabel + 8));
         try {
             Files.createDirectories(dir);
             this.out = Files.newBufferedWriter(dir.resolve("rounds.jsonl"), StandardCharsets.UTF_8);
@@ -390,20 +396,36 @@ final class PlaySeries {
     }
 
     private void updateBoard() {
-        List<String> lines = new ArrayList<>();
-        lines.add("Round " + Math.min(index, order.size()) + "/" + order.size());
-        lines.add(arena == null ? "-" : arena.name());
-        if (!blind) lines.add(index > 0 && index <= order.size() ? "vs " + order.get(index - 1) : " ");
-        lines.add(" ");
-        lines.add("Player " + playerWins);
-        lines.add("Bots " + rangerWins);
-        lines.add("Draws " + draws);
-        lines.add("HP " + Math.max(0, (int) player.getHealth()) + "/" + (int) player.getMaxHealth());
-        if (current instanceof Ranger ranger) {
-            lines.add("Ranger HP " + (int) Math.ceil(ranger.getHealth()) + "/" + (int) ranger.getMaxHealth());
-            lines.add("Food " + ranger.getFoodData().getFoodLevel() + "/20");
+        List<TournamentBoard.Row> rows = new ArrayList<>();
+        rows.add(TournamentBoard.Row.stat("Round", Math.min(index, order.size()) + "/" + order.size(),
+                ChatFormatting.WHITE));
+        rows.add(TournamentBoard.Row.stat("Arena", arena == null ? "-" : TournamentBoard.arenaTag(arena.name()),
+                ChatFormatting.AQUA));
+        if (!blind && index > 0 && index <= order.size()) {
+            String spec = order.get(index - 1);
+            rows.add(TournamentBoard.Row.text(Component.literal("vs ").withStyle(ChatFormatting.GRAY)
+                    .append(Component.literal(label(spec)).withStyle(spec.startsWith("melee")
+                            ? ChatFormatting.RED : ChatFormatting.AQUA))));
+        } else {
+            rows.add(TournamentBoard.Row.empty());
         }
-        TournamentBoard.update(level, Component.literal("AlexAI Player Tournament"), lines);
+        rows.add(TournamentBoard.Row.empty());
+        rows.add(TournamentBoard.Row.stat("Player", String.valueOf(playerWins), ChatFormatting.GREEN));
+        rows.add(TournamentBoard.Row.stat("Bots", String.valueOf(rangerWins), ChatFormatting.RED));
+        rows.add(TournamentBoard.Row.stat("Draws", String.valueOf(draws), ChatFormatting.YELLOW));
+        rows.add(TournamentBoard.Row.stat("HP",
+                Math.max(0, (int) player.getHealth()) + "/" + (int) player.getMaxHealth(), ChatFormatting.WHITE));
+        if (current instanceof Ranger ranger) {
+            rows.add(TournamentBoard.Row.stat("Ranger HP",
+                    (int) Math.ceil(ranger.getHealth()) + "/" + (int) ranger.getMaxHealth(), ChatFormatting.RED));
+            rows.add(TournamentBoard.Row.stat("Food", ranger.getFoodData().getFoodLevel() + "/20",
+                    ChatFormatting.GOLD));
+        } else {
+            rows.add(TournamentBoard.Row.stat("Ranger HP", "-", ChatFormatting.GRAY));
+            rows.add(TournamentBoard.Row.stat("Food", "-", ChatFormatting.GRAY));
+        }
+        TournamentBoard.update(level, Component.literal("AlexAI Player Tournament")
+                .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), rows, boardWidthChars);
     }
 
     private Arena pickArena() {
