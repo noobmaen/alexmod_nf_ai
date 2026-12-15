@@ -18,6 +18,8 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
+import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
@@ -71,6 +73,8 @@ public final class RangerTests {
         tests.register("held_draw", () -> RangerTests::heldDraw);
         tests.register("meal_move", () -> RangerTests::mealMove);
         tests.register("jump_peek", () -> RangerTests::jumpPeek);
+        tests.register("player_bow", () -> RangerTests::playerBow);
+        tests.register("weak_lethal", () -> RangerTests::weakLethal);
         tests.register(bus);
     }
 
@@ -450,7 +454,9 @@ public final class RangerTests {
                     }
                     case 36 -> test.assertTrue(ranger.getTarget() == player, "No target at 96 blocks");
                     case 180 -> {
-                        test.assertTrue(player.getHealth() < player.getMaxHealth(), "Failed to hit a moving player from range");
+                        // A player-like one-degree spread makes a hit at this
+                        // range probabilistic; check that the ranger is firing.
+                        test.assertTrue(ranger.arrowsFired > 0, "Failed to fire at a moving player from range");
                         test.assertTrue(ranger.distanceTo(player) > 25, "Closed into melee");
                         player.snapTo(ranger.getX() + 14, player.getY(), ranger.getZ());
                     }
@@ -951,6 +957,69 @@ public final class RangerTests {
         });
     }
 
+    private static void playerBow(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        ranger.setNoAi(true);
+        FakePlayer target = opponent(test, new Vec3(20.5, 1, 12.5));
+        target.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        var level = test.getLevel();
+        int[] stage = new int[1];
+        double[] partialSpeed = new double[1];
+        int bowDamage = ranger.getMainHandItem().getDamageValue();
+        test.onEachTick(() -> {
+            int tick = (int) test.getTick();
+            if (tick == 2) ranger.startUsingItem(InteractionHand.MAIN_HAND);
+            if (tick == 9 && stage[0] == 0) {
+                int charge = ranger.getTicksUsingItem();
+                test.assertTrue(charge >= 3 && charge < 20, "Unexpected partial charge: " + charge);
+                var shot = RangerBow.partial(level, ranger, target, Vec3.ZERO, null);
+                test.assertTrue(shot != null, "No player-style partial solution");
+                partialSpeed[0] = BowItem.getPowerForTime(charge) * 3.0F;
+                test.assertTrue(Math.abs(shot.speed() - partialSpeed[0]) < 1.0E-4, "Wrong player charge speed");
+                test.assertTrue(RangerBow.launch(level, ranger, shot), "Partial launch failed");
+                var arrows = level.getEntitiesOfClass(AbstractArrow.class, ranger.getBoundingBox().inflate(8),
+                        arrow -> arrow.getOwner() == ranger);
+                test.assertTrue(arrows.size() == 1, "Expected one partial arrow");
+                AbstractArrow arrow = arrows.getFirst();
+                test.assertTrue(!arrow.isCritArrow(), "A partial shot was marked critical");
+                test.assertTrue(Math.abs(arrow.getDeltaMovement().length() - partialSpeed[0]) < 0.1,
+                        "Arrow speed did not match the player bow");
+                test.assertTrue(ranger.getMainHandItem().getDamageValue() > bowDamage, "Bow did not use durability");
+                arrow.discard();
+                ranger.stopUsingItem();
+                stage[0] = 1;
+            }
+            if (tick == 11) ranger.startUsingItem(InteractionHand.MAIN_HAND);
+            if (tick >= 31 && stage[0] == 1 && ranger.getTicksUsingItem() >= 20) {
+                test.assertTrue(RangerBow.release(level, ranger, target, Vec3.ZERO, null), "Full release failed");
+                var arrows = level.getEntitiesOfClass(AbstractArrow.class, ranger.getBoundingBox().inflate(8),
+                        arrow -> arrow.getOwner() == ranger);
+                test.assertTrue(arrows.size() == 1, "Expected one full arrow");
+                AbstractArrow arrow = arrows.getFirst();
+                test.assertTrue(arrow.isCritArrow(), "A full draw was not marked critical");
+                test.assertTrue(Math.abs(arrow.getDeltaMovement().length() - 3.0) < 0.12,
+                        "Full arrow did not use player launch speed");
+                test.succeed();
+            }
+        });
+    }
+
+    private static void weakLethal(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_KESTREL_WEAK_LETHAL);
+        FakePlayer player = opponent(test, new Vec3(15.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        player.startUsingItem(InteractionHand.MAIN_HAND);
+        player.setHealth(2);
+        simulate(test, ranger, player, 40, tick -> {
+            if (tick == 40) {
+                test.assertTrue(ranger.metrics().weakLethalShots > 0
+                                && ranger.metrics().weakChargeTicks < 20 * ranger.metrics().weakShots,
+                        "No partial lethal release: " + ranger.metrics().weakShots);
+            }
+        });
+    }
+
     private static void hotbar(GameTestHelper test) {
         Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
         ranger.setProfile(RangerProfile.PLANNER_TEMPO);
@@ -981,7 +1050,9 @@ public final class RangerTests {
             }
             if (tick == 90) {
                 test.assertTrue(ranger.getMainHandItem().is(Items.BOW) && ranger.arrowsFired > 0,
-                        "Did not resume ranged play");
+                        "Did not resume ranged play: hand=" + ranger.getMainHandItem()
+                                + " fired=" + ranger.arrowsFired + " ammo=" + inventory.get(3).getCount()
+                                + " charge=" + ranger.getTicksUsingItem());
                 test.assertTrue(inventory.get(1).is(Items.IRON_SWORD) && inventory.get(35).getCount() == 12,
                         "Switching slots displaced stored items");
             }

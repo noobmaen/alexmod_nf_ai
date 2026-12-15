@@ -76,6 +76,11 @@ final class RangerPlan {
         return tactics != null && tactics.wantsMelee();
     }
 
+    /** The next planned retreat sprint would begin now if the bow were lowered. */
+    boolean retreatDue(int now) {
+        return mode == Mode.RETREAT && now >= nextRetreat;
+    }
+
     /** Returns true when the ranger commits to running instead of drawing. */
     boolean tick(ServerLevel level, Ranger mob, SightHistory sight, boolean blocked, int cooldown) {
         BenchmarkStyle bench = mob.profile().benchmark();
@@ -258,6 +263,25 @@ final class RangerPlan {
             nextDodgePlan = now + 3;
         }
         return true;
+    }
+
+    /** Ticks until the earliest incoming arrow reaches the body, or +infinity. */
+    static double incomingHitTicks(ServerLevel level, Ranger mob) {
+        Vec3 center = mob.getBoundingBox().getCenter();
+        double best = Double.MAX_VALUE;
+        for (AbstractArrow arrow : level.getEntitiesOfClass(AbstractArrow.class, mob.getBoundingBox().inflate(18))) {
+            if (arrow.isRemoved() || arrow.onGround() || arrow.getOwner() == mob) continue;
+            Vec3 velocity = arrow.getDeltaMovement();
+            double speedSqr = velocity.lengthSqr();
+            if (speedSqr < 0.04) continue;
+            Vec3 relative = center.subtract(arrow.position());
+            double tick = relative.dot(velocity) / speedSqr;
+            if (tick < 0 || tick > 14) continue;
+            Vec3 miss = relative.subtract(velocity.scale(tick));
+            if (miss.horizontalDistanceSqr() > 2.2 * 2.2 || miss.length() > 2.4) continue;
+            best = Math.min(best, tick);
+        }
+        return best;
     }
 
     /** Perpendicular escape from the first arrow whose closest approach is the body. */

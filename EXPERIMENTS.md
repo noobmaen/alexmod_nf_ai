@@ -457,3 +457,54 @@ the stated reference.
   missed the threat. `rush_bow` tests an unarmored bow-holding closer. The
   default kit comment now correctly says iron armor.
 - All 48 required GameTests pass.
+
+## 2026-12-15 02:10 — player bow mechanics and partial-shot experiments
+
+- The ranger's bow now follows ordinary player mechanics: `BowItem`'s
+  nonlinear charge curve, one-degree launch spread, inherited shooter motion,
+  full-charge critical arrows, the player shoot sound and bow durability. The
+  mob-arrow path (fixed speed, difficulty-scaled damage, no critical roll) was
+  removed. Ammunition is still infinite for now, as requested. A GameTest
+  compares partial and full ranger launches directly against the vanilla
+  charge speed and critical flag.
+- A shared partial-shot policy first checks for a collision-free predicted
+  player arrow, enough damage to apply knockback, a clean damage cooldown,
+  and no raised shield. It rejects long or speculative shots, does not replace
+  a nearly completed full draw, and only fires when waiting would lose the
+  shot. Five isolated profiles test the reasons: `weak_escape` (close melee
+  combo break and a short retreat sprint), `weak_window` (cover/opening about
+  to close), `weak_evade` (incoming arrow dodge), `weak_lethal` (armor-adjusted
+  guaranteed finisher), and `weak_knockback` (sprint interrupt). A sixth
+  profile, `weak_best`, combines escape and knockback for anti-melee play.
+- An earlier screen was invalid because the weak profiles did not inherit
+  Kestrel's jump-peek path (`ManeuverPlan` used an exact profile identity
+  check). All final runs below use the corrected inheritance. Telemetry
+  records weak shots, charges, hits and per-trigger counts; killing blows are
+  undercounted in `weakHits` because the target disappears before the next
+  observation, so score is the primary outcome measure.
+- `pilot-20261215-weak-final-wave1-rr-shards8`: 256 rounds × 15 pairings,
+  3,840 bouts. Kestrel scored 51.4%; escape 48.0% (−2.3pp, 95% CI −6.2 to
+  +1.6), window 50.9% (+0.4pp, −3.5 to +4.3), evade 49.7% (−1.6pp, −5.6 to
+  +2.3), lethal 49.6% (−3.2pp, −7.1 to +0.8), knockback 50.4% (−0.2pp, −4.1
+  to +3.7). Escape and knockback fired only once and zero times respectively
+  against bow-using round-robin opponents once the safety gates were applied.
+- `pilot-20261215-weak-final-wave1-scen-shards8`: 128 rounds × 25 scenarios ×
+  6 profiles, 19,200 bouts. Kestrel scored 88.0%; escape 88.4% (+0.41pp, CI
+  −0.8 to +1.6), knockback 88.1% (+0.06pp), lethal 87.9% (−0.14pp), evade
+  87.7% (−0.34pp), window 87.6% (−0.44pp). Escape landed 931 of 1,189 partial
+  shots and reduced mean contact damage from 4.12 to 3.78 HP, but its melee
+  rush results were mixed (armored −5.1pp, spiral −6.6pp; weapon switch +5.5pp,
+  zig-zag +3.1pp). Window landed 768 of 1,012 but did not improve overall score.
+- `pilot-20261215-weak-wave2b-rr-shards8` (256 rounds, 1,536 bouts) and
+  `pilot-20261215-weak-wave2-scen-shards8` (128 rounds × 25 × 4, 12,800
+  bouts) compared escape, knockback and `weak_best` against Kestrel. In the
+  scenario suite Kestrel scored 88.4%, escape 88.2% (−0.14pp, CI −1.3 to
+  +1.0), knockback 87.9% (−0.52pp, −1.7 to +0.6) and `weak_best` 87.8%
+  (−0.61pp, −1.7 to +0.5). `weak_best` landed 996 of 1,283 partial shots but
+  was also slightly behind in the round-robin and lost 5.9pp on `armored_rush`
+  and 4.3pp on `spiral_rush`.
+- Decision: keep `edge_rotate_kestrel` as the default with player bow
+  mechanics; none of the partial-shot profiles improved the overall or melee
+  evidence enough to promote, so they remain selectable experiments. The
+  player-bow change and the failed weak-shot promotion are both covered by
+  the GameTest suite (50 required tests pass).

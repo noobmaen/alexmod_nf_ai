@@ -18,6 +18,7 @@ import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.food.FoodConstants;
+import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
@@ -83,6 +84,12 @@ public final class Ranger extends Monster implements Duelist {
     }
 
     @Override public CombatInventory inventory() { return inventory; }
+
+    /** The ranger currently has infinite arrows but otherwise launches them like a player. */
+    @Override
+    public ItemStack getProjectile(ItemStack heldWeapon) {
+        return heldWeapon.getItem() instanceof BowItem ? new ItemStack(Items.ARROW) : ItemStack.EMPTY;
+    }
 
     public RangerFood getFoodData() { return food; }
 

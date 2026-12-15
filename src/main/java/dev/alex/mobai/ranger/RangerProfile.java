@@ -149,6 +149,20 @@ public enum RangerProfile {
     EDGE_ROTATE_CASCADE("edge_rotate_cascade"),
     /** Cascade with an extra vertical opening over low obstacles. */
     EDGE_ROTATE_KESTREL("edge_rotate_kestrel"),
+    /** Kestrel releasing a partial shot before committing to a retreat sprint. */
+    EDGE_ROTATE_KESTREL_WEAK_ESCAPE("edge_rotate_kestrel_weak_escape"),
+    /** Kestrel releasing a partial shot when a cover peek is about to end. */
+    EDGE_ROTATE_KESTREL_WEAK_WINDOW("edge_rotate_kestrel_weak_window"),
+    /** Kestrel releasing a partial shot before a forced sidestep of an incoming arrow. */
+    EDGE_ROTATE_KESTREL_WEAK_EVADE("edge_rotate_kestrel_weak_evade"),
+    /** Kestrel releasing a partial shot when its guaranteed damage is lethal. */
+    EDGE_ROTATE_KESTREL_WEAK_LETHAL("edge_rotate_kestrel_weak_lethal"),
+    /** Kestrel using a partial shot for knockback against a rush. */
+    EDGE_ROTATE_KESTREL_WEAK_KNOCKBACK("edge_rotate_kestrel_weak_knockback"),
+    /** All partial-shot triggers on Kestrel. */
+    EDGE_ROTATE_KESTREL_WEAK_ALL("edge_rotate_kestrel_weak_all"),
+    /** Close-range combo break and sprint interrupt for anti-melee play. */
+    EDGE_ROTATE_KESTREL_WEAK_BEST("edge_rotate_kestrel_weak_best"),
     EDGE_ROTATE_LOOKAHEAD("edge_rotate_lookahead"),
     BENCH_LOCKED("bench_locked"),
     /** Benchmark: holds one post forever and aims at the habitual opening. */
@@ -287,8 +301,41 @@ public enum RangerProfile {
         return this == EDGE_ROTATE_PATROL || this == EDGE_ROTATE_OVERWATCH || cascade();
     }
 
+    /** Kestrel and every experimental variant built directly on it. */
+    boolean kestrel() {
+        return this == EDGE_ROTATE_KESTREL || weak();
+    }
+
     private boolean cascade() {
-        return this == EDGE_ROTATE_CASCADE || this == EDGE_ROTATE_KESTREL;
+        return this == EDGE_ROTATE_CASCADE || kestrel();
+    }
+
+    /** Whether this profile may release a partially charged bow. */
+    boolean weak() {
+        return weakEscape() || weakWindow() || weakEvade() || weakLethal() || weakKnockback()
+                || this == EDGE_ROTATE_KESTREL_WEAK_BEST;
+    }
+
+    boolean weakEscape() {
+        return this == EDGE_ROTATE_KESTREL_WEAK_ESCAPE || this == EDGE_ROTATE_KESTREL_WEAK_ALL
+                || this == EDGE_ROTATE_KESTREL_WEAK_BEST;
+    }
+
+    boolean weakWindow() {
+        return this == EDGE_ROTATE_KESTREL_WEAK_WINDOW || this == EDGE_ROTATE_KESTREL_WEAK_ALL;
+    }
+
+    boolean weakEvade() {
+        return this == EDGE_ROTATE_KESTREL_WEAK_EVADE || this == EDGE_ROTATE_KESTREL_WEAK_ALL;
+    }
+
+    boolean weakLethal() {
+        return this == EDGE_ROTATE_KESTREL_WEAK_LETHAL || this == EDGE_ROTATE_KESTREL_WEAK_ALL;
+    }
+
+    boolean weakKnockback() {
+        return this == EDGE_ROTATE_KESTREL_WEAK_KNOCKBACK || this == EDGE_ROTATE_KESTREL_WEAK_ALL
+                || this == EDGE_ROTATE_KESTREL_WEAK_BEST;
     }
 
     /** Suppress offensive flanking while behind on normalised health. */

@@ -2,6 +2,7 @@ package dev.alex.mobai.ranger;
 
 import java.util.ArrayDeque;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
@@ -16,7 +17,9 @@ public final class ExchangeMemory {
         public int jumpPeeks, jumpShots;
         public int slipSprints, slipWalks, slipVaults;
         public int leadShots, longestLeadDrought, blockedShots;
-        public float contactDamage, recoveredDuringLead;
+        public int weakShots, weakHits, weakChargeTicks;
+        public int weakEscapeShots, weakWindowShots, weakEvadeShots, weakLethalShots, weakKnockbackShots;
+        public float weakDamage, contactDamage, recoveredDuringLead;
     }
 
     private record Lane(Vec3 observer, Vec3 exposed, int tick, float cost) {
@@ -47,6 +50,7 @@ public final class ExchangeMemory {
     private int blocked;
     private int followupUntil = -1;
     private boolean initiative;
+    private boolean weakPending;
 
     void observe(Ranger mob, LivingEntity target, SightHistory sight, boolean landed, OpponentModel opponent) {
         int now = mob.tickCount;
@@ -75,6 +79,11 @@ public final class ExchangeMemory {
                 // Credit the angle at release, not the hide point reached
                 // during flight or a different flank later in the exchange.
                 replies.addLast(new Lane(releasedAt, releasedFrom, now, theirHealth - hp));
+                if (weakPending && source != null && source.getDirectEntity() instanceof AbstractArrow) {
+                    metrics.weakHits++;
+                    metrics.weakDamage += theirHealth - hp;
+                    weakPending = false;
+                }
                 releasedFrom = null;
             }
         }
@@ -97,8 +106,24 @@ public final class ExchangeMemory {
         followupUntil = tick + 35;
     }
 
+    void weakShot(Ranger mob, String trigger, int charge) {
+        shot(mob);
+        weakPending = true;
+        metrics.weakShots++;
+        metrics.weakChargeTicks += charge;
+        switch (trigger) {
+            case "escape" -> metrics.weakEscapeShots++;
+            case "window" -> metrics.weakWindowShots++;
+            case "evade" -> metrics.weakEvadeShots++;
+            case "lethal" -> metrics.weakLethalShots++;
+            case "knockback" -> metrics.weakKnockbackShots++;
+            default -> { }
+        }
+    }
+
     void shot(Ranger mob) {
         int tick = mob.tickCount;
+        weakPending = false;
         releasedFrom = mob.getEyePosition();
         releasedAt = seen;
         releaseTick = tick;

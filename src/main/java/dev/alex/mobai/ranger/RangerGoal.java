@@ -35,6 +35,8 @@ final class RangerGoal extends Goal {
     private SightHistory sight = new SightHistory();
     private int nextScan;
     private int nextDraw;
+    private int nextWeak;
+    private int retreatUntil;
     private int nextAttempt;
     private int repositionUntil;
     private int nextSwing;
@@ -356,6 +358,7 @@ final class RangerGoal extends Goal {
         }
         mob.getLookControl().setLookAt(look.x, look.y, look.z, 65, 50);
         long start = mob.bout() == 0 ? 0 : System.nanoTime();
+        if (visible && mob.profile().weak() && mob.isUsingItem()) tryWeakShot(level, target);
         chooseAction(level, target, visible);
         boolean poised = mob.profile().shootsRushers() && !visible
                 && sight.unseen <= mob.profile().rusherPoiseTicks()
@@ -403,6 +406,132 @@ final class RangerGoal extends Goal {
         }
     }
 
+    /**
+     * Release a genuine player partial shot only when waiting for a full draw
+     * would surrender a tactically useful shot. The ordinary launch path still
+     * handles speed, spread, damage, ammunition and bow durability.
+     */
+    private boolean tryWeakShot(ServerLevel level, LivingEntity target) {
+        int now = mob.tickCount;
+        if (now < nextWeak) return false;
+        int charge = mob.getTicksUsingItem();
+        if (charge < 3 || charge >= 20) return false;
+        RangerBow.Partial shot = RangerBow.partial(level, mob, target, sight.motion, lockedAim);
+        if (shot == null) return false;
+        // A player's one-degree spread and the target's future motion make a
+        // partial shot too speculative at long range or against a mover. Keep
+        // those for full draws.
+        if (shot.distance() > 15.0 || shot.flightTicks() > 19) return false;
+        if (Math.tan(0.0173) * shot.distance() > 0.28) return false;
+        // Damage immunity would swallow the arrow (or replace a stronger hit
+        // with a weaker one), wasting both the charge and the opportunity.
+        if (target.getInvulnerableTime() > shot.flightTicks() + 1) return false;
+        String trigger = weakTrigger(level, target, shot, now);
+        if (trigger == null) return false;
+        // A one- or two-tick saving is not worth losing full-charge speed and
+        // the critical roll. Only a guaranteed kill or immediate contact wins.
+        if (20 - charge <= 2 && !trigger.equals("lethal")) return false;
+        if (!RangerBow.launch(level, mob, shot)) return false;
+        boolean peek = edge != null && edge.peeking();
+        if (maneuver != null && !trigger.equals("escape")) maneuver.released(mob);
+        mob.exchanges.weakShot(mob, trigger, charge);
+        plan.released();
+        repositionUntil = 0;
+        mob.stopUsingItem();
+        nextDraw = now + 6;
+        nextWeak = now + 30;
+        if (peek) edge.released(level, mob, sight);
+        if (trigger.equals("escape")) beginRetreat(level, target);
+        return true;
+    }
+
+    /** A partial escape shot is followed by a short sprint away, otherwise
+     * firing while giving ground would not actually create any distance. */
+    private void beginRetreat(ServerLevel level, LivingEntity target) {
+        Vec3 away = mob.position().subtract(target.position()).horizontal();
+        if (away.lengthSqr() < 0.01) return;
+        away = away.normalize();
+        for (int distance = 9; distance >= 5; distance--) {
+            Vec3 point = mob.position().add(away.scale(distance));
+            BlockPos destination = BlockPos.containing(point);
+            if (!PositionQuery.canStand(level, mob, destination)
+                    || !CoverEdge.clearWalk(level, mob, mob.position(), Vec3.atBottomCenterOf(destination))) continue;
+            if (plan.escape(mob, destination, sight.lastSeen)) retreatUntil = mob.tickCount + 12;
+            return;
+        }
+    }
+
+    private String weakTrigger(ServerLevel level, LivingEntity target, RangerBow.Partial shot, int now) {
+        if (target.isBlocking()) return null;
+        RangerProfile profile = mob.profile();
+        double travel = sight.motion.length() * shot.flightTicks();
+        double gap = Math.sqrt(mob.distanceToSqr(target));
+        double closing = closingSpeed(target);
+        double contact = contactTicks(gap, closing);
+        double damage = RangerBow.estimatedDamage(target, shot.impactSpeed());
+        int remaining = 20 - shot.charge();
+        boolean eating = target.isUsingItem() && !target.getUseItem().is(Items.BOW);
+        // A finisher is worth an earlier release whenever this shot alone kills.
+        if (profile.weakLethal() && damage >= target.getHealth()
+                && shot.distance() <= 12 && shot.flightTicks() <= 10
+                && travel <= (eating ? 1.2 : 0.8)) {
+            return "lethal";
+        }
+        if (profile.weakEvade() && profile.dodges() && shot.power() >= 0.4F && shot.distance() <= 11
+                && shot.flightTicks() <= 10 && travel <= 1.0) {
+            double incoming = RangerPlan.incomingHitTicks(level, mob);
+            if (incoming >= 3 && incoming <= 9 && shot.flightTicks() + 1 < incoming) return "evade";
+        }
+        // Melee combo break: the arrow must land before the next swing and
+        // waiting for a full draw must cost the chance to create space.
+        if (profile.weakEscape() && !target.isUsingItem()
+                && gap >= 2.8 && gap <= 7.5 && shot.flightTicks() <= 8
+                && travel <= Math.min(1.4, 0.22 * shot.flightTicks() + 0.15)
+                && damage > 0.5 && (mob.exchanges.rushesMelee() || closing >= 0.10)
+                && contact > shot.flightTicks() + 1 && contact < remaining + 4) {
+            return "escape";
+        }
+        // A true last chance before the current cover/opening disappears. Never
+        // spend a near-complete draw when a full shot could still get out.
+        if (profile.weakWindow() && remaining >= 5 && shot.power() <= 0.85F
+                && shot.distance() <= 12 && shot.flightTicks() <= 10
+                && shot.flightTicks() <= remaining + 2 && travel <= 0.8) {
+            boolean closingEdge = edge != null && edge.peeking()
+                    && now + remaining >= edge.deadline() + 3;
+            int horizon = remaining + 2;
+            boolean losingSight = sight.motion.lengthSqr() > 0.0004
+                    && !PositionQuery.clearSight(level, mob, mob.getEyePosition(),
+                            target.getEyePosition().add(sight.motion.scale(horizon)));
+            if (closingEdge || losingSight) return "window";
+        }
+        // Ranged tempo shot that interrupts a sprinting approach while the
+        // target is still outside melee reach, but a full draw would be late.
+        if (profile.weakKnockback() && !target.isUsingItem()
+                && gap >= 4.0 && gap <= 11.5 && shot.flightTicks() <= 9
+                && travel <= 1.4 && damage > 0.5
+                && (target.isSprinting() || mob.exchanges.rushesMelee()) && closing >= 0.08
+                && contact > shot.flightTicks() + 1 && contact < remaining + 5
+                && (wounded() || contact < remaining + 2)) {
+            return "knockback";
+        }
+        return null;
+    }
+
+    private double closingSpeed(LivingEntity target) {
+        Vec3 toward = mob.position().subtract(target.position()).horizontal();
+        if (toward.lengthSqr() < 0.01) return 0;
+        return Math.max(0, sight.motion.horizontal().dot(toward.normalize()));
+    }
+
+    private static double contactTicks(double gap, double closing) {
+        return Math.max(0, gap - 2.5) / Math.max(0.08, closing);
+    }
+
+    /** Partial shots are for escaping pressure when another hit could be fatal. */
+    private boolean wounded() {
+        return mob.getHealth() <= mob.getMaxHealth() * 0.45F;
+    }
+
     /** The fixed-angle benchmark keeps its previous direction through occlusion.
      * 1.66 degrees/tick was the play trace's 90th percentile while using an item. */
     private void trackOpening(ServerLevel level) {
@@ -425,6 +554,11 @@ final class RangerGoal extends Goal {
     }
 
     private void chooseAction(ServerLevel level, LivingEntity target, boolean visible) {
+        if (mob.tickCount < retreatUntil) {
+            edge = null;
+            mob.setSprinting(true);
+            return;
+        }
         boolean sword = mob.getMainHandItem().is(Items.IRON_SWORD);
         double gap = visible ? mob.distanceToSqr(target) : Double.POSITIVE_INFINITY;
         boolean noBow = mob.inventory().find(Items.BOW) < 0;

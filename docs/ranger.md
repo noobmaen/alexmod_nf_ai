@@ -13,6 +13,7 @@ lists every ID and defines the default.
 |---|---|
 | `edge_rotate_kestrel` (default) | Cascade's movement plus jump peeks over low walls. |
 | `edge_rotate_cascade` | Holds a productive long view, jumps over low arrows and keeps watching visible arrows briefly after losing sight of the shooter. |
+| `edge_rotate_kestrel_weak_best` | Kestrel with experimental partial-shot combo-break and sprint-interrupt triggers. |
 | `edge_rotate_flow` | Times steps out of cover and predicts when to sidestep. Useful for testing the same movement without the jumps over low arrows. |
 | `edge_rotate_tenacious` | Previous default. Replans an escape immediately if a melee threat is still within six blocks. |
 | `legacy` | Holds cover and gives up when sight is lost. |
@@ -47,12 +48,20 @@ bow on that side, it changes to the opposite side before stepping out. At a
 low wall it can try a jump instead. Two unsuccessful jumps at the same angle
 prompt a search for a different lane.
 
-**Shooting and dodging.** The ranger can draw within 76 blocks. It checks
-visible points from torso to feet and verifies that the arrow's path clears
-the terrain before releasing. If an incoming arrow would cross its hitbox,
-the ranger checks the ground on either side and how far it can move before
-impact. A sidestep or a low-arrow jump can preserve the draw. Sprinting
-cancels it.
+**Shooting and dodging.** The bow uses player rules: the nonlinear vanilla
+charge curve, one-degree spread, inherited shooter movement, full-charge
+critical arrows and bow durability. Ammunition is infinite for now. The ranger
+can draw within 76 blocks. It checks visible points from torso to feet and
+verifies that the arrow's path clears the terrain before releasing. The
+default Kestrel still waits for a full draw. Experimental profiles
+(`edge_rotate_kestrel_weak_*`) test partial releases for a close melee combo
+break, a fleeting cover window, an incoming-arrow dodge, a guaranteed finisher
+and a sprint interrupt. They are selectable for testing but none is the
+default: in the final 3,840-bout round-robin and 19,200-bout scenario suite
+they were neutral to slightly worse overall and did not improve the melee-rush
+scenarios. If an incoming arrow would cross its hitbox, the ranger checks the
+ground on either side and how far it can move before impact. A sidestep or a
+low-arrow jump can preserve the draw. Sprinting cancels it.
 
 **Close range.** A visible rush can interrupt the cover cycle. Closing speed
 marks a melee threat even while the opponent still holds a bow; the ranger

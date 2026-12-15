@@ -37,6 +37,15 @@ final class EdgePlan {
         return edge != null && phase == Phase.PEEK;
     }
 
+    /** This peek is within two ticks of being abandoned. */
+    boolean closing(int now) {
+        return peeking() && deadline - now <= 2;
+    }
+
+    int deadline() {
+        return deadline;
+    }
+
     boolean active() {
         return edge != null;
     }

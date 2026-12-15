@@ -56,7 +56,7 @@ final class ManeuverPlan {
                  RangerPlan movement, EdgePlan edge) {
         ExchangeMemory memory = mob.exchanges;
         boolean failedWindow = false;
-        if (mob.profile() == RangerProfile.EDGE_ROTATE_KESTREL && intent == null
+        if (mob.profile().kestrel() && intent == null
                 && (edge == null || !edge.active())) {
             // A glimpse can refresh the last sighting every jump without
             // ever giving us time to fire. Try twice, then change the angle.
