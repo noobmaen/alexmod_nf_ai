@@ -43,6 +43,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  */
 public final class Tournament {
     private static final Map<String, RangerProfile> BLIND = new LinkedHashMap<>();
+    private static final Map<UUID, String> WATCHERS = new LinkedHashMap<>();
     private static TournamentRunner runner;
     private static PlaySetup play;
     private static HumanSession human;
@@ -87,7 +88,10 @@ public final class Tournament {
     }
 
     private static void onServerTick(ServerTickEvent.Post event) {
-        if (runner != null) runner.tick();
+        if (runner != null) {
+            runner.tick();
+            followWatchedArena(event.getServer());
+        }
         if (play != null) play.tick();
         if (series != null) {
             series.tick();
@@ -109,7 +113,7 @@ public final class Tournament {
         Vec3 at = runner.spectatorPos();
         player.teleportTo(player.level(), at.x, at.y, at.z, java.util.Set.of(), 0.0F, 55.0F, true);
         player.sendSystemMessage(Component.literal(
-                "Tournament spectator. Fight arenas are at y=30; /alexai watch returns you to the overview."));
+                "Tournament spectator. /alexai watch follows the active arena."));
     }
 
     private static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
@@ -126,10 +130,34 @@ public final class Tournament {
             context.getSource().sendFailure(Component.literal("No tournament is running"));
             return 0;
         }
-        player.setGameMode(GameType.SPECTATOR);
-        Vec3 at = runner.spectatorPos();
-        player.teleportTo(player.level(), at.x, at.y, at.z, java.util.Set.of(), 0.0F, 55.0F, true);
+        TournamentRunner.WatchTarget target = runner.watchTarget();
+        WATCHERS.put(player.getUUID(), target.key());
+        showWatchTarget(player, target);
         return 1;
+    }
+
+    private static void followWatchedArena(MinecraftServer server) {
+        if (WATCHERS.isEmpty() || runner == null) return;
+        TournamentRunner.WatchTarget target = runner.watchTarget();
+        var iterator = WATCHERS.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
+            if (player == null) {
+                iterator.remove();
+                continue;
+            }
+            if (entry.getValue().equals(target.key())) continue;
+            entry.setValue(target.key());
+            showWatchTarget(player, target);
+        }
+    }
+
+    private static void showWatchTarget(ServerPlayer player, TournamentRunner.WatchTarget target) {
+        player.setGameMode(GameType.SPECTATOR);
+        Vec3 at = target.pos();
+        player.teleportTo(player.level(), at.x, at.y, at.z, java.util.Set.of(), 0.0F, target.pitch(), true);
+        player.sendSystemMessage(Component.literal("Watching " + target.label()));
     }
 
     private static void configure(ServerLevel level) {
@@ -175,6 +203,7 @@ public final class Tournament {
                 .then(fightCommand())
                 .then(scenarioCommand())
                 .then(kitCommand())
+                .then(Commands.literal("watch").executes(Tournament::watch))
                 .then(Commands.literal("next").executes(Tournament::nextRound))
                 .then(Commands.literal("stop").executes(Tournament::stopPlay))
                 .then(Commands.literal("clear").executes(Tournament::clearFights)));

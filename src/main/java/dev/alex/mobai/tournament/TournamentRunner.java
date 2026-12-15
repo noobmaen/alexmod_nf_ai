@@ -72,6 +72,7 @@ final class TournamentRunner {
     private int shards;
     private int maxTicks;
     private int concurrency;
+    private int nextArena;
     private long startAt;
     private long haltAt;
     private long nextBoard;
@@ -342,14 +343,19 @@ final class TournamentRunner {
                 readyAt.put(entry.getKey(), now + 20);
             }
         }
-        for (Arena arena : arenas) {
-            if (active.size() >= concurrency) break;
+        // Start at the rotating cursor so one-at-a-time runs move between
+        // arenas instead of draining the first arena's queue before moving on.
+        int start = nextArena;
+        for (int scanned = 0; scanned < arenas.size() && active.size() < concurrency; scanned++) {
+            int index = (start + scanned) % arenas.size();
+            Arena arena = arenas.get(index);
             if (active.containsKey(arena.name()) || now < readyAt.getOrDefault(arena.name(), 0L)) continue;
             Deque<RoundSpec> queue = queues.get(arena.name());
             if (queue.isEmpty()) continue;
             RoundSpec spec = queue.poll();
             try {
                 active.put(arena.name(), new Bout(spec, now));
+                nextArena = (index + 1) % arenas.size();
             } catch (RuntimeException e) {
                 System.out.println("[alexai-tournament] bout " + spec.round() + " could not start: " + e);
                 queue.clear();
@@ -372,6 +378,19 @@ final class TournamentRunner {
         }
         return new Vec3((minX + maxX) / 2.0, arenas.get(0).min().getY() + 38, (minZ + maxZ) / 2.0);
     }
+
+    /** Spectating focus: the sole active arena, or the overview if zero or several are live. */
+    WatchTarget watchTarget() {
+        if (active.size() == 1) {
+            Arena arena = active.values().iterator().next().arena;
+            BlockPos center = arena.center();
+            Vec3 at = new Vec3(center.getX() + 0.5, arena.min().getY() + 28, center.getZ() + 0.5);
+            return new WatchTarget("arena:" + arena.name(), "arena " + arena.name(), at, 72.0F);
+        }
+        return new WatchTarget("overview", "tournament overview", spectatorPos(), 55.0F);
+    }
+
+    record WatchTarget(String key, String label, Vec3 pos, float pitch) {}
 
     private final class Bout {
         private final RoundSpec spec;
