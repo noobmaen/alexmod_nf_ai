@@ -125,7 +125,12 @@ python3 tournament/analyze_merlin.py RUN --profile merlin --traces
 The opt-in `heights` set has 16 rotationally symmetric layouts: decks four
 to seven blocks up, one- or two-wide bridges, and two cover arrangements.
 Each deck has outer and inner stairs. Stairs from the ground also reach both
-bridge bays. Tests check all starts for walkability and two-way access.
+bridge bays. Near each spawn is a raised home overwatch reached by two
+coverless one-wide bridges: one directly from the spawn-side antechamber and
+one perpendicular from an arena-side landing, so a shot along either bridge
+can knock a rusher off. A contested two-tier dais occupies the centre, with
+four gangways from the decks and bridges and low cover on its crown. Tests
+check all starts for walkability and two-way access.
 The existing `all` selections keep their original schedules. Use the
 `heights` map set with the `heights` scenario group or individual IDs:
 

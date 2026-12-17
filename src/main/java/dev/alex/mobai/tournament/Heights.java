@@ -8,8 +8,10 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
-/** Rotationally paired decks with two crossings and six independent approaches.
- * The layout and its diagnostic regions are private to the harness. */
+/** Rotationally paired decks with two crossings, two home overwatches and one
+ * contested central dais. Each home overwatch is reached by two coverless,
+ * one-wide bridges: one from the spawn side and one perpendicular from the
+ * arena side. The layout and its diagnostic regions are private to the harness. */
 record Heights(int variant) {
     int rise() { return 4 + (variant & 3); }
     private int width() { return 1 + ((variant >> 2) & 1); }
@@ -20,10 +22,15 @@ record Heights(int variant) {
         void box(int x, int y, int z, int endX, int top, int endZ, BlockState block) {
             fill(level, arena, mirror(x), y, mirror(z), mirror(endX), top, mirror(endZ), block);
         }
+
+        void plinth(BlockState wall, int x0, int z0, int x1, int z1, int feet) {
+            box(x0, 0, z0, x1, feet - 1, z1, wall);
+        }
     }
 
     void build(ServerLevel level, Arena arena) {
         int h = rise();
+        int home = h + 1;
         var wall = Blocks.STONE_BRICKS.defaultBlockState();
         var wood = Blocks.OAK_PLANKS.defaultBlockState();
         for (boolean left : new boolean[]{true, false}) {
@@ -48,7 +55,44 @@ record Heights(int variant) {
             half.box(35, 0, 24, 36, 1, 25, wall);
             half.box(21, 0, 18, 22, 1, 19, wall);
             half.box(24, 0, 15, 26, 0, 15, wood);
+
+            // Home overwatch: one step above the decks and always above the
+            // spawn platform. The spawn-side antechamber and the arena-side
+            // landing are open slabs; only two one-wide, rail-less bridges
+            // connect them, so a hit along either can knock a rusher off.
+            half.plinth(wall, 19, 16, 24, 21, home);
+            half.plinth(wall, 21, 10, 23, 12, home);
+            half.plinth(wall, 28, 19, 30, 21, home);
+            for (int k = 1; k < home; k++) {
+                half.box(21 - home + k, 0, 11, 21 - home + k, k - 1, 12, wall);
+                half.box(30 + home - k, 0, 20, 30 + home - k, k - 1, 21, wall);
+            }
+            half.box(22, home - 1, 13, 22, home - 1, 15, wood);
+            half.box(25, home - 1, 20, 27, home - 1, 20, wood);
+            // Waist-high crenels face south and east with gaps at the two bridge
+            // mouths and firing slots between them. The west side stays open; the
+            // south corners carry taller merlons for peeking over the decks.
+            half.box(20, home, 16, 21, home, 16, wall);
+            half.box(23, home, 16, 23, home, 16, wall);
+            half.box(24, home, 17, 24, home, 19, wall);
+            half.box(20, home, 21, 21, home, 21, wall);
+            half.box(23, home, 21, 23, home, 21, wall);
+            half.box(19, home, 21, 19, home + 1, 21, wall);
+            half.box(24, home, 21, 24, home + 1, 21, wall);
         }
+
+        // Contested central dais: a 6x6 step adjacent to the bridge hubs and a
+        // 4x4 crown one block higher. Four routes make it contestable from
+        // every deck and bridge; low corner merlons cover diagonal approaches
+        // while leaving the middle of each edge open.
+        fill(level, arena, 30, 0, 30, 35, home - 1, 35, wall);
+        fill(level, arena, 31, 0, 31, 34, home, 34, wall);
+        for (int[] corner : new int[][]{{31, 31}, {34, 31}, {31, 34}, {34, 34}}) {
+            fill(level, arena, corner[0], home + 1, corner[1],
+                    corner[0], home + 1, corner[1], wall);
+        }
+        fill(level, arena, 25, h - 1, 32, 29, h - 1, 33, wood);
+        fill(level, arena, 36, h - 1, 32, 40, h - 1, 33, wood);
     }
 
     Vec3[] starts(Arena arena, Scenario scenario, boolean left) {

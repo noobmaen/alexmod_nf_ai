@@ -1052,3 +1052,32 @@ counts (`shoulderShots`) and combat behavior are unaffected.
   human player and were not run; no difference in fun or readability is claimed.
 - **Verification.** All 74 GameTests passed after the telemetry, diagnostic
   presets and rejected controls were added.
+
+## 2026-12-17 23:00 — changed `heights` map: home overwatches and central dais
+
+- **Map changed before these runs.** Each spawn now has a raised home
+  overwatch reached by two coverless, one-wide bridges (spawn-side and
+  perpendicular arena-side), and one contested two-tier dais occupies the
+  centre. Results below are on the modified map and are not comparable with
+  earlier `heights` runs.
+- **Falcon Feint vs Merlin scenario pilot** (`pilot-20261217-225119`):
+  `-Pmapset=heights -Pscenarios=heights -Prounds=32`
+  `-Pprofiles=edge_rotate_falcon_feint,merlin -Ptraces=true`, 384 bouts.
+  Merlin 71.6% vs Falcon 59.6% (paired +12.0pp, CI +4.6 to +19.3). Largest
+  scenario gaps: `high_ground` +31.2pp, `recovery_pressure` +20.3pp,
+  `crossfire` +14.1pp; `stair_ambush` −9.4pp (not significant).
+- **Four-profile head-to-head** (`pilot-20261217-225412`): same map, no
+  scenarios, `-Pprofiles=merlin,merlin_duel,merlin_v1,edge_rotate_falcon_feint`
+  `-Prounds=64 -Ptraces=true`, 384 bouts, 60 draws. Overall score: Merlin Duel
+  77.3%, Merlin 66.7%, Merlin v1 29.4%, Falcon 26.6%. Direct scores (draws
+  half): Merlin 45.3% vs Duel 53.1%; Merlin 81.3% vs v1 18.8%; Falcon 26.6%
+  vs Merlin 73.4%; Duel 90.6% vs v1 9.4%; Falcon 13.3% vs Duel 86.7%;
+  Falcon 39.8% vs v1 60.2%.
+- **Four-profile scenario confirmation** (`pilot-20261217-225704`): heights
+  scenarios, 128 rounds, `-Ptraces=false`, 2,688 bouts, 215 draws. Overall:
+  Merlin 76.6%, Duel 75.8%, Falcon 55.3% (Merlin +21.3pp, Duel +20.5pp vs
+  Falcon); Merlin v1 58.3% over its three non-self scenarios. Duel led
+  `tower_assault` (55.9% vs Merlin 49.2%); Merlin led `crossfire` (84.0% vs
+  78.5%) and `recovery_pressure` (93.4% vs 89.1%).
+- **Decision:** keep the modified `heights` layout. All 74 GameTests passed,
+  including heights reachability and zero one-way sinks.
