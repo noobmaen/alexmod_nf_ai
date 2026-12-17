@@ -54,6 +54,27 @@ record Scenario(String id, float rangerHealth, float opponentHealth, int rangerF
                 new Scenario("player_pounce", 0.40F, 1, 20, 20, "bench_skirmisher", List.of(), 0.85));
     }
 
+    /** Opt-in: these placements require the paired deck geometry. */
+    static List<Scenario> heights() {
+        List<String> maps = List.of("heights");
+        return List.of(
+                new Scenario("high_ground", 1, 1, 20, 20, "merlin_v1", maps, 0),
+                new Scenario("bridge_duel", 1, 1, 20, 20, "edge_rotate_kestrel", maps, 0),
+                new Scenario("tower_assault", 1, 1, 20, 20, "merlin_v1", maps, 0),
+                new Scenario("stair_ambush", 1, 1, 20, 20, "melee:raider_adaptive", maps, 0),
+                new Scenario("crossfire", 1, 1, 20, 20, "merlin_v1", maps, 0),
+                new Scenario("recovery_pressure", 0.55F, 1, 13, 20, "edge_rotate_kestrel", maps, 0));
+    }
+
+    boolean requiresHeights() { return arenas.contains("heights"); }
+
+    /** In a play series the first role belongs to the player. Swap the
+     * resources as well as the spawns when testing a ranger as candidate. */
+    Scenario against(String ranger) {
+        if (!requiresHeights()) throw new IllegalArgumentException("Role reversal requires a heights scenario");
+        return new Scenario(id, opponentHealth, rangerHealth, opponentFood, rangerFood, ranger, arenas, shrink);
+    }
+
     /** Previous rush benchmarks, kept for explicit comparisons with older runs. */
     static List<Scenario> legacy() {
         return List.of(
@@ -83,6 +104,9 @@ record Scenario(String id, float rangerHealth, float opponentHealth, int rangerF
             if (scenario.id().equalsIgnoreCase(id)) return scenario;
         }
         for (Scenario scenario : legacy()) {
+            if (scenario.id().equalsIgnoreCase(id)) return scenario;
+        }
+        for (Scenario scenario : heights()) {
             if (scenario.id().equalsIgnoreCase(id)) return scenario;
         }
         throw new IllegalArgumentException("Unknown scenario: " + id);

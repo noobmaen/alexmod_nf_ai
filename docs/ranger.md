@@ -12,7 +12,7 @@ lists every ID and defines the default.
 | Profile | What to look for |
 |---|---|
 | `edge_rotate_falcon_feint` (default) | Prime with duelist spacing. Keeps the bow in hand while sprinting and shows the sword only near contact. |
-| `merlin` (experimental) | Feint with terrain predictions, two-turn decisions and per-opponent habits. |
+| `merlin` (experimental) | Looks for exposed shoulders, interrupts flanks to dodge, and searches for reachable high ground. |
 | `edge_rotate_kestrel` | Previous default. Cascade's movement plus jump peeks over low walls. |
 | `edge_rotate_falcon_prime` | Breaks off unproductive chases early, measures target travel and times shots against a closing shield. |
 | `edge_rotate_pathfinder` | Kestrel with experimental visibility-aware routes on longer relocations and escapes. |
@@ -28,6 +28,9 @@ To isolate one change, try `edge_rotate_sync` for timed peeks or
 arrows for ten ticks after losing sight and holds productive long views.
 
 ## Merlin
+
+See the [investigation plan](merlin-investigation.md) for the next player
+sessions, trace checks, experiments and criteria for keeping a change.
 
 These are cumulative presets. Compare them on the same maps and sides:
 
@@ -47,12 +50,39 @@ These are cumulative presets. Compare them on the same maps and sides:
 5. `merlin_v1` adapts to reversals after disappearing, prolonged draws and
    approaches after the ranger shoots or starts eating. Evidence has a
    240-tick half-life and is discarded on target change.
-6. `merlin` adds draw-preserving steps, including shorter moves in narrow
+6. `merlin_v2` adds draw-preserving steps, including shorter moves in narrow
    openings. It checks shoulder, torso and foot exposure, ranks firing spots
    with a walkable return to cover, and compares covered routes for longer
    flanks. Behind a post it checks the whole body against plausible changes
    in viewing angle, allowing a deeper tuck for a meal. An active push or
    urgent dodge takes priority over routine footwork.
+7. `merlin` adds wider aim, earlier dodges, draw timing and high ground.
+   The previous `merlin` can be selected as `merlin_v2`.
+
+The following comparisons each add one change to `merlin_v2`:
+
+| Profile | Change |
+|---|---|
+| `merlin_angle` | If the centerline is hidden, check both sides of the actual hitbox at shoulder and leg height. Test those points at release if every central trajectory fails. |
+| `merlin_evade` | Check for visible arrows every grounded combat tick when eligible, even during cover approaches and flanks. Estimate remaining flight with air drag and the hit margin at impact. |
+| `merlin_tempo` | Protect a nearly charged shot when a safe lane reopens, retry immediately on reacquisition and allow jump peeks with a little more lateral speed. |
+| `merlin_height` | Look for a reachable climb before first contact in arenas or during a stalled bow exchange. |
+| `merlin_flank` | Rate flank endpoints against the opponent's likely exits after losing sight. |
+| `merlin_adaptive` | Learn how much of a strafe persists over an arrow flight, separately for drawing and free movement. Interrupted observations are discarded and the evidence halves every 180 ticks. |
+
+`merlin_duel` combines angle and evade. `merlin` keeps the draw timing and
+elevation search as well. `merlin_rhythm` adds an occasional 6–10 tick
+pause before drawing again after repeatedly missing an archer on a
+similar firing cadence. It did little to resolve long-range stalemates.
+Flank prediction and adaptive lead also remain separate experiments.
+
+The elevation search visits at most 220
+walkable nodes and scores up to 24 views at least three blocks higher.
+Before contact, Merlin checks visibility around home. In combat it checks
+the last known lane, a possible arrow arc, exits and prior damage. It
+abandons the climb for a close threat, a viable charged shot or a timeout.
+The [heights suite](../tournament/README.md#elevated-fighting-scenarios)
+includes starts below, on and across the decks.
 
 The planner runs at decision points, under the level's path budget. It checks
 a possible interception before committing to pursuit. A blocked view, a long
@@ -190,7 +220,7 @@ server using vanilla goals and ground navigation.
 | Question | Start here |
 |---|---|
 | What does the ranger know and when does it disengage? | `RangerGoal`, `SightHistory`, `Engagement`, `OpponentModel` |
-| What does Merlin predict, learn and compare? | `OpponentBelief`, `OpponentHabits`, `Vantage`, `ExchangeSearch`, `MerlinPlan` |
+| What does Merlin predict, learn and compare? | `OpponentBelief`, `OpponentHabits`, `Vantage`, `ExchangeSearch`, `MerlinPlan`, `OverlookPlan`, `LeadModel` |
 | Why did it take this route or change its distance? | `RangerPlan`, `RegionPlan`, `TacticalPlan`, `ManeuverPlan` |
 | How does it choose an opening or dodge? | `EdgePlan`, `AperturePlan`, `SlipPlan`, `RangerMoveControl` |
 | What happened during the exchange? | `ExchangeMemory`, `RangerBow`, `RangerFood` |

@@ -762,3 +762,168 @@ the stated reference.
   Follow-up: give `merlin_meal` a deterministic stance/health setup before
   re-enabling it. All 67 registered GameTests passed; that meal test is not
   registered.
+
+## 2026-12-17 — Merlin: side shots, dodges and elevation
+
+The old `merlin` is now `merlin_v2`. Scores include half a win for a draw.
+The statistical runs below use `HEAP=1100M TRACES=false ./tournament/parallel.sh`
+with eight servers, 16 arenas, 1,600 ticks and ordinary gear. Each name is
+the `STAMP` in `tournament/results/pilot-<STAMP>-shards8/`. Use
+`python3 tournament/analyze_merlin.py RUN --profile ID --terrain --outcomes`
+for direct fights and `python3 tournament/analyze_scenarios.py RUN --paired
+--reference merlin_v2` for shared opponents. Approximate 95% intervals treat
+each side-swapped rematch pair as one observation. They describe repeat
+play on these layouts. The screens tested multiple candidates; use the
+separate confirmation runs for effect sizes.
+
+### Screening
+
+- `pilot-heights-traces` (384 fights, 32 per scenario and candidate):
+  neither Feint nor v2 reached deck height in `high_ground`. The original
+  camper in `tower_assault` lost too readily. Replaced it with v1 before
+  scoring variants. This pilot and the first standard screen predate the
+  fix that preserves telemetry across target acquisition.
+- `merlin-tempo-standard` (`MAPSET=standard`, 1,024 per pair, 6,144 fights):
+  `merlin_tempo` scored 51.0% against v2 (48.5–53.6%), `merlin_adaptive`
+  52.1% (49.5–54.7%). Across their opponents, tempo lost 94.1 charge
+  ticks per fight vs v2's 93.9. The intervention count alone overstates
+  its value. Adaptive changed about five releases per fight.
+- `merlin-heights-screen` (`MAPSET=heights SCENARIOS=heights`, 192 rounds,
+  8,064 fights): Feint 53.1%, v2 54.2%, adaptive 55.9%, flank 58.2%,
+  height 58.6%, tempo 58.9%, and an initial four-way combination 58.4%.
+  This early `merlin` combined tempo, height, flank and adaptive. In
+  `high_ground` it averaged 6.39 high shots vs 0.11 for v2, with four
+  timeouts vs 26, but first contact took 101 vs 24 ticks. In 32 more
+  `high_ground` fights from `pilot-merlin-climb-trace` (128 fights total)
+  the combination reached deck height by first contact in 30 and still
+  sampled at deck height after contact in 22. Sight often interrupted
+  the route before its final node. Added `overlookGains` to separate
+  grounded height gain from exact arrivals.
+- `merlin-angles-tactical` (`MAPSET=tactical`, 384 per pair, 5,760 fights):
+  `merlin_angle` 69.7% in the pool, `merlin_evade` 54.8%, the four-way
+  combination 45.3%, height 44.4%, v2 43.6%, Feint 42.2%. Angle scored
+  74.9% vs v2 (71.2–78.6%), including 66.7% castle, 67.7% ramparts,
+  82.3% spans and 82.8% towers. Against v2, 4.19 of 7.97 shots per fight
+  used a side ray. Evade alone drew 109 of 384 against v2. Tested the
+  two together as `merlin_duel`. Kept adaptive and flank out of the
+  next combination because the first combined policy showed little
+  improvement over v2 on these layouts.
+- `merlin-duel-standard` (`MAPSET=standard`, 512 per pair, 5,120 fights):
+  the new `merlin` (angle, evade, tempo and height) scored 74.1% against
+  v2, 74.9% against Feint, 63.2% against angle, and exactly 50% against
+  duel (194–194–124). Aim and dodging drove the improvement here. Against
+  v2, Merlin fired 17.07 vs 14.78 arrows per fight, dealt 28.86 vs 14.44
+  arrow HP and lost 82.93 vs 89.67 charge ticks. Maze and hills accounted
+  for 73 of the 91 draws in this matchup.
+- `pilot-merlin-angle-trace`: 128 tactical fights with this build vs v2.
+  The new ranger took 490 side shots and used `dodge` in 108 fights.
+  On spans it started a climb in all 32, reaching three blocks above its
+  starting height after contact in 27, with 61 such shots. All 15 draws
+  involved active exchanges (at least 15 shots by Merlin). Compare with
+  `pilot-20261217-024833`: no post-contact rises of three blocks from spawn
+  in 192 historical tactical fights. Inspect with
+  `python3 tournament/analyze_merlin.py RUN --traces`.
+- `pilot-merlin-ranged-trace`: 96 standard fights against v2. Maze and hills
+  accounted for 12 of 16 draws. In `hills-2`, rounds 13, 45, 77 and 78
+  ended with 61 arrows per side and both archers at full health. In the first
+  three of these, the enemy had 18–19 ticks of charge at every sample just
+  before Merlin fired. Both could dodge during the same recovery window.
+
+### Confirmation
+
+- `merlin-confirm-heights`, 9,216 fights:
+
+  ```sh
+  ROUNDS=384 HEAP=1100M TRACES=false MAPSET=heights SCENARIOS=heights \
+    PROFILES=merlin,merlin_duel,merlin_v2,edge_rotate_falcon_feint ./tournament/parallel.sh
+  ```
+
+  | Scenario | Merlin | Duel | v2 | Feint |
+  |---|---:|---:|---:|---:|
+  | Bridge duel | 92.6% | 93.4% | 51.7% | 51.3% |
+  | Crossfire | 91.9% | 92.2% | 50.4% | 49.9% |
+  | High ground | 88.7% | 86.1% | 50.3% | 49.1% |
+  | Recovery pressure | 94.5% | 95.4% | 74.9% | 68.1% |
+  | Stair ambush | 76.0% | 71.1% | 65.1% | 65.1% |
+  | Tower assault | 52.0% | 57.8% | 43.8% | 41.7% |
+  | Overall | 82.6% | 82.7% | 56.0% | 54.2% |
+
+  Merlin gained 26.61 percentage points vs v2 (CI +24.3 to +28.9).
+  Compared with duel, −0.04 points (−1.9 to +1.8); 55 draws vs 89 and
+  46.5 vs 36.3 µs of measured planning per tick. The two extra tactics
+  gave no clear overall score gain. They changed how the fights played
+  out: on `high_ground`, Merlin fired 6.22 high shots per bout vs 0.03
+  for duel, with six timeouts vs 23. First contact took 101 vs 24 ticks.
+  Across all six scenarios, 478 of 749 climbs gained three grounded
+  blocks, with nine arrivals at the chosen spot. `tower_assault` remains
+  the weakest scenario for both new candidates.
+- `merlin-confirm-standard`, 6,144 fights:
+
+  ```sh
+  ROUNDS=1024 HEAP=1100M TRACES=false MAPSET=standard \
+    PROFILES=merlin,merlin_v2,edge_rotate_falcon_feint,merlin_rhythm ./tournament/parallel.sh
+  ```
+
+  Merlin scored 75.10% vs v2 (72.9–77.3%; 18.0% draws) and 76.22% vs
+  Feint (74.0–78.5%; 16.7% draws). Against v2 it fired 16.58 vs 14.05
+  arrows, dealt 28.47 vs 13.74 arrow HP and lost 76.89 vs 87.78 charge
+  ticks per fight. The left side scored 44.3% in this pairing.
+
+  `merlin_rhythm` experimentally delayed the next draw by 6–10 ticks after
+  repeated misses at similar draw timing. It scored 51.66% head-to-head
+  against Merlin (49.3–54.0%), 74.17% against v2 and 75.24% against Feint.
+  In `hills-2` against v2 and Feint it changed timing in 127 of 128 fights
+  but still timed out 123 times vs Merlin's 124. Keep it separate. The
+  traces identified a correlation; changing cadence alone did little to
+  break the stalemate.
+- `merlin-confirm-scenarios`, 9,216 fights, all 24 original scenarios:
+
+  ```sh
+  ROUNDS=96 HEAP=1100M TRACES=false MAPSET=standard SCENARIOS=all \
+    PROFILES=merlin,merlin_duel,merlin_v2,edge_rotate_falcon_feint ./tournament/parallel.sh
+  ```
+
+  | Group | Per candidate | Merlin | Duel | v2 | Feint | Merlin − v2 (95% CI, pp) |
+  |---|---:|---:|---:|---:|---:|---:|
+  | All | 2,304 | 92.1% | 92.2% | 86.6% | 87.3% | +5.5 (+4.1 to +6.9) |
+  | Player proxies | 288 | 89.1% | 89.8% | 84.2% | 86.5% | +4.9 (+0.3 to +9.4) |
+  | Raiders | 480 | 74.2% | 74.7% | 70.2% | 67.4% | +4.0 (−0.5 to +8.4) |
+
+  Every fight reached contact. Merlin and Duel each drew 18. Their
+  overall difference was −0.13 points (−1.31 to +1.05). `known_peek`
+  improved from 52.6% for v2 to 90.1% for Merlin. Check `player_pounce`
+  and `raider_undercroft` in future runs: Merlin trailed Duel by 5.7
+  and 5.2 points respectively, though neither difference was conclusive.
+  Measured planning time was 60.3 µs/tick for Merlin, 47.0 for Duel
+  and 44.7 for v2. These timings include server contention.
+- `pilot-merlin-confirm-tactical`, 768 fights on one server:
+
+  ```sh
+  ./gradlew runTournament -Pmapset=tactical -Prounds=128 -Ptraces=false \
+    -Pprofiles=merlin,merlin_duel,merlin_v2,edge_rotate_falcon_feint
+  ```
+
+  Merlin scored 75.78% against v2 (70.2–81.3%) and 82.81% against
+  Feint (76.4–89.3%). Duel scored 78.12% and 83.98% respectively.
+  Head-to-head Merlin scored only 40.23% against Duel (32.8–47.7%),
+  with 19.5% draws and 20.07 vs 24.90 arrow HP. The weakest layout was
+  `towers` (29.7%, just 32 fights). Side effects were large: the left
+  fighter scored 33.2% in the pairing. Repeat with more pairs and
+  separate draw protection from climbing before changing either.
+
+### Selection and limitations
+
+Across 12 campaigns, 51,168 new fights included 736 with traces. Keep
+the tactical build as `merlin`: it tied Duel head-to-head on standard
+maps and closely matched it across both shared-opponent suites while
+using more elevation. The tactical head-to-head deficit, extra planning
+time and delayed contact on `high_ground` are real costs to investigate.
+Keep Feint as the default until the new movement has been tested by
+players. No new human matches were recorded. The [follow-up plan](docs/merlin-investigation.md)
+includes blinded sessions, targeted experiments and suggested thresholds.
+
+All 74 required GameTests passed, including the player role swap on every
+Heights layout. The final telemetry correction ignores floating-point
+noise between eye and body centers when counting `shoulderSightTicks`;
+earlier runs slightly overcount this field, even on controls. Release
+counts (`shoulderShots`) and combat behavior are unaffected.

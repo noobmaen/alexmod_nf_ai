@@ -20,7 +20,7 @@ final class SlipPlan {
         int now = mob.tickCount;
         if (now >= until) {
             if (!mob.onGround() || now < nextScan) return false;
-            nextScan = now + 2;
+            nextScan = now + (mob.profile().has(RangerProfile.Trait.EARLY_SLIP) ? 1 : 2);
             Crossing threat = incoming(level, mob);
             if (threat == null) return false;
             // Count lateral momentum, not speed towards or away from the shooter.
@@ -90,10 +90,18 @@ final class SlipPlan {
             if (v.horizontalDistanceSqr() < 0.25) continue;
             Vec3 delta = mob.position().subtract(arrow.position());
             double time = delta.horizontal().dot(v) / v.horizontalDistanceSqr();
-            if (time < 0.5 || time > 9 || first != null && time >= first.time) continue;
+            if (time < 0.5 || time > 9) continue;
             Vec3 side = new Vec3(-v.z, 0, v.x).normalize();
             double offset = delta.dot(side);
-            double width = (mob.getBbWidth() / 2 + 0.34) * (Math.abs(side.x) + Math.abs(side.z));
+            double margin = 0.34;
+            if (mob.profile().has(RangerProfile.Trait.EARLY_SLIP)) {
+                // Invert the sum of successive drag factors. ProjectileUtil's
+                // hit margin grows over the first eight flight ticks.
+                time = Math.log1p(-0.01 * time) / Math.log(0.99);
+                margin = 0.04 + Math.clamp((arrow.tickCount + Math.ceil(time) - 2) / 20, 0, 0.3);
+            }
+            if (first != null && time >= first.time) continue;
+            double width = (mob.getBbWidth() / 2 + margin) * (Math.abs(side.x) + Math.abs(side.z));
             if (Math.abs(offset) > width + 0.45) continue;
             double height = v.y * time - delta.y - arrow.getGravity() * time * (time - 1) / 2;
             if (height < -0.4 || height > mob.getBbHeight() + 0.4

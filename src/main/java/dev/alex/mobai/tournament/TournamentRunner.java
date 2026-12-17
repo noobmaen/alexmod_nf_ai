@@ -135,7 +135,9 @@ final class TournamentRunner {
                 .toList();
         List<Scenario> scenarioSpecs = new ArrayList<>();
         String scenarioList = System.getProperty("alexai.tournament.scenarios", "").trim();
-        if (scenarioList.equalsIgnoreCase("raider")) {
+        if (scenarioList.equalsIgnoreCase("heights")) {
+            scenarioSpecs.addAll(Scenario.heights());
+        } else if (scenarioList.equalsIgnoreCase("raider")) {
             scenarioSpecs.addAll(Scenario.all().stream().filter(s -> s.id().startsWith("raider_")).toList());
         } else if (scenarioList.equalsIgnoreCase("all")) {
             scenarioSpecs.addAll(Scenario.all());
@@ -222,7 +224,7 @@ final class TournamentRunner {
                     : arenas.stream().filter(pairing.scenario()::accepts).toList();
             // Scenario layout filters name standard layouts; on a different
             // mapset (e.g. tactical) fall back to the whole active pool.
-            if (pool.isEmpty() && pairing.scenario() != null) pool = arenas;
+            if (pool.isEmpty() && pairing.scenario() != null && !pairing.scenario().requiresHeights()) pool = arenas;
             if (pool.isEmpty()) throw new IllegalArgumentException("No arenas for scenario " + pairing.scenario().id());
             for (int r = 0; r < roundsPerPairing; r++) {
                 // Two consecutive rematches share an arena with opposite corners, so every
@@ -410,6 +412,8 @@ final class TournamentRunner {
         private boolean contactWarmup;
         private final float startA;
         private final float startB;
+        private final Vec3 spawnA;
+        private final Vec3 spawnB;
         private int firstContact = -1;
         private double firstContactDistance = -1;
         private final BufferedWriter out;
@@ -450,8 +454,10 @@ final class TournamentRunner {
             if (a instanceof Ranger ranger) ranger.arrowsFired = 0;
             if (b instanceof Ranger ranger) ranger.arrowsFired = 0;
             this.start = now;
-            this.lastA = a.position();
-            this.lastB = b.position();
+            spawnA = a.position();
+            spawnB = b.position();
+            lastA = spawnA;
+            lastB = spawnB;
             if (!traces) {
                 out = null;
                 return;
@@ -475,6 +481,11 @@ final class TournamentRunner {
             SpawnPlatform guardPlatform = leftCandidate ? arena.platformA() : arena.platformB();
             SpawnPlatform otherPlatform = leftCandidate ? arena.platformB() : arena.platformA();
             boolean meleeOpponent = scenario.opponent().startsWith("melee:");
+            if (scenario.requiresHeights()) {
+                Vec3[] starts = arena.heights().starts(arena, scenario, leftCandidate);
+                guard.snapTo(starts[0]);
+                other.snapTo(starts[1]);
+            }
             if (meleeOpponent || scenario.opponent().equals("bench_locked")
                     || scenario.id().equals("player_proxy") || scenario.opponent().equals("bench_skirmisher")) {
                 other.getAttribute(Attributes.MAX_HEALTH).setBaseValue(20);
@@ -483,7 +494,7 @@ final class TournamentRunner {
                 other.setItemSlot(EquipmentSlot.LEGS, new ItemStack(Items.IRON_LEGGINGS));
                 other.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.IRON_BOOTS));
             }
-            BlockPos opening = null;
+            BlockPos opening = scenario.requiresHeights() ? guard.blockPosition() : null;
             if (other instanceof Melee melee && meleeOpponent) {
                 if (scenario.id().equals("spiral_rush")) {
                     opening = guardPlatform.centerBlock();
@@ -720,6 +731,8 @@ final class TournamentRunner {
         }
 
         private void sample(long now) {
+            positioningA.tick(a);
+            positioningB.tick(b);
             if ((now & 1) != 0) return;
             Vec3 positionA = a.position();
             Vec3 positionB = b.position();
@@ -745,8 +758,8 @@ final class TournamentRunner {
                 if (!movedB) blindIdleB++;
             }
             distanceSum += a.distanceTo(b);
-            double exposureA = positioningA.sample(level, a, b);
-            double exposureB = positioningB.sample(level, b, a);
+            double exposureA = positioningA.sample(level, a, b, arena);
+            double exposureB = positioningB.sample(level, b, a, arena);
             lastA = positionA;
             lastB = positionB;
             if (out == null) return;
@@ -754,11 +767,11 @@ final class TournamentRunner {
                 out.write(String.format(Locale.ROOT,
                         "{\"t\":%d,\"a\":[%.2f,%.2f,%.2f,%.1f,%b,%d],\"b\":[%.2f,%.2f,%.2f,%.1f,%b,%d],"
                                 + "\"exposureA\":%.4f,\"exposureB\":%.4f,\"maneuverA\":\"%s\",\"maneuverB\":\"%s\","
-                                + "\"decisionA\":%s,\"decisionB\":%s}\n",
+                                + "\"chargeA\":%d,\"chargeB\":%d,\"decisionA\":%s,\"decisionB\":%s}\n",
                         now - start, positionA.x, positionA.y, positionA.z, a.getHealth(), a.getUseItem().is(Items.BOW), shots(a),
                         positionB.x, positionB.y, positionB.z, b.getHealth(), b.getUseItem().is(Items.BOW), shots(b),
                         exposureA, exposureB, MatchMetrics.maneuver(a), MatchMetrics.maneuver(b),
-                        MatchMetrics.decision(a), MatchMetrics.decision(b)));
+                        MatchMetrics.charge(a), MatchMetrics.charge(b), MatchMetrics.decision(a), MatchMetrics.decision(b)));
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
@@ -779,7 +792,7 @@ final class TournamentRunner {
             String reason = aDead || bDead ? "death" : (aOut || bOut) ? "left" : "timeout";
 
             Result result = new Result(spec.round(), arena.name(),
-                    arena.platformLeft(), arena.platformRight(),
+                    arena.platformLeft(), arena.platformRight(), spawnA, spawnB,
                     spec.left().id(), spec.right().id(), winner, ticks,
                     startA + healed(a) - a.getHealth(), startB + healed(b) - b.getHealth(),
                     shots(a), shots(b), samples == 0 ? 0.0 : distanceSum / samples,
@@ -984,6 +997,7 @@ final class TournamentRunner {
         try {
             boutsOut.write(String.format(Locale.ROOT,
                     "{\"round\":%d,\"arena\":\"%s\",\"platformLeft\":\"%s\",\"platformRight\":\"%s\","
+                            + "\"spawnLeft\":%s,\"spawnRight\":%s,"
                             + "\"left\":\"%s\",\"right\":\"%s\",\"winner\":\"%s\",\"ticks\":%d,"
                             + "\"damageToLeft\":%.1f,\"damageToRight\":%.1f,\"shotsLeft\":%d,\"shotsRight\":%d,"
                             + "\"meanDistance\":%.2f,\"samples\":%d,"
@@ -1020,6 +1034,7 @@ final class TournamentRunner {
                             + "\"recoveredLeft\":%b,\"recoveredRight\":%b,"
                             + "\"metricsLeft\":%s,\"metricsRight\":%s,\"reason\":\"%s\"%s}\n",
                     r.round(), r.arena(), r.platformLeft(), r.platformRight(),
+                    MatchMetrics.coordinates(r.spawnLeft()), MatchMetrics.coordinates(r.spawnRight()),
                     r.left(), r.right(), r.winner(), r.ticks(),
                     r.damageToLeft(), r.damageToRight(), r.shotsLeft(), r.shotsRight(),
                     r.meanDistance(), r.samples(), r.visibleLeft(), r.visibleRight(), r.idleLeft(), r.idleRight(),
@@ -1201,6 +1216,7 @@ final class TournamentRunner {
     }
 
     private record Result(int round, String arena, String platformLeft, String platformRight,
+                          Vec3 spawnLeft, Vec3 spawnRight,
                           String left, String right, String winner, int ticks,
                           float damageToLeft, float damageToRight, int shotsLeft, int shotsRight, double meanDistance,
                           int visibleLeft, int visibleRight, int idleLeft, int idleRight, int samples, String reason,

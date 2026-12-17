@@ -15,12 +15,13 @@ in-game commands and the post-session report.
 | Option | Default | Meaning |
 |---|---|---|
 | `-Pprofiles` | [PlaySeries pool](../src/main/java/dev/alex/mobai/tournament/PlaySeries.java) | Comma-separated [ranger and melee IDs](../docs/ranger.md), e.g. `edge_rotate_pathfinder,melee:raider_adaptive`. |
-| `-Pscenarios` | empty | Run a human scenario series instead: scenario IDs, `raider`, or `all`. `-Prounds` is rounds per scenario. |
+| `-Pscenarios` | empty | Run a human scenario series instead: scenario IDs, `raider`, `heights` or `all`. `-Prounds` is rounds per scenario. |
+| `-PscenarioRanger` | empty | For `heights` scenarios, put this ranger in the candidate role and play the other side yourself. |
 | `-Prounds` | `5` | Rounds each for Feint, Kestrel and Merlin if selected. |
 | `-PotherRounds` | `2` | Rounds each for all other selected opponents. |
 | `-Pblind` | `false` | Hide the profile on the nametag, sidebar and round messages. |
 | `-PplayMap` | All | Exact arena name or prefix, e.g. `canopy` or `canopy-2`. |
-| `-Pmapset` | `standard` | Arena set: `standard`, `tactical` (castle, ramparts, spans, towers) or `all`. |
+| `-Pmapset` | `standard` | Arena set: `standard`, `tactical`, `all` (standard + tactical) or `heights` (paired decks). |
 | `-PplayTicks` | `2400` | Round time limit in ticks (20 ticks per second). |
 
 The server resets health, hunger and the selected kit each round. The
@@ -110,6 +111,48 @@ or twelve against an opponent below 45% HP. `player_pounce` uses the same
 behaviour but starts closer, with the candidate at 40% HP. These are
 scripted stress tests; use real play sessions to assess how the AI feels.
 
+### Elevated fighting scenarios
+
+```sh
+./gradlew runTournament -Pmapset=heights -Pscenarios=heights -Prounds=32 \
+  -Pprofiles=merlin_v2,merlin -Ptraces=true
+python3 tournament/analyze_scenarios.py RUN --paired --reference merlin_v2
+python3 tournament/analyze_merlin.py RUN --profile merlin --traces
+./gradlew runPlay -Pmapset=heights -Pscenarios=bridge_duel,stair_ambush
+./gradlew runPlay -Pmapset=heights -Pscenarios=heights -PscenarioRanger=merlin -Prounds=2
+```
+
+The opt-in `heights` set has 16 rotationally symmetric layouts: decks four
+to seven blocks up, one- or two-wide bridges, and two cover arrangements.
+Each deck has outer and inner stairs. Stairs from the ground also reach both
+bridge bays. Tests check all starts for walkability and two-way access.
+The existing `all` selections keep their original schedules. Use the
+`heights` map set with the `heights` scenario group or individual IDs:
+
+| ID | Test |
+|---|---|
+| `high_ground` | Both fighters start on the ground near opposing stair approaches. Does either climb? |
+| `bridge_duel` | Kestrel faces the candidate across a narrow bridge. |
+| `tower_assault` | The candidate starts below a deck held by Merlin v1. |
+| `stair_ambush` | A concealed adaptive raider approaches the candidate's deck from the stair foot. |
+| `crossfire` | Merlin v1 and the candidate have diagonal views and two crossing routes. |
+| `recovery_pressure` | The candidate starts at 55% health and 13 food against a healthy Kestrel. |
+
+Starts are rotated 180° for the rematch, preserving the roles.
+`-Pmapset=heights` without scenarios
+still runs ordinary round-robins from the corner platforms.
+
+Platform labels describe the corner structures. For actual starting
+positions after scenario placement, read `spawnLeft` and `spawnRight`
+in `bouts.jsonl` or `playerSpawn` and `opponentSpawn` in `rounds.jsonl`.
+Each is a world-space `[x, y, z]` array.
+
+With `-PscenarioRanger=merlin`, you can defend the tower against Merlin
+or try to stop his climb in `high_ground`. You take the opponent's position,
+health fraction and food while retaining your player kit. The summary and
+round log identify these matchups as `scenario/profile`. Without the option,
+you play the candidate against the listed benchmark.
+
 ### Player scenario series
 
 To fight the new raider setups yourself instead of running candidates against
@@ -161,7 +204,8 @@ Default is `rush,cover,edge,raider_adaptive,raider_ghost`.
   multi-floor keeps, wall-walks, thin bridges, sparse vertical exits and compact
   spawn platforms. `-Pmapset=all` interleaves both families; use
   `-Parenas=32` to build the complete combined pool. Earlier standard runs stay
-  comparable because the default pool is unchanged.
+  comparable because the default pool is unchanged. `-Pmapset=heights` selects
+  the [paired deck layouts](#elevated-fighting-scenarios).
 - **Speed:** tick sprint is on by default. Use `-Psprint=false` for
   real-time pacing. Join `localhost:25566` to spectate; `/alexai duel watch`
   returns you to the overview.
@@ -198,9 +242,23 @@ the incremental changes to Feint, run:
 
 ```sh
 ROUNDS=64 TRACES=false HEAP=1100M \
-PROFILES=edge_rotate_falcon_feint,merlin_sight,merlin_space,merlin_plan,merlin_v1,merlin \
+PROFILES=edge_rotate_falcon_feint,merlin_v1,merlin_v2,merlin \
 ./tournament/parallel.sh
+python3 tournament/analyze_merlin.py RUN --profile merlin --terrain --outcomes
 ```
+
+`analyze_merlin.py` checks complete side-swapped pairs and reports approximate
+95% intervals on direct scores using the mean of each rematch pair. Use
+`analyze_scenarios.py --paired` for common opponents. Planning time is in
+microseconds per bout tick and includes the new pre-contact overlook search.
+Compare on the same machine and with similar load.
+
+With `--traces`, the Merlin report instead counts bouts containing climbs,
+dodges or a rise of at least three blocks from spawn (the first sampled
+position on older runs).
+`upByContact` and `upAfter` split the samples at first target acquisition
+by either fighter. A bout can qualify for both. `upShots` counts shots at
+that relative height after contact. Two-tick samples can include jumps.
 
 For individual decisions, enable traces. `decisionA` and `decisionB` (play:
 `decision`) contain the latest scored choice or null. Deduplicate consecutive
@@ -214,13 +272,43 @@ fallback to the usual controller. Summary-only runs still record counts under
 routes, partial sight ticks and learned reactions. The totals include decisions
 between trace samples. `alternatives` counts forecast locations across searches.
 
-Compare `merlin_v1` (before footwork) and `merlin` with `-Pmapset=tactical`
+Compare `merlin_v1` and `merlin_v2` to isolate footwork, or `merlin_duel`
+and `merlin` for tactical movement and draw timing. Run `-Pmapset=tactical`
 on both spawn sides. `exposureA/B` (play: `exposure`) estimates the visible
 fraction of a ranger from nine weighted body samples every two ticks.
 `idleExposedSamples` counts movement below 0.04 blocks while exposed;
 `clippedSamples` counts exposure despite blocked eye contact. `longestExposedIdle`
 is in ticks and `closeShots` counts new shots sampled within 15 blocks.
 These diagnostics use the observer's actual position and never guide the AI.
+
+`chargeA/B` (play: `charge`) is the current bow use time. `cancelledDraws`
+counts charge drops without a shot between consecutive server ticks.
+`lateCancels` starts at 15 ticks; `chargeLost` caps each loss at 20.
+`sprintCancels`, `swordCancels` and `mealCancels` describe the state observed
+on cancellation. `readyVisibleTicks` and `readyBlindTicks` count fully drawn
+combat ticks by sight, before the final trajectory check. `protectedDraws`
+counts ticks reserving an open lane for release. `shoulderSightTicks` and
+`shoulderShots` include both shoulder and lower side samples. `learnedSwitches`
+counts releases with materially changed lead, and `flankPredictions` counts
+flank searches with at least one predicted exit. `timingChanges` counts
+delayed redraws by the experimental `merlin_rhythm` profile.
+
+`highSamples` and `highShots` use the deck elevation on `heights` and four
+blocks above the arena base elsewhere (including spawns). `aboveSamples`
+requires two blocks over the opponent. `climbs` counts increases between
+grounded samples, `falls` drops of at least three. `bridgeSamples` and
+`bridgeCrossings` track grounded bridge use on `heights` only; a crossing
+visits both ends in a single traversal. `overlookStarts` counts deliberate
+ascents, `overlookGains` counts routes gaining at least three grounded
+blocks, and `overlookArrivals` counts reaching the chosen destination.
+Spotting an opponent mid-climb can end a survey before arrival.
+
+`outcomes` groups choices by action. `withShot` counts decisions followed
+by at least one shot before another decision or 60 ticks, whichever comes
+first. `dealt` and `taken` use damage events within the same window, so an
+arrow in flight can count towards a later choice. Headless results use
+actual HP lost; play counts NeoForge health damage to the targeted player.
+These are associations; the actions have different starting conditions.
 
 To reproduce the focused common-opponent comparison:
 

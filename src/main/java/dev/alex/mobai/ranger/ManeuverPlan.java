@@ -3,8 +3,10 @@ package dev.alex.mobai.ranger;
 import dev.alex.mobai.ai.CoverEdge;
 import dev.alex.mobai.ai.PositionQuery;
 import dev.alex.mobai.ai.SpatialIndex;
+import dev.alex.mobai.ai.tactical.OpponentBelief.Forecast;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -97,7 +99,9 @@ final class ManeuverPlan {
                     && memory.risk(mob.getEyePosition(), sight.lastSeen) == 0 && origin.distanceTo(mob.getEyePosition()) > 4) {
                 memory.metrics.laneChanges++;
                 stop(mob);
-            } else if (intent == Intent.INITIATIVE && sight.exposed >= 2 && !danger && gap >= 6
+            } else if ((intent == Intent.INITIATIVE || intent == Intent.LANE
+                    && mob.profile().has(RangerProfile.Trait.KEEP_DRAW) && memory.risk(mob.getEyePosition(), sight.lastSeen) < 4)
+                    && sight.exposed >= 2 && !danger && gap >= 6
                     && RangerBow.preview(level, mob, mob.getEyePosition(), sight)) {
                 stop(mob);
                 mob.setSprinting(false);
@@ -169,6 +173,9 @@ final class ManeuverPlan {
                 && (sight.unseen > 30 || sight.partialTicks > 10 || memory.stalled() || memory.leadAge() >= 60);
         if ((lane || press) && now >= nextFlank && mob.onGround() && mob.getFoodData().hasEnoughFood()
                 && (!ready || memory.obstructedRepeatedly()) && !(charge >= 12 && sight.unseen < 28 && !memory.stalled())) {
+            if (profile.has(RangerProfile.Trait.KEEP_DRAW) && charge >= 14 && sight.unseen <= 12
+                    && !failedWindow && !memory.obstructedRepeatedly() && risk < 5
+                    && (sight.unseen > 0 || RangerBow.preview(level, mob, mob.getEyePosition(), sight))) return false;
             nextFlank = now + 9;
             if (start(level, mob, sight, movement, lane ? Intent.LANE : Intent.INITIATIVE)) return run(mob, sight);
         }
@@ -185,7 +192,8 @@ final class ManeuverPlan {
         if (!jumpPeeking(now)) {
             if (now < nextJump || !mob.onGround() || sight.unseen > 28
                     || sight.unseen < 2 && !mob.exchanges.obstructedRepeatedly()
-                    || mob.getDeltaMovement().horizontalDistance() > 0.045) return false;
+                    || mob.getDeltaMovement().horizontalDistance()
+                    > (mob.profile().has(RangerProfile.Trait.KEEP_DRAW) ? 0.085 : 0.045)) return false;
             nextJump = now + 4;
             Vec3 apex = mob.getEyePosition().add(0, 1.15, 0);
             if (!level.noCollision(mob, mob.getBoundingBox().expandTowards(0, 1.3, 0))
@@ -311,12 +319,29 @@ final class ManeuverPlan {
         choices.sort(Comparator.comparingDouble(Option::score).reversed());
         if (!escape && mob.profile().has(RangerProfile.Trait.FOOTWORK) && sight.last.bow()
                 && choices.size() > 1 && budget.requestTacticalSearch(true)) {
+            List<Forecast> exits = List.of();
+            if (mob.profile().has(RangerProfile.Trait.CUT_OFF) && sight.unseen >= 5) {
+                exits = sight.belief.forecast(level, mob, mob.tickCount, 0.5);
+                if (!exits.isEmpty()) mob.metrics().flankPredictions++;
+            }
             // Only pay for the detailed reverse view on the short list.
-            for (int i = 0; i < Math.min(5, choices.size()); i++) {
+            for (int i = 0; i < Math.min(exits.isEmpty() ? 5 : 10, choices.size()); i++) {
                 Option option = choices.get(i);
-                if (!option.window) continue;
+                if (!option.window && exits.isEmpty()) continue;
                 Vec3 end = Vec3.atBottomCenterOf(option.feet);
-                choices.set(i, new Option(option.feet, option.score + Vantage.returnLane(level, mob, sight, end), true));
+                double score = option.score;
+                if (option.window && i < 5) score += Vantage.returnLane(level, mob, sight, end);
+                if (!exits.isEmpty()) {
+                    // The last visible point may be an empty doorway. Prefer
+                    // a cross-angle covering multiple likely routes beyond it.
+                    Vec3 from = end.add(0, mob.getEyeHeight(), 0);
+                    for (Forecast exit : exits) {
+                        double gap = from.distanceTo(exit.eye());
+                        double value = gap < 6 ? -9 : PositionQuery.clearSight(level, mob, from, exit.eye()) ? 9 : -4;
+                        score += exit.probability() * value;
+                    }
+                }
+                choices.set(i, new Option(option.feet, score, option.window));
             }
             choices.sort(Comparator.comparingDouble(Option::score).reversed());
         }

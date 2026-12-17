@@ -36,9 +36,25 @@ final class RangerBow {
         return BodySight.points(target);
     }
 
-    static Vec3 aimPoint(ServerLevel level, net.minecraft.world.entity.PathfinderMob mob,
-                         Vec3 start, LivingEntity target) {
-        return BodySight.visible(level, mob, start, target);
+    static Vec3 aimPoint(ServerLevel level, Ranger mob, Vec3 start, LivingEntity target) {
+        Vec3 center = BodySight.visible(level, mob, start, target);
+        if (center != null || !mob.profile().has(RangerProfile.Trait.WIDE_AIM) || target.level() != level) return center;
+        for (Vec3 point : shoulders(target, start)) {
+            if (PositionQuery.clearSight(level, mob, start, point)) return point;
+        }
+        return null;
+    }
+
+    /** Sample inside both projected edges of the hitbox. Centerline shots
+     * remain preferable: a smaller margin leaves less room for spread. */
+    private static Vec3[] shoulders(LivingEntity target, Vec3 start) {
+        var box = target.getBoundingBox();
+        Vec3 center = box.getCenter();
+        Vec3 across = new Vec3(-Math.signum(center.z - start.z) * box.getXsize() * 0.43, 0,
+                Math.signum(center.x - start.x) * box.getZsize() * 0.43);
+        Vec3 top = center.add(0, box.getYsize() * 0.23, 0);
+        Vec3 leg = center.add(0, -box.getYsize() * 0.24, 0);
+        return new Vec3[]{top.add(across), top.subtract(across), leg.add(across), leg.subtract(across)};
     }
 
     /** Ordinary player bow release at the ranger's actual current charge. */
@@ -51,7 +67,21 @@ final class RangerBow {
         AbstractArrow preview = createArrow(level, mob, ammo, power == 1.0F);
         Vec3 start = preview.position();
         Vec3 sourceMove = sourceMove(mob);
-        for (Vec3 visible : aimPoints(target)) {
+        Solution solution = firstClear(level, mob, start, aimPoints(target), motion, lockedAim,
+                speed, sourceMove, preview.getGravity());
+        boolean side = solution == null && mob.profile().has(RangerProfile.Trait.WIDE_AIM);
+        if (side) {
+            solution = firstClear(level, mob, start, shoulders(target, start), motion, lockedAim,
+                    speed, sourceMove, preview.getGravity());
+        }
+        if (solution == null || !launch(level, mob, ammo, power, solution.direction, speed)) return false;
+        if (side) mob.metrics().shoulderShots++;
+        return true;
+    }
+
+    private static Solution firstClear(ServerLevel level, Ranger mob, Vec3 start, Vec3[] points, Vec3 motion,
+                                       Vec3 lockedAim, double speed, Vec3 sourceMove, double gravity) {
+        for (Vec3 visible : points) {
             if (!PositionQuery.clearSight(level, mob, start, visible)) continue;
             Vec3 point = visible;
             Vec3 aim = motion;
@@ -59,11 +89,10 @@ final class RangerBow {
                 point = start.add(lockedAim.scale(point.distanceTo(start)));
                 aim = Vec3.ZERO;
             }
-            Solution solution = solve(level, mob, start, point, aim, speed, sourceMove, preview.getGravity());
-            if (solution == null) continue;
-            return launch(level, mob, ammo, power, solution.direction, speed);
+            Solution solution = solve(level, mob, start, point, aim, speed, sourceMove, gravity);
+            if (solution != null) return solution;
         }
-        return false;
+        return null;
     }
 
     /** Evaluate a partial shot without consuming ammunition or creating an entity. */

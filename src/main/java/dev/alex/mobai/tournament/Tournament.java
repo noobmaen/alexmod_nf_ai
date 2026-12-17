@@ -33,6 +33,7 @@ import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -68,6 +69,15 @@ public final class Tournament {
         NeoForge.EVENT_BUS.addListener(Tournament::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(Tournament::onPlayerJoin);
         NeoForge.EVENT_BUS.addListener(Tournament::onPlayerRespawn);
+        NeoForge.EVENT_BUS.addListener(Tournament::onPlayerDamage);
+    }
+
+    private static void onPlayerDamage(LivingDamageEvent.Post event) {
+        if (play != null && event.getEntity() instanceof ServerPlayer player
+                && event.getSource().getEntity() instanceof Ranger ranger && ranger.getTarget() == player
+                && event.getHealthDamage() > 0) {
+            ranger.creditDamage(event.getSource(), event.getHealthDamage());
+        }
     }
 
     static Path root() {
@@ -242,7 +252,7 @@ public final class Tournament {
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> scenarioCommand() {
         var scenario = Commands.literal("scenario");
-        for (Scenario spec : Scenario.all()) {
+        for (Scenario spec : java.util.stream.Stream.concat(Scenario.all().stream(), Scenario.heights().stream()).toList()) {
             scenario.then(Commands.literal(spec.id()).executes(context -> scenario(context, spec.id())));
         }
         return scenario;
@@ -256,6 +266,10 @@ public final class Tournament {
         }
         if (play == null) {
             context.getSource().sendFailure(Component.literal("This server is not in play mode"));
+            return 0;
+        }
+        if (Scenario.byId(id).requiresHeights() && !"heights".equalsIgnoreCase(System.getProperty("alexai.play.mapset"))) {
+            context.getSource().sendFailure(Component.literal("Start runPlay with -Pmapset=heights"));
             return 0;
         }
         play.scenario(player, id);

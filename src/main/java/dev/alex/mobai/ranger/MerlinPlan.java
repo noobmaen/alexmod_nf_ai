@@ -8,16 +8,20 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.phys.Vec3;
 
 /** Per encounter. Resolve competing discretionary actions before Falcon can
  * commit. Actual contact, guard timing and an existing pursuit take priority. */
 final class MerlinPlan {
     private final boolean search;
     private final OpponentHabits habits;
+    private final LeadModel lead;
+    private final OverlookPlan overlook;
     private int reconsider;
     private int expires;
     private int nextMove;
     private int lastRelease = -1000;
+    private int nextTimingChange;
     private int failedUntil;
     private BlockPos failed;
     private Path route;
@@ -27,14 +31,21 @@ final class MerlinPlan {
     MerlinPlan(RangerProfile profile) {
         search = profile.has(RangerProfile.Trait.LOOKAHEAD);
         habits = profile.has(RangerProfile.Trait.HABITS) ? new OpponentHabits() : null;
+        lead = profile.has(RangerProfile.Trait.LEARN_LEAD) ? new LeadModel() : null;
+        overlook = profile.has(RangerProfile.Trait.OVERLOOK) ? new OverlookPlan() : null;
     }
 
     void observe(Ranger mob, SightHistory sight) {
         if (habits != null && sight.last != null) habits.observe(mob, sight);
+        if (lead != null) lead.observe(mob, sight);
         if (sight.exposed == 1 || sight.unseen == 1) {
             vetoOpening = false;
             reconsider = 0;
         }
+    }
+
+    Vec3 aim(Ranger mob, SightHistory sight) {
+        return lead == null ? sight.motion : lead.aim(mob, sight);
     }
 
     void released(Ranger mob, SightHistory sight) {
@@ -42,6 +53,19 @@ final class MerlinPlan {
         lastRelease = mob.tickCount;
         vetoOpening = false;
         reconsider = 0;
+    }
+
+    /** Simultaneous shots give both archers a free dodge during recovery.
+     * After repeated misses vary the pause before drawing again so the next
+     * arrow arrives during their draw. Never delay a ready shot. */
+    int extraRecovery(Ranger mob, SightHistory sight, OpponentModel opponent) {
+        if (!mob.profile().has(RangerProfile.Trait.BREAK_SYNC) || mob.tickCount < nextTimingChange
+                || opponent.attempts() < 5 || !sight.last.bow() || sight.exposed < 12
+                || sight.lastSeen.distanceToSqr(mob.getEyePosition()) < 20 * 20
+                || opponent.observedDraw() < 17 && opponent.recovery(mob.tickCount) < 3) return 0;
+        nextTimingChange = mob.tickCount + 120;
+        mob.metrics().timingChanges++;
+        return 6 + mob.getRandom().nextInt(5);
     }
 
     boolean deferMeal(Ranger mob, SightHistory sight) {
@@ -55,6 +79,7 @@ final class MerlinPlan {
     boolean allowPursuit() { return !vetoOpening; }
 
     void cancel(Ranger mob) {
+        if (overlook != null) overlook.cancel(mob);
         if (route != null && route == mob.getNavigation().getPath()) {
             mob.getNavigation().stop();
             mob.setSprinting(false);
@@ -85,6 +110,13 @@ final class MerlinPlan {
                 return follow(mob);
             }
             cancel(mob);
+        }
+        if (overlook != null) {
+            if (opening) overlook.cancel(mob);
+            else if (overlook.tick(level, mob, sight)) {
+                mob.inventory().equip(Items.BOW);
+                return true;
+            }
         }
         // A brief occlusion is often the blind portion of a productive
         // cover cycle. A partial view may still be producing clean shots.
@@ -144,7 +176,6 @@ final class MerlinPlan {
         }
         double confidence = 0;
         for (Forecast f : forecast) confidence = Math.max(confidence, f.probability());
-        mob.metrics().decisions++;
         Action choice = decision.action();
         String selection = choice.name();
         if (choice == Action.RELOCATE) {
@@ -168,8 +199,8 @@ final class MerlinPlan {
             mob.metrics().pursuitVetoes++;
         } else if (choice == Action.INTERCEPT) mob.metrics().interceptChoices++;
         String situation = blind ? "search" : pinned ? "pinned" : blocked ? "blocked" : opening ? "opening" : "stalled";
-        mob.exchanges.decision = new ExchangeMemory.Decision(now, situation,
-                selection, decision.draw(), decision.intercept(), decision.relocate(), confidence, rush, forecast.size());
+        mob.exchanges.decided(new ExchangeMemory.Decision(now, situation,
+                selection, decision.draw(), decision.intercept(), decision.relocate(), confidence, rush, forecast.size()));
         return route != null && follow(mob);
     }
 

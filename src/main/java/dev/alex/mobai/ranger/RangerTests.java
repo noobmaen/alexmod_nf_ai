@@ -5,6 +5,7 @@ import dev.alex.mobai.AlexAI;
 import dev.alex.mobai.ai.CoverMemory;
 import dev.alex.mobai.ai.PositionQuery;
 import dev.alex.mobai.ai.tactical.BodySight;
+import dev.alex.mobai.ai.tactical.TacticalPathfinder;
 import dev.alex.mobai.tournament.ArenaBuilder;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -88,7 +89,134 @@ public final class RangerTests {
         tests.register("merlin_footwork", () -> RangerTests::merlinFootwork);
         tests.register("merlin_shadow", () -> RangerTests::merlinShadow);
         tests.register("merlin_corridor", () -> RangerTests::merlinCorridor);
+        tests.register("merlin_overlook", () -> RangerTests::merlinOverlook);
+        tests.register("merlin_lead", () -> RangerTests::merlinLead);
+        tests.register("merlin_angle", () -> RangerTests::merlinAngle);
+        tests.register("merlin_slip", () -> test -> slip(test, true, RangerProfile.MERLIN_EVADE));
+        tests.register("merlin_window", () -> RangerTests::merlinWindow);
+        tests.register("merlin_meal", () -> RangerTests::merlinMeal);
         tests.register(bus);
+    }
+
+    private static void merlinWindow(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        ranger.setProfile(RangerProfile.MERLIN_TEMPO);
+        FakePlayer player = opponent(test, new Vec3(36.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        simulate(test, ranger, player, 35, new IntConsumer() {
+            int blocked;
+            @Override public void accept(int tick) {
+                if (blocked == 0 && ranger.charge() == 18) blocked = tick;
+                if (blocked > 0) {
+                    int age = tick - blocked;
+                    if (age <= 4) {
+                        test.assertTrue(ranger.charge() >= 18 && ranger.arrowsFired == 0,
+                                "Lost the draw or shot through cover");
+                    }
+                    if (age == 0 || age == 4) {
+                        for (int z = 9; z <= 15; z++) {
+                            for (int y = 1; y <= 4; y++) test.setBlock(24, y, z, age == 0 ? Blocks.STONE : Blocks.AIR);
+                        }
+                    }
+                    if (age == 6) test.assertTrue(ranger.arrowsFired == 1 && ranger.metrics().protectedDraws > 0,
+                            "Missed the reopening");
+                }
+                if (tick == 35) test.assertTrue(blocked > 0 && tick - blocked >= 6, "Never tested the draw");
+            }
+        });
+    }
+
+    private static void merlinMeal(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 10);
+        ranger.setProfile(RangerProfile.MERLIN);
+        for (int y = 1; y <= 4; y++) test.setBlock(10, y, 12, Blocks.OAK_LOG);
+        FakePlayer player = opponent(test, new Vec3(35.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        simulate(test, ranger, player, 95, new IntConsumer() {
+            int hidden;
+            int eating;
+            @Override public void accept(int tick) {
+                // Trigger hunger on the first protected reload, with both
+                // combatants still healthy and no incentive to chase.
+                if (ranger.charge() > 0 && fullyHidden(test, ranger, player.getEyePosition()) && ++hidden == 3) {
+                    ranger.getFoodData().setFoodLevel(15);
+                }
+                if (ranger.getUseItem().is(Items.BREAD)) {
+                    eating++;
+                    test.assertTrue(fullyHidden(test, ranger, player.getEyePosition()), "Exposed during meal");
+                }
+                if (tick == 95) test.assertTrue(eating >= 30 && ranger.tuckedMeals == 1
+                                && ranger.breadEaten == 1 && ranger.arrowsFired > 0,
+                        "Expected a protected meal and return to shooting: " + eating + " ticks, "
+                                + ranger.tuckedMeals + " tucks, " + ranger.arrowsFired + " shots");
+            }
+        });
+    }
+
+    private static void merlinAngle(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        Ranger target = test.spawn(AlexAI.RANGER.get(), 22, 1, 12);
+        ranger.setNoAi(true);
+        target.setNoAi(true);
+        target.snapTo(test.absoluteVec(new Vec3(22.5, 1, 12.93)));
+        for (int y = 1; y <= 4; y++) test.setBlock(20, y, 12, Blocks.BRICKS);
+        Vec3 eye = ranger.getEyePosition();
+        ranger.setProfile(RangerProfile.MERLIN_V2);
+        test.assertTrue(RangerBow.aimPoint(test.getLevel(), ranger, eye, target) == null, "Centerline should be hidden");
+        ranger.setProfile(RangerProfile.MERLIN_ANGLE);
+        Vec3 side = RangerBow.aimPoint(test.getLevel(), ranger, eye, target);
+        test.assertTrue(side != null && target.getBoundingBox().contains(side), "Did not find an exposed shoulder");
+        test.assertTrue(ranger.exchanges.observe(test.getLevel(), ranger, target)
+                && ranger.metrics().shoulderSightTicks == 1, "Missed a side sighting");
+        for (int y = 1; y <= 4; y++) test.setBlock(20, y, 13, Blocks.BRICKS);
+        test.assertTrue(RangerBow.aimPoint(test.getLevel(), ranger, eye, target) == null, "Saw through a sealed wall");
+        ranger.startUsingItem(InteractionHand.MAIN_HAND);
+        test.runAfterDelay(23, () -> {
+            test.assertTrue(ranger.charge() >= 20 && !RangerBow.release(test.getLevel(), ranger, target, Vec3.ZERO, null),
+                    "Expected a blocked full draw");
+            for (int y = 1; y <= 4; y++) test.setBlock(20, y, 13, Blocks.AIR);
+            test.assertTrue(RangerBow.release(test.getLevel(), ranger, target, Vec3.ZERO, null)
+                    && ranger.metrics().shoulderShots == 1 && ranger.arrowsFired == 1, "Missed the sole clear arc");
+            for (int y = 1; y <= 4; y++) test.setBlock(20, y, 12, Blocks.AIR);
+            test.assertTrue(ranger.exchanges.observe(test.getLevel(), ranger, target)
+                    && ranger.metrics().shoulderSightTicks == 1, "Counted a center sighting as a side sighting");
+            test.succeed();
+        });
+    }
+
+    private static void merlinOverlook(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 10, 1, 12);
+        ranger.setProfile(RangerProfile.MERLIN_HEIGHT);
+        ranger.setHomeTo(ranger.blockPosition(), 32);
+        for (int x = 14; x <= 18; x++) {
+            for (int z = 11; z <= 13; z++) {
+                for (int y = 1; y <= 5; y++) test.setBlock(x, y, z, Blocks.STONE);
+            }
+        }
+        test.runAfterDelay(3, () -> {
+            var sealed = TacticalPathfinder.overlook(test.getLevel(), ranger, pos -> 10);
+            test.assertTrue(sealed == null, "Planned a climb up a sheer wall");
+            for (int k = 1; k <= 4; k++) {
+                for (int y = 1; y <= k; y++) test.setBlock(14, y, 18 - k, Blocks.STONE);
+            }
+            var path = TacticalPathfinder.overlook(test.getLevel(), ranger, pos -> 10);
+            test.assertTrue(path != null && path.canReach() && path.getTarget().getY() == ranger.getBlockY() + 5,
+                    "Did not find the stair around the side");
+            test.succeed();
+        });
+    }
+
+    private static void merlinLead(GameTestHelper test) {
+        var estimate = new LeadModel.Estimate();
+        test.assertTrue(estimate.scale(0) == 1, "Changed a shot without evidence");
+        for (int i = 1; i <= 8; i++) estimate.observe(i * 10, 0.6, -0.3);
+        test.assertTrue(estimate.scale(80) < 0 && estimate.scale(2200) > 0.98, "Did not learn or forget reversals");
+        for (int i = 9; i <= 40; i++) estimate.observe(i * 10, 0.8, 0.8);
+        test.assertTrue(estimate.scale(400) > 0.85, "Failed to adapt to a sustained strafe");
+        var memory = new ExchangeMemory(new ExchangeMemory.Metrics());
+        memory.decided(new ExchangeMemory.Decision(20, "search", "RELOCATE", 0, null, 2.0, 1, 0, 1));
+        test.assertTrue(memory.outcome(79) != null && memory.outcome(80) == null, "Decision window leaked");
+        test.succeed();
     }
 
     /** A productive long view should still have lateral movement. */
@@ -1150,8 +1278,12 @@ public final class RangerTests {
     /** A harmless pass shouldn't cancel a draw. Use the free movement
      * immediately after release, or jump if the crossing comes earlier. */
     private static void slip(GameTestHelper test, boolean vault) {
+        slip(test, vault, vault ? RangerProfile.EDGE_ROTATE_VAULT : RangerProfile.EDGE_ROTATE_FLOW);
+    }
+
+    private static void slip(GameTestHelper test, boolean vault, RangerProfile profile) {
         Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
-        ranger.setProfile(vault ? RangerProfile.EDGE_ROTATE_VAULT : RangerProfile.EDGE_ROTATE_FLOW);
+        ranger.setProfile(profile);
         FakePlayer player = opponent(test, new Vec3(36.5, 1, 12.5));
         player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
         simulate(test, ranger, player, 35, new IntConsumer() {

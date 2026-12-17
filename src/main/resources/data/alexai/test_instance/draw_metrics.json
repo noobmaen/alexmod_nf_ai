@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:draw_metrics",
+  "environment": "alexai:draw_metrics",
+  "structure": "alexai:field",
+  "max_ticks": 65
+}

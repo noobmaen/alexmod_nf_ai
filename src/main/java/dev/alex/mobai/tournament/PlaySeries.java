@@ -56,7 +56,7 @@ final class PlaySeries {
     private final Map<String, int[]> stats = new LinkedHashMap<>();
     private final Map<String, Scenario> scenarios = new LinkedHashMap<>();
     private final boolean scenarioMode;
-    private Scenario activeScenario;
+    private final String scenarioRanger = System.getProperty("alexai.play.scenarioRanger", "").trim();
     private final BufferedWriter out;
     private final BufferedWriter trace;
     private final int maxTicks;
@@ -67,6 +67,7 @@ final class PlaySeries {
     private Mob current;
     private Arena arena;
     private Vec3 playerSpawn;
+    private Vec3 opponentSpawn;
     private boolean playerOnLeft;
     private Vec3 lastPlayerPos;
     private MatchMetrics.Position positioning;
@@ -95,7 +96,9 @@ final class PlaySeries {
         scenarioMode = !scenarioList.isEmpty();
         if (scenarioMode) {
             List<Scenario> selected = new ArrayList<>();
-            if (scenarioList.equalsIgnoreCase("all")) {
+            if (scenarioList.equalsIgnoreCase("heights")) {
+                selected.addAll(Scenario.heights());
+            } else if (scenarioList.equalsIgnoreCase("all")) {
                 selected.addAll(Scenario.all());
             } else if (scenarioList.equalsIgnoreCase("raider")) {
                 selected.addAll(Scenario.all().stream()
@@ -107,8 +110,16 @@ final class PlaySeries {
             }
             int rounds = Math.max(1, Integer.getInteger("alexai.play.rounds", 5));
             for (Scenario scenario : selected) {
-                scenarios.put(scenario.id(), scenario);
-                for (int i = 0; i < rounds; i++) order.add(scenario.id());
+                if (scenario.requiresHeights() && arenas.stream().noneMatch(scenario::accepts)) {
+                    throw new IllegalArgumentException(scenario.id() + " requires -Pmapset=heights");
+                }
+                String spec = scenario.id();
+                if (scenario.requiresHeights() && !scenarioRanger.isEmpty()) {
+                    scenario = scenario.against(RangerProfile.byId(scenarioRanger).id());
+                    spec += "/" + scenario.opponent();
+                }
+                scenarios.put(spec, scenario);
+                for (int i = 0; i < rounds; i++) order.add(spec);
             }
         } else {
             List<String> specs = new ArrayList<>();
@@ -222,7 +233,6 @@ final class PlaySeries {
     private void launch(long now) {
         String spec = order.get(index);
         Scenario scenario = scenarioMode ? scenarios.get(spec) : null;
-        activeScenario = scenario;
         arena = scenario == null ? pickArena() : pickArena(scenario);
         clean(arena);
         // Alternate corners each round, like the headless tournament's rematches.
@@ -231,7 +241,7 @@ final class PlaySeries {
         SpawnPlatform playerPlatform = swapped ? arena.platformB() : arena.platformA();
         SpawnPlatform opponentPlatform = swapped ? arena.platformA() : arena.platformB();
         playerSpawn = playerPlatform.spawn();
-        Vec3 opponentSpawn = opponentPlatform.spawn();
+        opponentSpawn = opponentPlatform.spawn();
         player.setGameMode(GameType.SURVIVAL);
         player.setHealth(player.getMaxHealth());
         player.getFoodData().setFoodLevel(20);
@@ -299,6 +309,9 @@ final class PlaySeries {
     /** Place the human candidate and scenario opponent before the round starts. */
     private Vec3[] scenarioPlacement(Scenario scenario, Mob opponent, SpawnPlatform playerPlatform,
                                      Vec3 opponentSpawn) {
+        if (scenario.requiresHeights()) {
+            return arena.heights().playerStarts(arena, scenario, playerOnLeft, !scenarioRanger.isEmpty());
+        }
         Vec3 playerAt = playerSpawn;
         Vec3 opponentAt = opponentSpawn;
         if (scenario.id().equals("raider_open") || scenario.shrink() > 0) {
@@ -420,19 +433,20 @@ final class PlaySeries {
         float fraction = player.getHealth() / Math.max(1, player.getMaxHealth());
         minPlayerHealth = Math.min(minPlayerHealth, fraction);
         if (minPlayerHealth <= 0.30F && fraction > 0.38F) playerRecovered = true;
+        positioning.tick(current);
         if ((now & 1) != 0) return;
-        double exposure = positioning.sample(level, current, player);
+        double exposure = positioning.sample(level, current, player, arena);
         try {
             trace.write(String.format(Locale.ROOT,
                     "{\"round\":%d,\"t\":%d,\"p\":[%.2f,%.2f,%.2f,%.1f,%.1f,%.1f,%d,%b,%b],"
                             + "\"r\":[%.2f,%.2f,%.2f,%.1f,%b,%d],\"visible\":%b,\"maneuver\":\"%s\","
-                            + "\"exposure\":%.4f,\"playerItem\":\"%s\",\"opponentItem\":\"%s\",\"decision\":%s}\n",
+                            + "\"exposure\":%.4f,\"charge\":%d,\"playerItem\":\"%s\",\"opponentItem\":\"%s\",\"decision\":%s}\n",
                     index, now - start, pos.x, pos.y, pos.z, player.getYRot(), player.getXRot(),
                     player.getHealth(), player.getFoodData().getFoodLevel(),
                     player.isUsingItem(), player.isSprinting(),
                     current.getX(), current.getY(), current.getZ(), current.getHealth(),
                     current.isUsingItem(), current instanceof Ranger ranger ? ranger.arrowsFired : 0,
-                    visible, MatchMetrics.maneuver(current), exposure,
+                    visible, MatchMetrics.maneuver(current), exposure, MatchMetrics.charge(current),
                     player.getMainHandItem().getItem(), current.getMainHandItem().getItem(), MatchMetrics.decision(current)));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -464,6 +478,7 @@ final class PlaySeries {
             out.write(String.format(Locale.ROOT,
                     "{\"round\":%d,\"arena\":\"%s\",\"platformLeft\":\"%s\",\"platformRight\":\"%s\","
                             + "\"playerPlatform\":\"%s\",\"opponentPlatform\":\"%s\","
+                            + "\"playerSpawn\":%s,\"opponentSpawn\":%s,"
                             + "\"profile\":\"%s\",\"result\":\"%s\",\"reason\":\"%s\","
                             + "\"ticks\":%d,\"playerHealth\":%.1f,\"opponentHealth\":%.1f,\"shots\":%d,"
                             + "\"opponentFood\":%d,\"bread\":%d,\"healed\":%.2f,\"bypasses\":%d,"
@@ -478,6 +493,7 @@ final class PlaySeries {
                     arena == null ? "" : arena.platformRight(),
                     arena == null ? "" : (playerOnLeft ? arena.platformLeft() : arena.platformRight()),
                     arena == null ? "" : (playerOnLeft ? arena.platformRight() : arena.platformLeft()),
+                    MatchMetrics.coordinates(playerSpawn), MatchMetrics.coordinates(opponentSpawn),
                     spec, result, reason, ticks,
                     Math.max(0, player.getHealth()), health, shots,
                     current instanceof Ranger ranger ? ranger.getFoodData().getFoodLevel() : -1,

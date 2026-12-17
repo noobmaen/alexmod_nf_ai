@@ -28,6 +28,7 @@ final class RangerGoal extends Goal {
     private ManeuverPlan maneuver;
     private FalconPlan falcon;
     private MerlinPlan merlin;
+    private SlipPlan earlySlip;
     private int swordSince;
     private boolean maneuvering;
     private Vec3 lockedAim;
@@ -253,7 +254,8 @@ final class RangerGoal extends Goal {
         descent.cancel(mob);
         tracked = target;
         engagement.start();
-        mob.exchanges = new ExchangeMemory();
+        // Keep bout totals (including the opening survey); forget tactical evidence.
+        mob.exchanges = new ExchangeMemory(mob.metrics());
         sight = mob.exchanges.sight;
         opponent = mob.exchanges.opponent;
         plan.reset();
@@ -268,6 +270,7 @@ final class RangerGoal extends Goal {
         maneuver = mob.profile().adaptiveMovement() ? new ManeuverPlan() : null;
         falcon = mob.profile().falcon() ? new FalconPlan(sight) : null;
         merlin = mob.profile().has(RangerProfile.Trait.PREDICTION) ? new MerlinPlan(mob.profile()) : null;
+        earlySlip = mob.profile().has(RangerProfile.Trait.EARLY_SLIP) ? new SlipPlan() : null;
         maneuvering = false;
         lockedAim = null;
         lockedFeet = mob.position();
@@ -327,6 +330,11 @@ final class RangerGoal extends Goal {
         }
         if (crossing || sight.lastSeen == null) return;
 
+        if (mob.charge() >= 20) {
+            if (visible) mob.metrics().readyVisibleTicks++;
+            else mob.metrics().readyBlindTicks++;
+        }
+
         Vec3 look = sight.lastSeen;
         // A camper keeps watching the opening where the opponent habitually
         // appears, rather than the empty point where it vanished.
@@ -370,19 +378,23 @@ final class RangerGoal extends Goal {
             if (falcon != null && falcon.waitingForGuard(mob.tickCount)) return;
             // The arc may clear for only one tick near the top of a jump.
             boolean jumping = maneuvering && maneuver.jumpPeeking(mob.tickCount);
-            if (!jumping && mob.tickCount < nextAttempt) return;
+            boolean fresh = mob.profile().has(RangerProfile.Trait.KEEP_DRAW) && sight.exposed <= 2;
+            if (!jumping && !fresh && mob.tickCount < nextAttempt) return;
             boolean peek = edge != null && edge.peeking();
             // Confirm the lane before trading with an armored archer. The
             // first glimpse after an occlusion gives us no travel estimate.
             if (!peek && sight.exposed < 2 && (!mob.profile().prime() || mob.exchanges.armoredArcher())) return;
             nextAttempt = mob.tickCount + (peek || jumping ? 1 : 4);
-            if (RangerBow.release(level, mob, target, sight.motion, lockedAim)) {
+            Vec3 lead = merlin == null ? sight.motion : merlin.aim(mob, sight);
+            if (RangerBow.release(level, mob, target, lead, lockedAim)) {
+                if (lead.distanceToSqr(sight.motion) > 0.0001) mob.metrics().learnedSwitches++;
                 if (merlin != null) merlin.released(mob, sight);
                 if (maneuver != null) maneuver.released(mob);
                 mob.exchanges.shot(mob);
                 repositionUntil = 0;
                 mob.stopUsingItem();
                 nextDraw = mob.tickCount + 6;
+                if (merlin != null && !peek) nextDraw += merlin.extraRecovery(mob, sight, opponent);
                 if (peek) edge.released(level, mob, sight);
             } else {
                 mob.exchanges.obstructed();
@@ -499,6 +511,29 @@ final class RangerGoal extends Goal {
         double gap = visible ? mob.distanceToSqr(target) : Double.POSITIVE_INFINITY;
         boolean noBow = mob.inventory().find(Items.BOW) < 0;
         if (falcon != null && takeOpening(level, target, sword, noBow)) return;
+        // Cover approaches and flank commitments otherwise bypass TacticalPlan
+        // for the whole flight. An observed crossing may interrupt either.
+        if (earlySlip != null && !sword && !noBow && sight.unseen <= 10 && !maneuver.escaping()
+                && !mob.exchanges.threatens(mob, sight) && !maneuver.jumpPeeking(mob.tickCount)
+                && earlySlip.tick(level, mob, mob.charge(), Math.max(0, nextDraw - mob.tickCount), opponent)) {
+            mob.setSprinting(earlySlip.sprint(mob.tickCount));
+            mob.exchanges.action = "dodge";
+            return;
+        }
+        // A newly reopened firing lane can vanish on the next tick. Take it
+        // before a routine flank/cover reset spends an already charged bow.
+        if (visible && mob.profile().has(RangerProfile.Trait.KEEP_DRAW) && mob.charge() >= 18
+                && gap >= 7 * 7 && (edge == null || !edge.active()) && !maneuver.committed(mob.tickCount)
+                && !mob.exchanges.obstructedRepeatedly() && !mob.exchanges.threatens(mob, sight)
+                && (sight.exposed <= 3 || sight.partialTicks > 0 || mob.exchanges.stalled())
+                && RangerPlan.incomingHitTicks(level, mob) > 5
+                && RangerBow.preview(level, mob, mob.getEyePosition(), sight)) {
+            mob.setSprinting(false);
+            mob.getNavigation().stop();
+            mob.exchanges.action = "hold_window";
+            mob.metrics().protectedDraws++;
+            return;
+        }
         if (maneuver != null && !noBow && maneuver.tick(level, mob, sight, opponent, plan, edge)) {
             edge = null;
             chaseUntil = 0;
@@ -635,6 +670,7 @@ final class RangerGoal extends Goal {
         maneuver = null;
         falcon = null;
         merlin = null;
+        earlySlip = null;
         lockedAim = null;
         edge = null;
         hunting = false;

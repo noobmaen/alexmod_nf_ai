@@ -40,7 +40,8 @@ final class TacticalPlan {
             }
         }
         boolean blind = sight.unseen > 0 || sight.partialTicks > 0;
-        if (mob.profile().predictiveStep() && (!blind || mob.profile().watchCrossing() && sight.unseen <= 10)) {
+        if (mob.profile().predictiveStep() && !mob.profile().has(RangerProfile.Trait.EARLY_SLIP)
+                && (!blind || mob.profile().watchCrossing() && sight.unseen <= 10)) {
             if (slip == null) slip = new SlipPlan();
             if (slip.tick(level, mob, charge, cooldown, model)) {
                 action = Action.DRAW;

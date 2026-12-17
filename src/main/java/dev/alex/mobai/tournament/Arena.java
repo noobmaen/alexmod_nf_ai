@@ -5,7 +5,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /** One bounded arena. {@code min} is the interior floor block position (feet height). */
-record Arena(String name, BlockPos min, int size, SpawnPlatform platformA, SpawnPlatform platformB) {
+record Arena(String name, BlockPos min, int size, SpawnPlatform platformA, SpawnPlatform platformB, Heights heights) {
     BlockPos center() {
         return new BlockPos(min.getX() + size / 2, min.getY(), min.getZ() + size / 2);
     }

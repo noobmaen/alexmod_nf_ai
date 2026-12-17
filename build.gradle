@@ -138,6 +138,7 @@ neoForge {
             systemProperty 'alexai.play.mapset', (project.findProperty('mapset') ?: 'standard').toString()
             systemProperty 'alexai.play.map', (project.findProperty('playMap') ?: '').toString()
             systemProperty 'alexai.play.scenarios', (project.findProperty('scenarios') ?: '').toString()
+            systemProperty 'alexai.play.scenarioRanger', (project.findProperty('scenarioRanger') ?: '').toString()
             systemProperty 'alexai.play.blind', (project.findProperty('blind') ?: 'false').toString()
             if (project.hasProperty('profiles')) systemProperty 'alexai.play.profiles', project.property('profiles').toString()
         }

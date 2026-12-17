@@ -23,6 +23,7 @@ GROUPS = {
     "canopy": "forest", "maze": "maze", "ruins": "ruins", "procedural": "structured",
     "town": "town", "village": "village", "peaks": "peaks",
     "hills": "open", "pillars": "open", "pit": "open", "plains": "open",
+    "castle": "castle", "ramparts": "ramparts", "spans": "spans", "towers": "towers", "heights": "heights",
 }
 
 

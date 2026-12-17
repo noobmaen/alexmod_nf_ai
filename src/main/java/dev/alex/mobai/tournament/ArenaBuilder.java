@@ -32,7 +32,7 @@ import net.minecraft.world.phys.Vec3;
 public final class ArenaBuilder {
     private static final String[] LAYOUT_NAMES =
             {"canopy", "pillars", "peaks", "ruins", "procedural", "plains", "hills", "maze", "town", "village",
-                    "castle", "ramparts", "spans", "towers"};
+                    "castle", "ramparts", "spans", "towers", "heights"};
     private static final int CANOPY = 0;
     private static final int PILLARS = 1;
     private static final int PEAKS = 2;
@@ -47,6 +47,7 @@ public final class ArenaBuilder {
     private static final int RAMPARTS = 11;
     private static final int SPANS = 12;
     private static final int TOWERS = 13;
+    private static final int HEIGHTS = 14;
     /** No fully flat control map: every arena has terrain, obstacles or trees. */
     private static final int[] SEQUENCE = {
             MAZE, HILLS, PROCEDURAL, PLAINS, RUINS, MAZE, HILLS, TOWN,
@@ -61,14 +62,15 @@ public final class ArenaBuilder {
     };
 
     enum ArenaSet {
-        STANDARD, TACTICAL, ALL;
+        STANDARD, TACTICAL, ALL, HEIGHTS;
 
         static ArenaSet parse(String value) {
             String key = value == null ? "" : value.trim().toLowerCase(java.util.Locale.ROOT);
             if (key.isEmpty() || key.equals("standard")) return STANDARD;
             if (key.equals("tactical")) return TACTICAL;
+            if (key.equals("heights")) return HEIGHTS;
             if (key.equals("all")) return ALL;
-            throw new IllegalArgumentException("Unknown arena mapset: " + value + " (use standard, tactical or all)");
+            throw new IllegalArgumentException("Unknown arena mapset: " + value + " (use standard, tactical, heights or all)");
         }
     }
     private static final int SIZE = 66;
@@ -143,8 +145,9 @@ public final class ArenaBuilder {
     }
 
     /** GameTest entry point: builds every tactical arena in a far world corner and runs reachability checks. */
-    public static void validateTacticalArenas(ServerLevel level) {
+    static List<Arena> validateTacticalArenas(ServerLevel level) {
         build(level, TACTICAL_SEQUENCE.length, ArenaSet.TACTICAL, 1024, 1024, true);
+        return build(level, 16, ArenaSet.HEIGHTS, 1536, 1024, true);
     }
 
     private static List<Arena> build(ServerLevel level, int count, ArenaSet set,
@@ -158,7 +161,7 @@ public final class ArenaBuilder {
             if (set == ArenaSet.STANDARD) {
                 tactical = false;
                 slot = i % SEQUENCE.length;
-            } else if (set == ArenaSet.TACTICAL) {
+            } else if (set == ArenaSet.TACTICAL || set == ArenaSet.HEIGHTS) {
                 tactical = true;
                 slot = i % TACTICAL_SEQUENCE.length;
             } else {
@@ -166,7 +169,7 @@ public final class ArenaBuilder {
                 tactical = (i & 1) == 1;
                 slot = (i / 2) % SEQUENCE.length;
             }
-            int layout = tactical ? TACTICAL_SEQUENCE[slot] : SEQUENCE[slot];
+            int layout = set == ArenaSet.HEIGHTS ? HEIGHTS : tactical ? TACTICAL_SEQUENCE[slot] : SEQUENCE[slot];
             int x = baseX + (i % columns) * SPACING;
             int z = baseZ + (i / columns) * SPACING;
             int copy = copies[layout]++;
@@ -178,7 +181,7 @@ public final class ArenaBuilder {
                     placement.bdx, placement.bdz, placement.b);
             String base = LAYOUT_NAMES[layout] + "-" + (copy + 1);
             String name = base + "-" + platformA.kind() + "_vs_" + platformB.kind();
-            Arena arena = new Arena(name, min, SIZE, platformA, platformB);
+            Arena arena = new Arena(name, min, SIZE, platformA, platformB, layout == HEIGHTS ? new Heights(copy) : null);
             validate(arena);
             prepare(level, arena, layout, i, copy, validateTactical);
             arenas.add(arena);
@@ -203,6 +206,7 @@ public final class ArenaBuilder {
         Style a = compactStyle(variant);
         Style b = compactStyle(variant + 1);
         return switch (layout) {
+            case HEIGHTS -> new Placement(8, 8, 1, 0, a, 57, 57, -1, 0, a);
             case CASTLE, SPANS -> new Placement(8, 8, 1, 0, a, 57, 57, -1, 0, b);
             case RAMPARTS -> new Placement(8, 33, 0, 1, a, 57, 33, 0, -1, b);
             case TOWERS -> new Placement(33, 8, 1, 0, a, 33, 57, -1, 0, b);
@@ -345,6 +349,7 @@ public final class ArenaBuilder {
             ponds(level, arena, random);
         }
         switch (layout) {
+            case HEIGHTS -> arena.heights().build(level, arena);
             case CANOPY -> trees(level, arena, random, relief, seedIndex, 150, 4);
             case PILLARS -> {
                 pillars(level, arena, random, relief, 26, seedIndex);
@@ -803,7 +808,7 @@ public final class ArenaBuilder {
                 arena.min().getZ() + z), state, 2);
     }
 
-    private static void fill(ServerLevel level, Arena arena, int x0, int h0, int z0,
+    static void fill(ServerLevel level, Arena arena, int x0, int h0, int z0,
                              int x1, int h1, int z1, BlockState state) {
         for (int x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) {
             for (int h = Math.min(h0, h1); h <= Math.max(h0, h1); h++) {
@@ -1378,6 +1383,18 @@ public final class ArenaBuilder {
         }
         boolean[] reverseA = bfs(spawnA, in);
         boolean[] reverseB = bfs(spawnB, in);
+        if (arena.heights() != null) {
+            for (Scenario scenario : Scenario.heights()) {
+                for (boolean left : new boolean[]{true, false}) {
+                    for (Vec3 point : arena.heights().starts(arena, scenario, left)) {
+                        int cell = spawnCell(arena, id, size, levels, minX, minZ, minY, point);
+                        if (!forwardA[cell] || !reverseA[cell]) {
+                            throw new IllegalStateException(arena.name() + " disconnected " + scenario.id() + " " + point);
+                        }
+                    }
+                }
+            }
+        }
         List<String> sinks = new ArrayList<>();
         int sinkCount = 0;
         int reachable = 0;

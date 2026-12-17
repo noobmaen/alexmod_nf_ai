@@ -1,6 +1,8 @@
 package dev.alex.mobai.ranger;
 
 import java.util.ArrayDeque;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
@@ -27,11 +29,38 @@ public final class ExchangeMemory {
         public int reactionSamples, mealDeferrals, partialSightTicks;
         public int drawSteps, coverCorrections, coveredFlanks;
         public int exposedSamples, idleExposedSamples, clippedSamples, longestExposedIdle, closeShots;
+        public int cancelledDraws, lateCancels, chargeLost, sprintCancels, mealCancels, swordCancels;
+        public int readyVisibleTicks, readyBlindTicks, protectedDraws, learnedSwitches;
+        public int highSamples, aboveSamples, highShots, climbs, falls, bridgeSamples, bridgeCrossings;
+        public int overlookStarts, overlookGains, overlookArrivals, flankPredictions;
+        public int shoulderShots, shoulderSightTicks;
+        public int timingChanges;
+        public final Map<String, Outcome> outcomes = new LinkedHashMap<>();
+    }
+
+    public static final class Outcome {
+        public int choices, shots, withShot;
+        public float dealt, taken;
     }
 
     public record Decision(int tick, String situation, String selected, double draw, Double intercept,
                            Double relocate, double confidence, double rushProbability, int hypotheses) {}
     Decision decision;
+    private Outcome outcome;
+    private boolean fired;
+
+    void decided(Decision choice) {
+        decision = choice;
+        metrics.decisions++;
+        outcome = metrics.outcomes.computeIfAbsent(choice.selected(), key -> new Outcome());
+        outcome.choices++;
+        fired = false;
+    }
+
+    /** Attribute events to the last decision for at most 60 ticks. */
+    Outcome outcome(int tick) {
+        return decision != null && tick >= decision.tick() && tick - decision.tick() < 60 ? outcome : null;
+    }
 
     private record Lane(Vec3 observer, Vec3 exposed, int tick, float cost) {
         boolean matches(Vec3 eye, Vec3 opponent) {
@@ -40,9 +69,11 @@ public final class ExchangeMemory {
     }
     private final ArrayDeque<Lane> lanes = new ArrayDeque<>();
     private final ArrayDeque<Lane> replies = new ArrayDeque<>();
-    final Metrics metrics = new Metrics();
+    final Metrics metrics;
+
     final SightHistory sight = new SightHistory();
     final OpponentModel opponent = new OpponentModel();
+
     private int lastLandedHit;
     String action = "normal";
     private Vec3 seen;
@@ -66,6 +97,10 @@ public final class ExchangeMemory {
     private boolean initiative;
     private boolean weakPending;
 
+    ExchangeMemory(Metrics metrics) {
+        this.metrics = metrics;
+    }
+
     /** The only update of encounter evidence, before any movement or item
      * controller runs. Health and damage events are public even in cover. */
     boolean observe(ServerLevel level, Ranger mob, LivingEntity target) {
@@ -79,7 +114,12 @@ public final class ExchangeMemory {
         Vec3 point = mob.distanceToSqr(target) <= Ranger.SIGHT * Ranger.SIGHT
                 ? RangerBow.aimPoint(level, mob, mob.getEyePosition(), target) : null;
         if (point == null) sight.loseSight(level, mob);
-        else sight.observe(mob, target, point);
+        else {
+            sight.observe(mob, target, point);
+            // Eye and bounding-box centers may differ by floating-point noise.
+            if (Math.abs(point.x - sight.lastCenter.x) > 1e-6
+                    || Math.abs(point.z - sight.lastCenter.z) > 1e-6) metrics.shoulderSightTicks++;
+        }
         if (sight.partialTicks > 0) metrics.partialSightTicks++;
         float hp = target.getHealth();
         opponent.observe(mob, hp / Math.max(1, target.getMaxHealth()), sight);
@@ -145,6 +185,11 @@ public final class ExchangeMemory {
 
     void shot(Ranger mob) {
         int tick = mob.tickCount;
+        if (outcome(tick) != null) {
+            outcome.shots++;
+            if (!fired) outcome.withShot++;
+            fired = true;
+        }
         opponent.onRelease();
         weakPending = false;
         releasedFrom = mob.getEyePosition();
@@ -165,6 +210,7 @@ public final class ExchangeMemory {
     }
 
     void hurt(Ranger mob, float cost, boolean projectile) {
+        if (outcome(mob.tickCount) != null) outcome.taken += cost;
         if (mob.tickCount <= contactUntil) {
             hurtInContact = true;
             metrics.contactDamage += cost;

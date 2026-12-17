@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:merlin_angle",
+  "environment": "alexai:merlin_angle",
+  "structure": "alexai:field",
+  "max_ticks": 40
+}

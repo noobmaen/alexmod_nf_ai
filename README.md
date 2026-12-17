@@ -6,9 +6,9 @@ switches to a sword as it closes on a vulnerable opponent. You can fight it your
 automated matches between AI profiles.
 
 Try the experimental **Merlin** planner with `/alexai fight merlin` on the
-play server. It estimates where an opponent could reappear, compares short
-sequences of moves and learns how that opponent responds during the encounter.
-See [Merlin and its controls](docs/ranger.md#merlin).
+play server. It can spot a shoulder around a corner, dodge during a flank
+and climb to a better firing lane. See [Merlin and its controls](docs/ranger.md#merlin)
+and the [elevated fighting scenarios](tournament/README.md#elevated-fighting-scenarios).
 
 Minecraft Java 26.4 · NeoForge 26.4.0.31-beta · Java 25
 
@@ -32,11 +32,17 @@ spawn naturally. To try another profile, specify it when summoning:
 
 ## Play server
 
-For **six rounds each against Kestrel and Falcon Feint**, start a blinded series:
+For **six rounds each against Merlin and Falcon Feint**, start a blinded series:
 
 ```sh
 ./gradlew runPlay -Pblind=true -Prounds=6 -PotherRounds=6 \
-  -Pprofiles=edge_rotate_kestrel,edge_rotate_falcon_feint
+  -Pprofiles=merlin,edge_rotate_falcon_feint
+```
+
+To fight Merlin from the bridges, decks and stairs instead:
+
+```sh
+./gradlew runPlay -Pmapset=heights -Pscenarios=heights -PscenarioRanger=merlin -Prounds=2
 ```
 
 In another terminal, run `./gradlew runClient` and join `localhost:25565`.

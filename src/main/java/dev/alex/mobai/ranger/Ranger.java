@@ -39,10 +39,11 @@ public final class Ranger extends Monster implements Duelist {
     Path concealedRoute;
     /** Coordination spots and the exchanges they produced. */
     final PositionMemory positions = new PositionMemory();
-    ExchangeMemory exchanges = new ExchangeMemory();
+    ExchangeMemory exchanges = new ExchangeMemory(new ExchangeMemory.Metrics());
     public ExchangeMemory.Metrics metrics() { return exchanges.metrics; }
     public String maneuver() { return exchanges.action; }
     public ExchangeMemory.Decision decision() { return exchanges.decision; }
+    public int charge() { return getUseItem().is(Items.BOW) ? getTicksUsingItem() : 0; }
     private final CombatStance stance = new CombatStance();
     boolean pressureBlocked;
     private int bout;
@@ -176,9 +177,15 @@ public final class Ranger extends Monster implements Duelist {
     /** Credit actual HP removed, including the final hit before a bout ends. */
     public static void recordDamage(DamageSource source, float lost) {
         if (source.getEntity() instanceof Ranger attacker && attacker.bout() != 0) {
-            if (source.getDirectEntity() == attacker) attacker.metrics().swordDamage += lost;
-            else if (source.getDirectEntity() instanceof Projectile) attacker.metrics().arrowDamage += lost;
+            attacker.creditDamage(source, lost);
         }
+    }
+
+    public void creditDamage(DamageSource source, float lost) {
+        var outcome = exchanges.outcome(tickCount);
+        if (outcome != null) outcome.dealt += lost;
+        if (source.getDirectEntity() == this) metrics().swordDamage += lost;
+        else if (source.getDirectEntity() instanceof Projectile) metrics().arrowDamage += lost;
     }
 
     @Override
@@ -280,6 +287,25 @@ public final class Ranger extends Monster implements Duelist {
         goalSelector.addGoal(1, new RangerGoal(this));
         survey = new BoutSurvey(this, level -> profile.has(RangerProfile.Trait.GLOBAL)
                 ? RegionPlan.opening(level, this) : null) {
+            private final OverlookPlan overlook = new OverlookPlan();
+
+            @Override public void tick() {
+                if (profile.has(RangerProfile.Trait.OVERLOOK)) {
+                    long start = bout == 0 ? 0 : System.nanoTime();
+                    boolean climbing = overlook.tick((ServerLevel) level(), Ranger.this, null);
+                    if (bout != 0) planNanos += System.nanoTime() - start;
+                    if (climbing) return;
+                    exchanges.action = "survey";
+                }
+                super.tick();
+            }
+
+            @Override public void stop() {
+                overlook.cancel(Ranger.this);
+                exchanges.action = "normal";
+                super.stop();
+            }
+
             @Override public boolean canUse() {
                 return profile != RangerProfile.BENCH_LOCKED && super.canUse();
             }

@@ -14,7 +14,7 @@ import json
 import math
 import re
 import statistics
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 
@@ -29,8 +29,10 @@ def load_bouts(path):
     return path, bouts
 
 
-def score(row):
-    return 1.0 if row["winner"] == row["candidate"] else 0.5 if row["winner"] == "draw" else 0.0
+def score(row, profile=None):
+    if row["winner"] == "draw":
+        return 0.5
+    return float(row["winner"] == (profile or row["candidate"]))
 
 
 def cell_stats(rows, candidate):
@@ -38,13 +40,17 @@ def cell_stats(rows, candidate):
     if n == 0:
         return {"n": 0, "w": 0, "d": 0, "l": 0, "score": 0.0, "var": 0.0, "ticks": 0.0,
                 "metrics": {}, "plan_us_tick": 0.0, "no_contact": 0}
-    x = [score(r) for r in rows]
+    x = [score(r, candidate) for r in rows]
     mean = sum(x) / n
     variance = sum((v - mean) ** 2 for v in x) / max(1, n - 1)
     sides = ["Left" if r["left"] == candidate else "Right" for r in rows]
     metrics = [r.get("metrics" + side, {}) for r, side in zip(rows, sides)]
     averages = {key: sum(m.get(key, 0) for m in metrics) / n
-                for key in sorted({k for m in metrics for k in m})}
+                for key in sorted({k for m in metrics for k, v in m.items() if isinstance(v, (int, float))})}
+    outcomes = defaultdict(Counter)
+    for m in metrics:
+        for action, totals in m.get("outcomes", {}).items():
+            outcomes[action].update(totals)
     micros = sum(r.get("planNanos" + side, 0) for r, side in zip(rows, sides)) / 1000
     return {
         "n": n,
@@ -54,7 +60,12 @@ def cell_stats(rows, candidate):
         "score": mean,
         "var": variance,
         "ticks": sum(r["ticks"] for r in rows) / n,
+        "score_left": statistics.mean(v for r, v in zip(rows, x) if r["left"] == candidate)
+                      if "Left" in sides else None,
+        "score_right": statistics.mean(v for r, v in zip(rows, x) if r["right"] == candidate)
+                       if "Right" in sides else None,
         "metrics": averages,
+        "outcomes": outcomes,
         "plan_us_tick": micros / max(1, sum(r["ticks"] for r in rows)),
         "no_contact": sum(r.get("firstContact", 0) < 0 for r in rows),
     }
@@ -223,6 +234,34 @@ def main():
             clipped = m.get("clippedSamples", 0) / n if n else 0
             print(f"{candidate:{width}}{n:14.2f}{idle:10.1%}{clipped:10.1%}"
                   f"{m.get('drawSteps', 0):13.2f}{m.get('coverCorrections', 0):13.2f}")
+        print()
+    if any("chargeLost" in cell["metrics"] for cell in overall.values()):
+        print("## Candidate score by side (L/R), including draws at half credit")
+        print(f"{'scenario':22}" + "".join(f"{c.removeprefix('edge_rotate_'):>{max(16,label_width)}}" for c in candidates))
+        for scenario in scenarios:
+            line = f"{scenario:22}"
+            for candidate in candidates:
+                cell = table[scenario][candidate]
+                sides = [cell.get(k) for k in ("score_left", "score_right")]
+                scores = "/".join(f"{s:.1%}" if s is not None else "-" for s in sides)
+                line += f"{scores:>{max(16,label_width)}}"
+            print(line)
+        print()
+        print("## Draws and terrain per bout (samples every two ticks)")
+        keys = ("lateCancels", "chargeLost", "readyBlindTicks", "highSamples", "aboveSamples",
+                "highShots", "climbs", "falls", "bridgeCrossings", "overlookStarts", "overlookGains", "overlookArrivals")
+        print(f"{'candidate':{width}}" + "".join(f"{key:>{len(key) + 2}}" for key in keys))
+        for candidate, cell in overall.items():
+            print(f"{candidate:{width}}" + "".join(f"{cell['metrics'].get(k, 0):{len(k) + 2}.2f}" for k in keys))
+        print()
+    if any(cell.get("outcomes") for cell in overall.values()):
+        print("## Outcomes per decision (until next choice or 60 ticks)")
+        print(f"{'candidate':{width}}{'action':>16}{'n':>8}{'with shot':>12}{'dealt':>10}{'taken':>10}")
+        for candidate, cell in overall.items():
+            for action, totals in sorted(cell.get("outcomes", {}).items()):
+                count = totals["choices"]
+                print(f"{candidate:{width}}{action:>16}{count:8d}{totals['withShot']/count:12.1%}"
+                      f"{totals['dealt']/count:10.2f}{totals['taken']/count:10.2f}")
         print()
     if platform_table is not None:
         print()

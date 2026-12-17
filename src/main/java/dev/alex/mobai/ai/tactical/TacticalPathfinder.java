@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.function.ToDoubleFunction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.PathfinderMob;
@@ -23,6 +24,43 @@ public final class TacticalPathfinder {
     public record Route(Path path, boolean detour, double exposed, double longest, int expanded) {}
 
     private record Step(Node node, Step parent, double cost, double priority, double streak) {}
+
+    /** Search outwards from the feet, favouring ascending branches. The caller
+     * reserves one tactical search. Return the actual walk to the best view. */
+    public static Path overlook(ServerLevel level, PathfinderMob mob, ToDoubleFunction<BlockPos> view) {
+        try (TerrainGraph graph = new TerrainGraph(level, mob, 18)) {
+            var open = new PriorityQueue<>(Comparator.comparingDouble(Step::priority));
+            var visited = new IdentityHashMap<Node, Boolean>();
+            open.add(new Step(graph.start, null, 0, 0, 0));
+            Step best = null;
+            double high = 0;
+            int views = 0, budget = 220;
+            while (!open.isEmpty() && budget > 0) {
+                Step step = open.remove();
+                if (visited.put(step.node, true) != null) continue;
+                budget--;
+                int rise = step.node.y - graph.start.y;
+                Node[] neighbors = graph.neighbors(step.node);
+                if (rise >= 3 && neighbors.length >= 2) {
+                    double score = view.applyAsDouble(step.node.asBlockPos()) + Math.min(6, rise) - 0.38 * step.cost;
+                    if (score > high) {
+                        high = score;
+                        best = step;
+                    }
+                    if (++views == 24) break;
+                }
+                for (Node next : neighbors) {
+                    if (visited.containsKey(next) || next.y < step.node.y - 1 || next.y < graph.start.y - 1) continue;
+                    double cost = step.cost + step.node.distanceTo(next) + next.costMalus + (next.y > step.node.y ? 0.5 : 0);
+                    if (cost > 24) continue;
+                    double priority = cost - 2.7 * (next.y - graph.start.y);
+                    open.add(new Step(next, step, cost, priority, 0));
+                }
+            }
+            return best == null ? null : new Path(nodes(best), best.node.asBlockPos(), true);
+        }
+    }
+
     private record Candidate(Path path, double travel, double exposed, double longest, double first, double lastRun) {
         double score(double weight) {
             return travel + weight * (exposed + 0.4 * longest + 0.25 * first + 0.4 * lastRun);
@@ -132,12 +170,17 @@ public final class TacticalPathfinder {
         return closest;
     }
 
-    /** Rescore complete alternatives including crossings between node centres.
-     * Penalize a long uninterrupted reveal and being detected far from the goal. */
-    private Candidate evaluate(Step end) {
+    private static ArrayList<Node> nodes(Step end) {
         var nodes = new ArrayList<Node>();
         for (Step s = end; s != null; s = s.parent) nodes.add(s.node);
         Collections.reverse(nodes);
+        return nodes;
+    }
+
+    /** Rescore complete alternatives including crossings between node centres.
+     * Penalize a long uninterrupted reveal and being detected far from the goal. */
+    private Candidate evaluate(Step end) {
+        var nodes = nodes(end);
         double travel = 0, exposed = 0, streak = 0, longest = 0, first = 0;
         for (int i = 1; i < nodes.size(); i++) {
             Node a = nodes.get(i - 1);

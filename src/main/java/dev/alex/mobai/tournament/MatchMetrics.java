@@ -8,6 +8,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 
 final class MatchMetrics {
@@ -15,6 +16,10 @@ final class MatchMetrics {
 
     static String json(Mob mob) {
         return mob instanceof Ranger ranger ? JSON.toJson(ranger.metrics()) : "{}";
+    }
+
+    static String coordinates(Vec3 position) {
+        return JSON.toJson(new double[]{position.x, position.y, position.z});
     }
 
     static String decision(Mob mob) {
@@ -25,17 +30,63 @@ final class MatchMetrics {
         return mob instanceof Ranger ranger ? ranger.maneuver() : "normal";
     }
 
+    static int charge(Mob mob) { return mob instanceof Ranger ranger ? ranger.charge() : 0; }
+
     /** Observer-side diagnostic only. Sample every two ticks in both harnesses.
      * Include the lower body and both shoulders even when the head is hidden. */
     static final class Position {
         private int shots;
         private int idle;
         private Vec3 previous;
+        private int lastCharge;
+        private int lastShots;
+        private int ground = Integer.MIN_VALUE;
+        private int bridgeSide;
 
-        double sample(ServerLevel level, Mob mob, LivingEntity observer) {
+        /** Every tick, even with trace output disabled. Classify the state at
+         * cancellation, avoiding confusion with the normal release cooldown. */
+        void tick(Mob mob) {
+            if (!(mob instanceof Ranger ranger)) return;
+            int charge = ranger.charge();
+            if (lastCharge > 0 && charge < lastCharge && lastShots == ranger.arrowsFired) {
+                var m = ranger.metrics();
+                m.cancelledDraws++;
+                if (lastCharge >= 15) m.lateCancels++;
+                m.chargeLost += Math.min(lastCharge, 20);
+                if (ranger.getMainHandItem().is(Items.BREAD)) m.mealCancels++;
+                else if (ranger.getMainHandItem().is(Items.IRON_SWORD)) m.swordCancels++;
+                else if (ranger.isSprinting()) m.sprintCancels++;
+            }
+            lastCharge = charge;
+            lastShots = ranger.arrowsFired;
+        }
+
+        double sample(ServerLevel level, Mob mob, LivingEntity observer, Arena arena) {
             if (!(mob instanceof Ranger ranger)) return 0;
             double area = BodySight.exposure(level, ranger, observer.getEyePosition(), ranger.position());
             var metrics = ranger.metrics();
+            var local = ranger.blockPosition().subtract(arena.min());
+            int height = local.getY();
+            if (height >= (arena.heights() == null ? 4 : arena.heights().rise())) {
+                metrics.highSamples++;
+                metrics.highShots += ranger.arrowsFired - shots;
+            }
+            if (ranger.getY() >= observer.getY() + 2) metrics.aboveSamples++;
+            if (ranger.onGround()) {
+                if (ground != Integer.MIN_VALUE) {
+                    if (height > ground) metrics.climbs++;
+                    if (height <= ground - 3) metrics.falls++;
+                }
+                ground = height;
+                if (arena.heights() != null && arena.heights().bridge(local)) {
+                    metrics.bridgeSamples++;
+                    int side = local.getX() <= 27 ? -1 : local.getX() >= 38 ? 1 : 0;
+                    if (side != 0) {
+                        if (bridgeSide == -side) metrics.bridgeCrossings++;
+                        bridgeSide = side;
+                    }
+                } else bridgeSide = 0;
+            }
             if (area > 0) {
                 metrics.exposedSamples++;
                 if (!observer.hasLineOfSight(ranger)) metrics.clippedSamples++;

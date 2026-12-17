@@ -12,7 +12,7 @@ import argparse
 import json
 import math
 import statistics
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 
@@ -106,7 +106,15 @@ def player_stats(samples, aim_rates=None):
 def metric_means(rows):
     observed = [row["metrics"] for row in rows if row.get("metrics")]
     return {key: statistics.mean(m[key] for m in observed if key in m)
-            for key in sorted({key for m in observed for key in m})}
+            for key in sorted({key for m in observed for key, v in m.items() if isinstance(v, (int, float))})}
+
+
+def decision_totals(rows):
+    results = defaultdict(Counter)
+    for row in rows:
+        for action, counts in row.get("metrics", {}).get("outcomes", {}).items():
+            results[action].update(counts)
+    return results
 
 
 def main():
@@ -168,7 +176,8 @@ def main():
         "profiles": {profile: {"rounds": len(rows),
                                "ranger_wins": sum(r["result"] == "ranger" for r in rows),
                                "draws": sum(r["result"] == "draw" for r in rows),
-                               "metrics": metric_means(rows)}
+                               "metrics": metric_means(rows),
+                               "outcomes": decision_totals(rows)}
                      for profile, rows in sorted(by_profile.items())},
     }
 
@@ -206,6 +215,14 @@ def main():
                       f"clipped={metrics['clippedSamples'] / exposed:.1%} "
                       f"draw steps/round={metrics['drawSteps']:.1f} "
                       f"cover adjustments/round={metrics['coverCorrections']:.1f}")
+            if "chargeLost" in metrics:
+                print("  " + " ".join(f"{key}={metrics[key]:.2f}" for key in
+                      ("lateCancels", "chargeLost", "readyBlindTicks", "highShots", "climbs", "falls",
+                       "overlookGains", "shoulderShots") if key in metrics))
+            for action, counts in sorted(values["outcomes"].items()):
+                n = counts["choices"]
+                print(f"  {action} n={n} with shot={counts['withShot']/n:.1%} "
+                      f"dealt={counts['dealt']/n:.2f} taken={counts['taken']/n:.2f}")
     if args.platforms:
         for heading, field in (("player", "playerPlatform"), ("ranger", "opponentPlatform")):
             groups = defaultdict(list)
