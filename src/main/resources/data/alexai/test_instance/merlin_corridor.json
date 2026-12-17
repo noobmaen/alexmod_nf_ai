@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:merlin_corridor",
+  "environment": "alexai:merlin_corridor",
+  "structure": "alexai:field",
+  "max_ticks": 95
+}

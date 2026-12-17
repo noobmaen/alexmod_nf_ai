@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:merlin_footwork",
+  "environment": "alexai:merlin_footwork",
+  "structure": "alexai:field",
+  "max_ticks": 75
+}

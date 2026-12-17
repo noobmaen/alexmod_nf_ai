@@ -61,16 +61,12 @@ final class Series {
 
     void start() {
         List<RangerProfile> pool = new ArrayList<>();
-        for (String id : System.getProperty("alexai.tournament.series",
-                "legacy,legacy_aim,evasive,guard,guard_mutual,guard_shelter,kiter,kiter_search,kiter_shelter,orbit,"
-                        + "kiter_evade,kiter_press,kiter_jink,kiter_weave,kiter_duel,kiter_finish,utility,planner,planner_tempo,planner_global,hybrid,"
-                        + "edge_peek,edge_rotate,edge_rotate_sweep,edge_rotate_bound,edge_rotate_tenacious,"
-                        + RangerProfile.DEFAULT.id()).split(",")) {
+        for (String id : System.getProperty("alexai.tournament.series", RangerProfile.COMPARISON).split(",")) {
             RangerProfile profile = RangerProfile.byId(id.trim());
-            if (!profile.referenceOnly() && !pool.contains(profile)) pool.add(profile);
+            if (!pool.contains(profile)) pool.add(profile);
         }
         List<String> strong = java.util.Arrays.stream(
-                System.getProperty("alexai.tournament.strong", "planner_tempo,planner,utility," + RangerProfile.DEFAULT.id()).split(","))
+                System.getProperty("alexai.tournament.strong", RangerProfile.COMPARISON).split(","))
                 .map(String::trim).toList();
         List<RangerProfile> order = new ArrayList<>();
         for (RangerProfile profile : pool) {

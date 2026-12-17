@@ -7,7 +7,6 @@ import dev.alex.mobai.ai.CoverMemory;
 import dev.alex.mobai.ai.Duelist;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -23,8 +22,6 @@ import net.minecraft.world.food.FoodConstants;
 import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.enchantment.Enchantments;
-import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.level.storage.ValueInput;
@@ -45,6 +42,7 @@ public final class Ranger extends Monster implements Duelist {
     ExchangeMemory exchanges = new ExchangeMemory();
     public ExchangeMemory.Metrics metrics() { return exchanges.metrics; }
     public String maneuver() { return exchanges.action; }
+    public ExchangeMemory.Decision decision() { return exchanges.decision; }
     private final CombatStance stance = new CombatStance();
     boolean pressureBlocked;
     private int bout;
@@ -76,7 +74,6 @@ public final class Ranger extends Monster implements Duelist {
         inventory.set(1, new ItemStack(Items.IRON_SWORD));
         inventory.set(2, new ItemStack(Items.BREAD, 32));
         getNavigation().setMaxVisitedNodesMultiplier(0.2F);
-        applyEquipment();
     }
 
     public RangerProfile profile() {
@@ -204,25 +201,6 @@ public final class Ranger extends Monster implements Duelist {
 
     public void setProfile(RangerProfile profile) {
         this.profile = profile == null ? RangerProfile.DEFAULT : profile;
-        applyEquipment();
-    }
-
-    private void applyEquipment() {
-        int slot = inventory.find(Items.BOW);
-        if (slot < 0) return;
-        ItemStack bow = inventory.get(slot);
-        if (!profile.punch()) {
-            bow.remove(DataComponents.ENCHANTMENTS);
-            return;
-        }
-        try {
-            var punch = level().registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.PUNCH);
-            ItemEnchantments.Mutable enchantments = new ItemEnchantments.Mutable(ItemEnchantments.EMPTY);
-            enchantments.set(punch, 2);
-            bow.set(DataComponents.ENCHANTMENTS, enchantments.toImmutable());
-        } catch (RuntimeException ignored) {
-            // Enchantment lookup is server-registry dependent; the bow still works without it.
-        }
     }
 
     /** 0 means normal gameplay; non-zero restricts perception to the same duel. */
@@ -270,9 +248,9 @@ public final class Ranger extends Monster implements Duelist {
     @Override
     protected void readAdditionalSaveData(ValueInput input) {
         super.readAdditionalSaveData(input);
-        profile = RangerProfile.byId(input.getStringOr("RangerProfile", RangerProfile.DEFAULT.id()));
+        String saved = input.getStringOr("RangerProfile", RangerProfile.DEFAULT.id());
+        profile = RangerProfile.fromSave(saved);
         bout = input.getIntOr("RangerBout", 0);
-        applyEquipment();
         // Old saves persist the original base speed even after changing the entity defaults.
         if (!input.getBooleanOr("RangerPlayerMovement", false) && getAttributeBaseValue(Attributes.MOVEMENT_SPEED) == 0.30) {
             getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(WALK_SPEED);
@@ -290,14 +268,17 @@ public final class Ranger extends Monster implements Duelist {
             }
         }
         terrain.load(input);
-        applyEquipment();
+        int bow = inventory.find(Items.BOW);
+        if (bow >= 0 && saved.toLowerCase(java.util.Locale.ROOT).endsWith("_punch")) {
+            inventory.get(bow).remove(DataComponents.ENCHANTMENTS);
+        }
     }
 
     @Override
     protected void registerGoals() {
         goalSelector.addGoal(0, new FloatGoal(this));
         goalSelector.addGoal(1, new RangerGoal(this));
-        survey = new BoutSurvey(this, level -> profile == RangerProfile.PLANNER_GLOBAL
+        survey = new BoutSurvey(this, level -> profile.has(RangerProfile.Trait.GLOBAL)
                 ? RegionPlan.opening(level, this) : null) {
             @Override public boolean canUse() {
                 return profile != RangerProfile.BENCH_LOCKED && super.canUse();

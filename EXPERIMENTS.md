@@ -642,3 +642,123 @@ the stated reference.
   `raider_flank` (+8.8pp). Regressions included `locked_angle`
   (−2.9pp, CI −5.7 to −0.2) and `pressure_mirror` (−4.3pp, CI −9.1
   to +0.5).
+
+## 2026-12-17 00:49 — Merlin: perception, spatial prediction and two-turn lookahead
+
+- Baseline: use `4a7a4f0` for the historical Feint implementation and the
+  archived experimental presets. The control in these runs is the recompiled
+  Feint with shared observation fixes, including distinguishing a torso view
+  from a partial sighting and observing opponent timing during maneuvers.
+- Focused schedule: `raider_undercroft`, `raider_open`, `known_peek`,
+  `player_pounce`, `equal_forest` and `blind_corner`. These are selected
+  problem cases, so the scores are not comparable to the 24-scenario average.
+- `pilot-20261217-004907`: 32 rounds × 6 scenarios × 5 profiles, 960 bouts.
+  Feint 71.1%, `merlin_sight` 70.1%, `merlin_space` 59.1%, `merlin_plan`
+  64.1%, `merlin` 55.2%. Merlin relocated 4.94 times per bout. This first
+  screen included a pursuit veto in the spatial stage; it does not isolate
+  the effect of spatial search alone.
+- Made pursuit an explicit proposal, scored only feasible interceptions,
+  kept productive draws and introduced a cooldown after moving.
+  `pilot-20261217-005152`: 96 rounds × 6 scenarios × 2 profiles, 1,152 bouts.
+  Merlin 67.9% vs Feint 72.1% (−4.25pp, CI −8.5 to −0.0). Merlin relocated
+  1.20 times per bout and used 17.7 vs 13.7 µs of planning per bout tick.
+  `pilot-20261217-005316`: Merlin 118 wins, 97 losses, 41 draws directly
+  against Feint (54.1%, paired 95% CI 48.8–59.4%). The traces included 185
+  scored decisions with no alternative to continuing ranged play.
+
+## 2026-12-17 00:56 — Merlin: restrict searches to real decisions
+
+- Skip single-action decisions, protect a maneuver already in progress, and
+  let the ordinary controller try the first escape. Penalize destinations
+  the opponent could reach first. Keep both options in the trace when the
+  planner rejects a proposed pursuit.
+- `pilot-20261217-005618`: 96 rounds × 6 scenarios × 2 profiles, 1,152 bouts.
+  Merlin scored 68.7% vs Feint 71.2% (−2.52pp, CI −6.7 to +1.7).
+  `raider_undercroft` improved to 57.3% vs 49.0% (+8.3pp, CI −4.2 to
+  +20.8), but `player_pounce` fell to 56.2% vs 71.9% (−15.6pp, CI −25.4
+  to −5.9). `equal_forest` and `blind_corner` combined had 9 Merlin timeouts
+  vs 7 for Feint. Both averaged 16.1 µs of planning per bout tick. Merlin
+  averaged 0.83 decisions, 0.40 relocations and 7.43 reaction samples per bout.
+- `pilot-20261217-005620`: 512 direct bouts. Merlin won 195, lost 239 and
+  drew 78 (45.7% score, 95% CI 42.0–49.4% over 256 side-swapped pairs).
+  Planning cost 19.9 vs 18.4 µs/tick. All 573 decisions in the summaries
+  were present in the two-tick traces and had at least two scored options.
+- Decision: keep Feint as default. The two direct runs used different
+  policies; do not pool them. The focused results do not support promotion
+  or demonstrate a gain from learning alone. Keep the four cumulative
+  presets available for further comparisons.
+
+## 2026-12-17 02:50 — Tactical arena mapset and focused Merlin vs Feint
+
+- Added `-Pmapset=standard|tactical|all` with 16 tactical arenas (four
+  variants each of `castle`, `ramparts`, `spans`, `towers`). Scenarios with
+  standard-only arena filters fall back to the active mapset's full pool.
+  `tactical_arenas` GameTest passes all variants with `sinks=0`.
+- `pilot-20261217-022911-rr-standard-shards8`: 256 rounds/pair, 7 profiles,
+  5,376 bouts. Feint 56.1%, Merlin 54.9%, `merlin_v1` 52.6%, `merlin_space`
+  51.3%, `merlin_plan` 50.8%, `merlin_sight` 49.6%, Kestrel 34.6%. Merlin
+  was −3.8pp vs Feint (CI −7.3 to −0.3); direct Feint–Merlin 94–124–38
+  (Merlin 55.9% score).
+- `pilot-20261217-023429-rr-tactical-shards8`: same schedule on tactical.
+  `merlin_plan` 53.6%, `merlin_v1` 53.5%, Feint 52.7%, Merlin 52.0%,
+  `merlin_sight` 51.3%, `merlin_space` 49.6%, Kestrel 37.3%. Merlin −0.6pp
+  vs Feint (CI −4.3 to +3.0); `merlin_v1` +4.4pp, `merlin_plan` +2.5pp.
+  Peeks roughly doubled, timeouts and mean distance lower (22.6 vs 26.5
+  blocks). Spawn-side bias was much larger (left −22.2pp vs −9.3pp).
+- `pilot-20261217-023240-scen-tactical-shards8`: all 23 scenarios on
+  tactical, 64 rounds × 2 profiles, 3,072 bouts. Merlin 80.0% vs Feint
+  79.8% (+0.2pp, CI −1.9 to +2.3). Merlin gains: `player_pounce` +14.1pp,
+  `erratic_mobile` +12.5pp, `hp_disadvantage` +8.6pp. Feint gains:
+  `raider_cutoff` −14.1pp (CI −25.9 to −2.2), `raider_open` −9.4pp,
+  `player_strafe` −8.6pp.
+- Focused head-to-heads, 4,000 bouts each (500/server):
+  - `pilot-20261217-023802-focus-standard-shards8`: Feint 1684 – Merlin
+    1682, 634 draws (50.0% each).
+  - `pilot-20261217-024105-focus-tactical-shards8`: Merlin 1812 – Feint
+    1710, 478 draws (Merlin 51.3%). Merlin led `castle` 53.2%, `spans` 51.5%,
+    `towers` 51.5%; Feint led `ramparts` 51.1%.
+  - `pilot-20261217-024333-focus-tactical-plan-shards8`: Feint 1820 –
+    `merlin_plan` 1788, 392 draws (Feint 50.4%). Plan led `castle` 50.6%,
+    `spans` 51.2%, `towers` 52.0%; Feint led `ramparts` 55.5%.
+- Tactical set compresses Feint's overall edge and rewards positioning;
+  base Merlin is the strongest Merlin variant overall, with `merlin_plan`
+  slightly stronger on three tactical layouts but much weaker on `ramparts`.
+
+## 2026-12-17 03:08 — Merlin: draw footwork and full-body exposure
+
+- Changes: `merlin` keeps `merlin_v1` as its predecessor. Added full-body
+  firing exposure checks, short lateral steps that preserve a draw, short-lane
+  steps for one-block gaps, a walkable return-to-cover score for firing spots
+  and covered routes for longer flanks. Cover selection favors a deeper
+  protected tuck for meals. During eating, `tuck` keeps its deadline alive so
+  the original approach timeout no longer expires in cover. Added observer-side
+  exposure telemetry (`exposedSamples`, `idleExposedSamples`, `clippedSamples`,
+  `longestExposedIdle`, `closeShots`, `coveredFlanks`). Added GameTests
+  `merlin_footwork`, `merlin_shadow` and `merlin_corridor`; a meal test was
+  deferred after it reached an intended aggressive lane.
+- `pilot-20261217-025305`: 3,072 direct bouts on all 32 arenas (1,024 per
+  pairing, side-swapped rematches). Merlin 451–402–171 vs `merlin_v1`
+  (52.39% score, paired 95% CI 49.92–54.87; tactical 51.27% CI 48.24–54.30,
+  standard 53.52% CI 49.61–57.42). Merlin 431–445–148 vs Feint (49.32% CI
+  46.57–52.07; tactical 51.66% CI 47.87–55.45, standard 46.97% CI
+  43.00–50.95). On tactical layouts: castle 53.12%, ramparts 52.73%, spans
+  46.88%, towers 53.91% (Merlin vs Feint).
+- Exposure in direct play fell while close-range output held: vs `merlin_v1`
+  idle-exposed share 14.65% vs 19.53%, mean longest exposed idle 14.4 vs 20.8
+  ticks, close-shot share 31.73% vs 31.60%. Vs Feint: idle 13.85% vs 22.17%,
+  longest idle 13.2 vs 21.5 ticks, close shots 29.24% vs 27.62%. Planning
+  averaged 24.15 vs 17.28 µs/tick vs `merlin_v1` and 22.50 vs 14.48 vs Feint.
+- `pilot-20261217-025325`: 8 scenarios × 64 rounds/profile from the tactical
+  and standard sets, 1,024 bouts/profile. Merlin 82.5%, `merlin_v1` 81.2%,
+  Feint 81.5%; paired vs `merlin_v1` +1.32pp (CI −1.3 to +3.9), vs Feint
+  +0.98pp (CI −1.6 to +3.6). Combined idle-exposed share 14.59% vs 21.21%
+  (`merlin_v1`) and 21.64% (Feint); close-shot share 55.79% vs 56.32% and
+  54.92%. Scenario score on tactical maps 79.04% vs 79.82% (`merlin_v1`) and
+  76.82% (Feint); standard 84.53% vs 81.95% and 84.30%.
+- Decision: keep Feint as default and `merlin` experimental. Footwork and
+  body protection cut exposed idle time across both harnesses and improved
+  the direct matchup vs `merlin_v1`, but the confidence intervals cross zero
+  against Feint overall and Merlin still trails on standard maps.
+  Follow-up: give `merlin_meal` a deterministic stance/health setup before
+  re-enabling it. All 67 registered GameTests passed; that meal test is not
+  registered.

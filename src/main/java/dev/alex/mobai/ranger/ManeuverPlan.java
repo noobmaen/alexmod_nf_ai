@@ -16,7 +16,7 @@ import net.minecraft.world.phys.Vec3;
  * route always hands the tick back to the ordinary fighting controller. */
 final class ManeuverPlan {
     private enum Intent { ESCAPE, LANE, INITIATIVE }
-    private record Option(BlockPos feet, double score) {}
+    private record Option(BlockPos feet, double score, boolean window) {}
     private static final int[] HEIGHTS = {0, 1, -1, 2, -2, -3, -4, -5};
     private final AperturePlan aperture = new AperturePlan();
     private final BreakoutPlan breakout = new BreakoutPlan();
@@ -44,6 +44,10 @@ final class ManeuverPlan {
 
     boolean jumpPeeking(int now) { return now < jumpUntil; }
 
+    boolean committed(int now) {
+        return intent != null || breakout.active() || jumpPeeking(now) || now < drawUntil;
+    }
+
     void released(Ranger mob) {
         if (intent != null) stop(mob);
         drawUntil = 0;
@@ -68,7 +72,7 @@ final class ManeuverPlan {
                 return true;
             }
         }
-        if (mob.profile() == RangerProfile.EDGE_ROTATE_BREAKOUT && intent == null
+        if (mob.profile().has(RangerProfile.Trait.BREAKOUT) && intent == null
                 && breakout.tick(level, mob, sight, opponent, movement)) {
             aperture.reset();
             return true;
@@ -116,6 +120,7 @@ final class ManeuverPlan {
         if (now < drawUntil && sight.unseen == 0 && gap > 2.8 && !mob.isSprinting()
                 && !mob.getMainHandItem().is(Items.IRON_SWORD) && !memory.obstructedRepeatedly()) {
             mob.exchanges.action = "followup";
+            movement.drawStep(level, mob, sight, charge, 0, true);
             return true;
         }
         if (danger) {
@@ -157,14 +162,10 @@ final class ManeuverPlan {
             // interpret our own concealment alone as the opponent escaping.
             if (risk < 5 && !memory.stalled()) return false;
         }
-        boolean deficit = profile.guardsDeficit() && mob.getTarget() != null
-                && !mob.stance().pressuring()
-                && mob.getHealth() * mob.getTarget().getMaxHealth()
-                    < mob.getTarget().getHealth() * mob.getMaxHealth();
-        boolean lane = profile.avoidsLanes() && !deficit
+        boolean lane = profile.avoidsLanes()
                 && (failedWindow || risk >= 9 || risk >= 5 && (opponent.stationary() || !memory.mobileDuel())
                 || opponent.stationary() && memory.stalled() && (sight.unseen > 25 || sight.partialTicks > 0));
-        boolean press = profile.initiative() && !deficit && memory.leadAge() >= 30
+        boolean press = profile.initiative() && memory.leadAge() >= 30
                 && (sight.unseen > 30 || sight.partialTicks > 10 || memory.stalled() || memory.leadAge() >= 60);
         if ((lane || press) && now >= nextFlank && mob.onGround() && mob.getFoodData().hasEnoughFood()
                 && (!ready || memory.obstructedRepeatedly()) && !(charge >= 12 && sight.unseen < 28 && !memory.stalled())) {
@@ -207,8 +208,7 @@ final class ManeuverPlan {
     private void stop(Ranger mob) {
         if (mob.getNavigation().getPath() == path) mob.getNavigation().stop();
         if (escaping()) {
-            boolean stillClose = mob.profile().tenaciousEscape() && mob.getTarget() != null
-                    && mob.distanceToSqr(mob.getTarget()) <= 6 * 6;
+            boolean stillClose = mob.profile().tenaciousEscape() && mob.exchanges.recentlyClose(mob);
             if (stillClose) {
                 // A pursuer that is still close must not get a free pause while
                 // the ranger stops to redraw. Re-plan the escape immediately.
@@ -272,7 +272,7 @@ final class ManeuverPlan {
                     end = next;
                 }
                 if (rim.getY() - end.getY() >= 2 && Vec3.atBottomCenterOf(end).distanceTo(seen) > initial + 2) {
-                    choices.add(new Option(end, 40));
+                    choices.add(new Option(end, 40, false));
                 }
             }
         }
@@ -288,29 +288,38 @@ final class ManeuverPlan {
                 double gap = end.distanceTo(seen);
                 if (escape && gap < initial + 2 || !escape && gap < 6) continue;
                 double score;
+                boolean window = false;
                 if (escape) {
                     // A lateral exit from a dead end is often better than the
-                    // most distant parapet. Prefer room for a second move and,
-                    // for breakaway trials, a corner that breaks their sight.
-                    score = gap - distance * 0.25 + 2.5 * exits(level, mob, pos);
-                    if (mob.profile().breaksEscapeSight()
-                            && !PositionQuery.clearSight(level, mob, end, seen)) score += 4.0;
+                    // most distant parapet. Prefer room for a second move.
+                    score = gap - distance * 0.25 + 2.5 * Vantage.exits(level, mob, pos);
                 } else {
                     if (wide && ExchangeMemory.sameLane(seen, eye, end)) continue;
                     double lateral = offset.dot(across);
                     boolean clear = PositionQuery.clearSight(level, mob, end, seen);
-                    boolean window = clear && RangerBow.preview(level, mob, end, sight);
+                    window = clear && RangerBow.preview(level, mob, end, sight);
                     score = (window ? 12 : clear ? 4 : 0) - Math.abs(gap - 11) * 0.6
                             + Math.abs(lateral) * (wide ? 0.8 : 0.35) + lateral * 0.12
                             - distance * 0.32 - mob.exchanges.risk(end, seen) * 2;
                     if (sight.cover != null && PositionQuery.clearSight(level, mob, end, sight.cover)) score += 5;
                     if (!clear && RangerPlan.lowerExposed(level, mob, end.subtract(0, mob.getEyeHeight(), 0), seen)) score -= 8;
                 }
-                choices.add(new Option(pos, score));
+                choices.add(new Option(pos, score, window));
                 break;
             }
         }
         choices.sort(Comparator.comparingDouble(Option::score).reversed());
+        if (!escape && mob.profile().has(RangerProfile.Trait.FOOTWORK) && sight.last.bow()
+                && choices.size() > 1 && budget.requestTacticalSearch(true)) {
+            // Only pay for the detailed reverse view on the short list.
+            for (int i = 0; i < Math.min(5, choices.size()); i++) {
+                Option option = choices.get(i);
+                if (!option.window) continue;
+                Vec3 end = Vec3.atBottomCenterOf(option.feet);
+                choices.set(i, new Option(option.feet, option.score + Vantage.returnLane(level, mob, sight, end), true));
+            }
+            choices.sort(Comparator.comparingDouble(Option::score).reversed());
+        }
         side = -side;
         for (int i = 0; i < Math.min(4, choices.size()); i++) {
             if (i > 0 && !budget.requestWalk()) break;
@@ -332,15 +341,6 @@ final class ManeuverPlan {
             return true;
         }
         return false;
-    }
-
-    private static int exits(ServerLevel level, Ranger mob, BlockPos pos) {
-        int count = 0;
-        for (Direction dir : Direction.Plane.HORIZONTAL) {
-            BlockPos step = pos.relative(dir);
-            if (PositionQuery.canStand(level, mob, step) && PositionQuery.canStand(level, mob, step.relative(dir))) count++;
-        }
-        return count;
     }
 
     private static Vec3 descent(ServerLevel level, Ranger mob, Vec3 seen) {

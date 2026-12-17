@@ -8,9 +8,10 @@ cd "$(dirname "$0")/.."
 shards=8
 rounds="${ROUNDS:-256}"
 mode="${MODE:-ranger}"
-profiles="${PROFILES:-edge_peek,edge_rotate,edge_rotate_steady,edge_rotate_flip,edge_rotate_deep,edge_rotate_deep_steady,edge_rotate_deep_flip,edge_rotate_deep_hold}"
+profiles="${PROFILES:-edge_rotate_kestrel,edge_rotate_falcon_feint,merlin}"
 melee="${MELEE:-rush,cover,edge}"
 scenarios="${SCENARIOS:-}"
+mapset="${MAPSET:-standard}"
 traces="${TRACES:-true}"
 ticks="${TICKS:-1600}"
 concurrent="${CONCURRENT:-16}"
@@ -34,7 +35,7 @@ for ((i = 0; i < shards; i++)); do
     ./gradlew "runTournamentShard$i" --no-configuration-cache -x compileJava -x processResources \
         -PrunDir="$parent/shard-$i" \
         -Prounds="$rounds" -Pmode="$mode" -Pprofiles="$profiles" \
-        -Pscenarios="$scenarios" \
+        -Pscenarios="$scenarios" -Pmapset="$mapset" \
         -Ptraces="$traces" \
         -PrangerBread="${RANGER_BREAD:-true}" \
         -Psprint="$sprint" -Ptickrate="$tickrate" \

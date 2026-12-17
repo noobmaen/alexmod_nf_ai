@@ -5,6 +5,11 @@ default ranger, **Falcon Feint**, shoots from cover, dodges arrows and
 switches to a sword as it closes on a vulnerable opponent. You can fight it yourself or run
 automated matches between AI profiles.
 
+Try the experimental **Merlin** planner with `/alexai fight merlin` on the
+play server. It estimates where an opponent could reappear, compares short
+sequences of moves and learns how that opponent responds during the encounter.
+See [Merlin and its controls](docs/ranger.md#merlin).
+
 Minecraft Java 26.4 · NeoForge 26.4.0.31-beta · Java 25
 
 ## Try the ranger in your world

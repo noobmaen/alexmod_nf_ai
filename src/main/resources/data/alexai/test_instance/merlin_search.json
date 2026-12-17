@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:merlin_search",
+  "environment": "alexai:merlin_search",
+  "structure": "alexai:field",
+  "max_ticks": 70
+}

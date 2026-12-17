@@ -51,7 +51,7 @@ final class BlindDescent {
     /** Null for ordinary movement, the original path for a forced crossing. */
     static Path bypass(ServerLevel level, Ranger mob, Path path, Vec3 seen) {
         if (path == null || !path.canReach() || path.isDone()
-                || mob.profile() == RangerProfile.EDGE_ROTATE_BOUND_DIRECT) return null;
+                || mob.profile().has(RangerProfile.Trait.DIRECT_DESCENT)) return null;
         int start = Math.max(1, path.getNextNodeIndex());
         int end = Math.min(start + 12, path.getNodeCount());
         for (int i = start; i < end; i++) {

@@ -9,7 +9,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
 
@@ -22,7 +21,6 @@ final class RangerPlan {
     private int nextPlan;
     private int retreatUntil;
     private int nextRetreat;
-    private int nextJump;
     private int nextDodgeScan;
     private int dodgeUntil;
     private int nextDodgePlan;
@@ -34,6 +32,7 @@ final class RangerPlan {
     private boolean hunting;
     private OpponentModel model;
     private boolean persistentModel;
+    private DrawFootwork footwork;
     private final BenchmarkPlan benchmark = new BenchmarkPlan();
     private int erraticAction;
     private int erraticUntil;
@@ -49,18 +48,22 @@ final class RangerPlan {
         regions = null;
         hunting = false;
         failed.clear();
-        // The default profiles keep the pre-model reset semantics: a plan
-        // change forgets the observed cadence. The adaptive profiles opt in.
+        // Local attempts may reset but observed enemy timing belongs to the encounter.
         if (model != null && !persistentModel) model.resetTactics();
     }
 
-    /** Persistent observations, owned by the goal rather than this plan. */
-    void model(OpponentModel model, boolean persistent) {
+    /** Persistent observations belong to the encounter, not this route. */
+    void model(OpponentModel model, RangerProfile profile) {
         this.model = model;
-        this.persistentModel = persistent;
+        persistentModel = profile.modelsOpponent();
+        footwork = profile.has(RangerProfile.Trait.FOOTWORK) ? new DrawFootwork() : null;
     }
 
-    /** Set by the hunter profile while it deliberately presses instead of peeking. */
+    boolean drawStep(ServerLevel level, Ranger mob, SightHistory sight, int charge, int cooldown, boolean holding) {
+        return footwork != null && footwork.tick(level, mob, sight, charge, cooldown, holding);
+    }
+
+    /** A finishing stance can temporarily give up a protected peek. */
     void hunting(boolean value) {
         hunting = value;
     }
@@ -69,17 +72,8 @@ final class RangerPlan {
         return hunting;
     }
 
-    void released() {
-        if (model != null) model.onRelease();
-    }
-
     boolean wantsMelee() {
         return tactics != null && tactics.wantsMelee();
-    }
-
-    /** The next planned retreat sprint would begin now if the bow were lowered. */
-    boolean retreatDue(int now) {
-        return mode == Mode.RETREAT && now >= nextRetreat;
     }
 
     /** Returns true when the ranger commits to running instead of drawing. */
@@ -89,14 +83,11 @@ final class RangerPlan {
         if (bench == BenchmarkStyle.BAIT || bench == BenchmarkStyle.SUSTAIN || bench == BenchmarkStyle.FEIGN) {
             return benchmark.tick(level, mob, sight, this);
         }
-        if (mob.profile().advances()) return advance(level, mob, sight);
         if (mob.profile().erratic()) return erratic(level, mob, sight);
-        if (mob.profile().orbits()) return orbit(mob, sight);
-        LivingEntity lurking = mob.getTarget();
-        boolean poised = sight.unseen <= mob.profile().rusherPoiseTicks()
+        boolean poised = sight.unseen <= SightHistory.RUSH_MEMORY
                 && mob.exchanges.rushesMelee();
-        if (mob.profile().shootsRushers() && !blocked && lurking != null && mob.onGround()
-                && (sight.unseen == 0 ? !lurking.isHolding(Items.BOW) || mob.exchanges.rushesMelee() : poised)) {
+        if (mob.profile().shootsRushers() && !blocked && sight.last != null && mob.onGround()
+                && (poised || sight.unseen == 0 && !sight.last.bow())) {
             double gap = mob.getEyePosition().distanceTo(sight.lastSeen);
             // Stand and shoot an opponent who brought a sword to a bow fight.
             // A short blind gap keeps the bow drawn at the last sighting, so
@@ -112,7 +103,7 @@ final class RangerPlan {
         if (mob.profile().tactical()) {
             if (tactics == null) tactics = new TacticalPlan();
             if (model == null) model = new OpponentModel();
-            if (model.rangedOpponent(mob, sight, mob.getTarget(), sight.unseen == 0)) {
+            if (model.ranged()) {
                 return tactics.tick(level, mob, sight, cooldown, this, model);
             }
         }
@@ -183,7 +174,7 @@ final class RangerPlan {
         }
         // A prolonged blind search can cycle around the same obstacle. Only
         // then spend the larger path budget on an unvisited vantage point.
-        if (mob.profile() == RangerProfile.PLANNER_GLOBAL || mob.profile().sweeps() && sight.unseen > 60) {
+        if (mob.profile().has(RangerProfile.Trait.GLOBAL) || mob.profile().sweeps() && sight.unseen > 60) {
             if (regions == null) regions = new RegionPlan();
             BlockPos region = regions.choose(level, mob, sight, mode == Mode.RETREAT, range);
             if (region != null) {
@@ -238,10 +229,6 @@ final class RangerPlan {
      */
     private boolean dodge(ServerLevel level, Ranger mob) {
         int now = mob.tickCount;
-        // A fully charged arrow is worth more than a sidestep while healthy:
-        // release first, then resume evading.
-        if (mob.profile().shootFirst() && mob.isUsingItem() && mob.getTicksUsingItem() >= 18
-                && mob.getHealth() > mob.getMaxHealth() * 0.4F) return false;
         if (now >= nextDodgeScan) {
             nextDodgeScan = now + 2;
             Vec3 escape = incomingArrow(level, mob);
@@ -280,6 +267,7 @@ final class RangerPlan {
             if (tick < 0 || tick > 14) continue;
             Vec3 miss = relative.subtract(velocity.scale(tick));
             if (miss.horizontalDistanceSqr() > 2.2 * 2.2 || miss.length() > 2.4) continue;
+            if (!PositionQuery.clearSight(level, mob, mob.getEyePosition(), arrow.position())) continue;
             best = Math.min(best, tick);
         }
         return best;
@@ -314,64 +302,6 @@ final class RangerPlan {
             best = escape;
         }
         return best;
-    }
-
-    /**
-     * Evasive advance: keep a lateral offset from the target, flip direction,
-     * jump periodically, and sprint in bursts while still drawing between them.
-     */
-    private boolean advance(ServerLevel level, Ranger mob, SightHistory sight) {
-        int now = mob.tickCount;
-        if (now >= nextTurn) {
-            side = -side;
-            nextTurn = now + 16 + mob.getRandom().nextInt(18);
-        }
-        if (now >= nextPlan) {
-            LivingEntity target = mob.getTarget();
-            Vec3 goal = target != null ? target.position() : sight.lastSeen;
-            if (goal != null) {
-                Vec3 flat = goal.subtract(mob.position()).horizontal();
-                if (flat.lengthSqr() > 0.01) {
-                    Vec3 lateral = new Vec3(-flat.z, 0, flat.x).normalize()
-                            .scale(side * (2 + mob.getRandom().nextDouble() * 2));
-                    Vec3 dest = goal.add(lateral);
-                    mob.getNavigation().moveTo(dest.x, goal.y, dest.z, 1.2);
-                }
-            }
-            nextPlan = now + 8;
-        }
-        if (mob.onGround() && now >= nextJump) {
-            mob.getJumpControl().jump();
-            nextJump = now + 20 + mob.getRandom().nextInt(25);
-        }
-        return (now % 60) < 24;
-    }
-
-    /**
-     * Close orbit: hold a 4-11 block band, strafe on a circle, and sprint only
-     * when the opponent is too close or too far.
-     */
-    private boolean orbit(Ranger mob, SightHistory sight) {
-        int now = mob.tickCount;
-        Vec3 relative = sight.lastSeen.subtract(mob.position()).horizontal();
-        double distance = relative.length();
-        if (distance < 0.01) return false;
-        if (now >= nextTurn) {
-            side = -side;
-            nextTurn = now + 14 + mob.getRandom().nextInt(14);
-        }
-        if (now >= nextPlan) {
-            Vec3 forward = relative.normalize();
-            Vec3 lateral = new Vec3(-forward.z, 0, forward.x);
-            Vec3 dest = sight.lastSeen.subtract(forward.scale(6)).add(lateral.scale(side * 3.5));
-            mob.getNavigation().moveTo(dest.x, mob.getY(), dest.z, 1.1);
-            nextPlan = now + 8;
-        }
-        if (mob.onGround() && now >= nextJump && distance < 10) {
-            mob.getJumpControl().jump();
-            nextJump = now + 24 + mob.getRandom().nextInt(22);
-        }
-        return distance < 4 || distance > 14;
     }
 
     /**
@@ -457,7 +387,7 @@ final class RangerPlan {
                 }
                 if (mode == Mode.REPOSITION) {
                     score += clear ? 14 : -18;
-                    if (!clear && mob.profile() != RangerProfile.EDGE_ROTATE_BOUND_DIRECT
+                    if (!clear && !mob.profile().has(RangerProfile.Trait.DIRECT_DESCENT)
                             && lowerExposed(level, mob, Vec3.atBottomCenterOf(pos), sight.lastSeen)) score -= 12;
                 }
                 // Low cover screens the body while leaving the eyes clear.
@@ -583,7 +513,12 @@ final class RangerPlan {
         var navigation = mob.getNavigation();
         Path path = null;
         boolean detour = false;
-        if (best != null && mob.profile() == RangerProfile.EDGE_ROTATE_PATHFINDER
+        // A flank or an approach to a post can cross an entire courtyard.
+        // Compare an occluded route for these committed moves, leaving short
+        // local strafes and the normal forward push on the fast path.
+        boolean flank = footwork != null && mode == null && mob.exchanges.sight.last != null
+                && mob.exchanges.sight.last.bow() && !mob.exchanges.rushesMelee();
+        if (best != null && (flank || mob.profile().has(RangerProfile.Trait.COVERED_PATH))
                 && danger != null && best.distSqr(mob.blockPosition()) >= 36
                 && mode != Mode.RETURN && mode != Mode.CIRCLE
                 && SpatialIndex.of((ServerLevel) mob.level()).requestTacticalSearch(true)) {
@@ -601,6 +536,7 @@ final class RangerPlan {
             return false;
         }
         mob.concealedRoute = detour ? navigation.getPath() : null;
+        if (flank && detour) mob.metrics().coveredFlanks++;
         failed.clear();
         return true;
     }

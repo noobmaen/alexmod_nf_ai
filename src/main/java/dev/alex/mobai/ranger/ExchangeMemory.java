@@ -1,9 +1,9 @@
 package dev.alex.mobai.ranger;
 
 import java.util.ArrayDeque;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 
@@ -18,12 +18,20 @@ public final class ExchangeMemory {
         public int slipSprints, slipWalks, slipVaults;
         public int leadShots, longestLeadDrought, blockedShots;
         public int weakShots, weakHits, weakChargeTicks;
-        public int weakEscapeShots, weakWindowShots, weakEvadeShots, weakLethalShots, weakKnockbackShots;
+        public int weakLethalShots;
         public float weakDamage, contactDamage, recoveredDuringLead;
         public int commits, connected, disengages, pursuitTicks, pursuitRoutes, pursuitFailures;
         public int swordSwitches, bowReturns, quickReturns;
         public float swordDamage, arrowDamage;
+        public int forecasts, alternatives, decisions, relocations, routeRejects, pursuitVetoes, interceptChoices;
+        public int reactionSamples, mealDeferrals, partialSightTicks;
+        public int drawSteps, coverCorrections, coveredFlanks;
+        public int exposedSamples, idleExposedSamples, clippedSamples, longestExposedIdle, closeShots;
     }
+
+    public record Decision(int tick, String situation, String selected, double draw, Double intercept,
+                           Double relocate, double confidence, double rushProbability, int hypotheses) {}
+    Decision decision;
 
     private record Lane(Vec3 observer, Vec3 exposed, int tick, float cost) {
         boolean matches(Vec3 eye, Vec3 opponent) {
@@ -33,10 +41,14 @@ public final class ExchangeMemory {
     private final ArrayDeque<Lane> lanes = new ArrayDeque<>();
     private final ArrayDeque<Lane> replies = new ArrayDeque<>();
     final Metrics metrics = new Metrics();
+    final SightHistory sight = new SightHistory();
+    final OpponentModel opponent = new OpponentModel();
+    private int lastLandedHit;
     String action = "normal";
     private Vec3 seen;
     private int seenAt;
     private int contactUntil;
+    private boolean hurtInContact;
     private Vec3 releasedFrom;
     private Vec3 releasedAt;
     private int releaseTick;
@@ -46,7 +58,6 @@ public final class ExchangeMemory {
     private float meleeDealt = 6;
     private boolean bow;
     private boolean rushing;
-    private boolean chargingMelee;
     private boolean mobileDuel;
     private int leadAge;
     private int dry;
@@ -55,25 +66,39 @@ public final class ExchangeMemory {
     private boolean initiative;
     private boolean weakPending;
 
-    void observe(Ranger mob, LivingEntity target, SightHistory sight, boolean landed, OpponentModel opponent) {
+    /** The only update of encounter evidence, before any movement or item
+     * controller runs. Health and damage events are public even in cover. */
+    boolean observe(ServerLevel level, Ranger mob, LivingEntity target) {
         int now = mob.tickCount;
+        boolean landed = mob.getLastHurtMob() == target && mob.getLastHurtMobTimestamp() != lastLandedHit;
+        if (landed) {
+            lastLandedHit = mob.getLastHurtMobTimestamp();
+            mob.positions.recordHitDealt(now);
+            opponent.onHit();
+        }
+        Vec3 point = mob.distanceToSqr(target) <= Ranger.SIGHT * Ranger.SIGHT
+                ? RangerBow.aimPoint(level, mob, mob.getEyePosition(), target) : null;
+        if (point == null) sight.loseSight(level, mob);
+        else sight.observe(mob, target, point);
+        if (sight.partialTicks > 0) metrics.partialSightTicks++;
+        float hp = target.getHealth();
+        opponent.observe(mob, hp / Math.max(1, target.getMaxHealth()), sight);
+        mob.stance().update(mob.getHealth(), mob.getMaxHealth(), hp, target.getMaxHealth());
         action = "normal";
         while (!lanes.isEmpty() && now - lanes.getFirst().tick > 180) lanes.removeFirst();
         while (!replies.isEmpty() && now - replies.getFirst().tick > 100) replies.removeFirst();
         if (sight.unseen == 0) {
             seen = sight.lastSeen;
             seenAt = now;
-            armor = (float) target.getAttributeValue(Attributes.ARMOR);
-            bow = target.isHolding(Items.BOW);
+            armor = sight.last.armor();
+            bow = sight.last.bow();
             Vec3 delta = seen.subtract(mob.getEyePosition());
             // A closing opponent can switch to a sword at the last moment, so
             // closing speed, not sprinting or the item in hand, shows the rush.
-            rushing = !target.isUsingItem()
+            rushing = !sight.last.using()
                     && sight.motion.dot(delta.horizontal().normalize()) < -0.12;
-            chargingMelee = rushing;
             if (delta.lengthSqr() <= 4 * 4) contactUntil = now + 30;
         }
-        float hp = target.getHealth();
         if (landed && theirHealth > hp) {
             var source = target.getLastDamageSource(4);
             if (source != null && source.getEntity() == mob && source.getDirectEntity() == mob) {
@@ -102,6 +127,7 @@ public final class ExchangeMemory {
         boolean hitLane = risk(mob.getEyePosition(), sight.lastSeen) >= 5;
         mobileDuel = mob.profile().selective() && bow && !hitLane
                 && !opponent.stationary() && !(armor >= 6 && rushing) && !stalled();
+        return point != null;
     }
 
     void flanked(boolean press, int tick) {
@@ -109,23 +135,17 @@ public final class ExchangeMemory {
         followupUntil = tick + 35;
     }
 
-    void weakShot(Ranger mob, String trigger, int charge) {
+    void weakShot(Ranger mob, int charge) {
         shot(mob);
         weakPending = true;
         metrics.weakShots++;
         metrics.weakChargeTicks += charge;
-        switch (trigger) {
-            case "escape" -> metrics.weakEscapeShots++;
-            case "window" -> metrics.weakWindowShots++;
-            case "evade" -> metrics.weakEvadeShots++;
-            case "lethal" -> metrics.weakLethalShots++;
-            case "knockback" -> metrics.weakKnockbackShots++;
-            default -> { }
-        }
+        metrics.weakLethalShots++;
     }
 
     void shot(Ranger mob) {
         int tick = mob.tickCount;
+        opponent.onRelease();
         weakPending = false;
         releasedFrom = mob.getEyePosition();
         releasedAt = seen;
@@ -145,7 +165,10 @@ public final class ExchangeMemory {
     }
 
     void hurt(Ranger mob, float cost, boolean projectile) {
-        if (mob.tickCount <= contactUntil) metrics.contactDamage += cost;
+        if (mob.tickCount <= contactUntil) {
+            hurtInContact = true;
+            metrics.contactDamage += cost;
+        }
         if (!projectile) {
             meleeTaken = Math.max(4, cost);
             return;
@@ -181,10 +204,13 @@ public final class ExchangeMemory {
 
     /** A favourable ranged lead is not permission to trade at contact. */
     boolean canTrade(Ranger mob) {
-        float hit = Math.min(meleeDealt, Math.max(2, 6 - armor * 0.19F));
+        float hit = expectedHit();
         return theirHealth <= hit || Math.ceil(theirHealth / hit) * 20 + 6
                 < Math.ceil(mob.getHealth() / meleeTaken) * 13;
     }
+
+    float expectedHit() { return Math.min(meleeDealt, Math.max(2, 6 - armor * 0.19F)); }
+    float expectedLoss() { return meleeTaken; }
 
     boolean threatens(Ranger mob, SightHistory sight) {
         if (seen == null || sight.unseen > 22 || canTrade(mob)) return false;
@@ -198,11 +224,15 @@ public final class ExchangeMemory {
     }
 
     int leadAge() { return leadAge; }
+    boolean hurtInContact() { return hurtInContact; }
     boolean mobileDuel() { return mobileDuel; }
     boolean armoredRush() { return rushing && armor >= 6; }
     boolean armoredArcher() { return bow && armor >= 6 && !rushing; }
-    boolean chargingMelee() { return chargingMelee; }
-    boolean rushesMelee() { return chargingMelee || armoredRush(); }
+    boolean recentlyClose(Ranger mob) {
+        return seen != null && mob.tickCount - seenAt <= SightHistory.RUSH_MEMORY
+                && mob.getEyePosition().distanceToSqr(seen) <= 36;
+    }
+    boolean rushesMelee() { return rushing; }
     boolean obstructedRepeatedly() { return blocked >= 3; }
     boolean stalled() { return blocked >= 3 || dry >= 70; }
 }

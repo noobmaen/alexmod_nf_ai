@@ -29,4 +29,25 @@ public final class BodySight {
         }
         return null;
     }
+
+    /** Estimate exposed area at a standing point. Use the projected width of
+     * the square hitbox, so a diagonal view can still catch a shoulder.
+     * This is a risk estimate, not proof of concealment like CoverMemory.hides. */
+    public static double exposure(ServerLevel level, PathfinderMob mob, Vec3 observer, Vec3 feet) {
+        Vec3 front = feet.subtract(observer).horizontal().normalize();
+        // The extreme points of a square as seen diagonally are opposite
+        // corners. Projecting the diagonal onto a perpendicular line can
+        // put the sample *outside* the hitbox at oblique angles.
+        Vec3 side = new Vec3(-Math.signum(front.z), 0, Math.signum(front.x)).scale(mob.getBbWidth() * 0.48);
+        double height = mob.getBbHeight();
+        int exposed = 0;
+        for (int i = -1; i <= 1; i++) {
+            Vec3 column = feet.add(side.scale(i));
+            int weight = i == 0 ? 2 : 1;
+            if (PositionQuery.clearSight(level, mob, observer, column.add(0, 0.12, 0))) exposed += weight;
+            if (PositionQuery.clearSight(level, mob, observer, column.add(0, height * 0.5, 0))) exposed += weight * 2;
+            if (PositionQuery.clearSight(level, mob, observer, column.add(0, mob.getEyeHeight(), 0))) exposed += weight;
+        }
+        return exposed / 16.0;
+    }
 }

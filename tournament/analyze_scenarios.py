@@ -205,6 +205,25 @@ def main():
         for candidate, cell in overall.items():
             print(f"{candidate:{width}}" + "".join(f"{cell['metrics'].get(k, 0):{len(k) + 2}.2f}" for k in keys))
         print()
+    if any(cell["metrics"].get("forecasts") for cell in overall.values()):
+        print("## Merlin planning per bout")
+        keys = ("forecasts", "alternatives", "decisions", "interceptChoices", "pursuitVetoes",
+                "relocations", "routeRejects", "reactionSamples", "mealDeferrals", "partialSightTicks")
+        print(f"{'candidate':{width}}" + "".join(f"{key:>{len(key) + 2}}" for key in keys))
+        for candidate, cell in overall.items():
+            print(f"{candidate:{width}}" + "".join(f"{cell['metrics'].get(k, 0):{len(k) + 2}.2f}" for k in keys))
+        print()
+    if any("exposedSamples" in cell["metrics"] for cell in overall.values()):
+        print("## Positioning (two-tick samples, idle and clipped as shares of exposed samples)")
+        print(f"{'candidate':{width}}{'exposed/bout':>14}{'idle':>10}{'clipped':>10}{'steps/bout':>13}{'adjust/bout':>13}")
+        for candidate, cell in overall.items():
+            m = cell["metrics"]
+            n = m.get("exposedSamples", 0)
+            idle = m.get("idleExposedSamples", 0) / n if n else 0
+            clipped = m.get("clippedSamples", 0) / n if n else 0
+            print(f"{candidate:{width}}{n:14.2f}{idle:10.1%}{clipped:10.1%}"
+                  f"{m.get('drawSteps', 0):13.2f}{m.get('coverCorrections', 0):13.2f}")
+        print()
     if platform_table is not None:
         print()
         print("## Score by starting spawn platform")

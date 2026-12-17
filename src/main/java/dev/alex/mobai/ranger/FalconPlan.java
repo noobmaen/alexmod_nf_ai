@@ -4,19 +4,17 @@ import dev.alex.mobai.ai.CoverEdge;
 import dev.alex.mobai.ai.SpatialIndex;
 import dev.alex.mobai.ai.tactical.Pursuit;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 
 /** Per-opponent commitment, layered over Kestrel. RANGED hands movement back
  * to the cover/escape planner. FINISH_DRAW protects a short firing window. */
 final class FalconPlan {
-    enum Action { RANGED, FINISH_DRAW, PURSUE, CONTACT }
+    enum Action { RANGED, FINISH_DRAW, OPENING, PURSUE, CONTACT }
 
-    private final Pursuit pursuit = new Pursuit();
+    private final Pursuit pursuit;
+    private final SightHistory sight;
     private final SlipPlan slip = new SlipPlan();
     private boolean committed;
     private boolean connected;
@@ -34,14 +32,15 @@ final class FalconPlan {
     private int failures;
     private int side = 1;
 
-    void observe(LivingEntity target, int now) {
-        pursuit.belief.observe(target, now);
+    FalconPlan(SightHistory sight) {
+        this.sight = sight;
+        pursuit = new Pursuit(sight.belief);
     }
 
     boolean active() { return committed; }
 
     boolean reveal(Ranger mob) {
-        return mob.profile() != RangerProfile.EDGE_ROTATE_FALCON_FEINT
+        return !mob.profile().has(RangerProfile.Trait.LATE_SWITCH)
                 || pursuit.belief.feet().distanceToSqr(mob.position()) < 4.5 * 4.5;
     }
 
@@ -51,15 +50,15 @@ final class FalconPlan {
         return guardSince >= 0 && now - guardSince < 28;
     }
 
-    Action choose(Ranger mob, LivingEntity target, int nextSwing, int nextDraw, boolean noBow) {
+    Action choose(Ranger mob, float health, int nextSwing, int nextDraw, boolean noBow) {
         int now = mob.tickCount;
         var belief = pursuit.belief;
         if (belief.feet() == null) return Action.RANGED;
         int unseen = belief.age(now);
         double gap = belief.feet().distanceTo(mob.position());
-        boolean prime = mob.profile().prime();
-        if (prime && unseen == 0 && !noBow && !committed && gap > 3.5 && gap < 12
-                && target.isBlocking() && pursuit.approaching(mob)) {
+        var target = sight.last;
+        if (unseen == 0 && !noBow && !committed && gap > 3.5 && gap < 12
+                && target.blocking() && pursuit.approaching(mob)) {
             if (guardSince < 0) guardSince = now;
         } else {
             guardSince = -1;
@@ -72,21 +71,17 @@ final class FalconPlan {
             }
             return disengage(mob);
         }
-        // Even the pressure variant won't start a pursuit beyond this range.
         if (!committed && !noBow && gap > 17) return Action.RANGED;
-        boolean contact = mob.isWithinMeleeAttackRange(target);
-        boolean pressure = mob.profile() == RangerProfile.EDGE_ROTATE_FALCON_PRESSURE;
-        boolean selective = mob.profile() == RangerProfile.EDGE_ROTATE_FALCON_SELECTIVE;
-        boolean armored = target.getAttributeValue(Attributes.ARMOR) >= 6;
-        boolean bow = target.isHolding(Items.BOW);
-        boolean meal = target.getUseItem().has(DataComponents.FOOD);
-        boolean lethal = target.getHealth() <= (armored ? 3 : 6);
-        boolean ahead = mob.getHealth() >= target.getHealth() + 4;
+        boolean contact = target.inReach();
+        boolean armored = target.armor() >= 6;
+        boolean meal = target.eating();
+        boolean lethal = health <= (armored ? 3 : 6);
+        boolean ahead = mob.getHealth() >= health + 4;
         // A lightly equipped archer can switch too. Recheck the trade after
         // every hit, especially if a pursuit turns into an armored rush.
         trading = noBow || lethal || mob.exchanges.canTrade(mob)
-                || !armored && mob.getHealth() + (pressure ? 5 : 0) >= target.getHealth();
-        int ready = Math.max(nextSwing - now, target.damageCooldownTime - 10);
+                || !armored && mob.getHealth() >= health;
+        int ready = Math.max(nextSwing - now, target.immunity() - 10);
         int charge = mob.getUseItem().is(Items.BOW) ? mob.getTicksUsingItem() : 0;
         double closing = -belief.motion().dot(belief.feet().subtract(mob.position()).horizontal().normalize());
         double contactTicks = Math.max(0, gap - 3) / Math.max(0.08, closing);
@@ -94,7 +89,7 @@ final class FalconPlan {
         if (waitingForGuard(now)) return Action.FINISH_DRAW;
         // Keep Kestrel's protected peek and return movement rather than
         // stepping out to finish the draw against an armored bow user.
-        if (prime && !committed && !noBow && !meal && gap > 5 && mob.exchanges.armoredArcher()) {
+        if (!committed && !noBow && !meal && gap > 5 && mob.exchanges.armoredArcher()) {
             return Action.RANGED;
         }
 
@@ -117,12 +112,12 @@ final class FalconPlan {
         if (committed) {
             // Don't spend a whole draw matching a retreating opponent's pace.
             // Allow time for the first turn around cover and for knockback.
-            if (prime && now >= closingCheck) {
+            if (now >= closingCheck) {
                 if (gap > 4.5 && gap > previousGap - 1) return disengage(mob);
                 closingCheck = now + 12;
                 previousGap = gap;
             }
-            if (now >= deadline || gap > (pressure ? 19 : 14) || failures >= 2
+            if (now >= deadline || gap > 14 || failures >= 2
                     || (!trading && (gap > 4 || ready > 2)) || !mob.getFoodData().hasEnoughFood()) {
                 return disengage(mob);
             }
@@ -134,22 +129,27 @@ final class FalconPlan {
         if (!counter) {
             if (now < retry || !trading || !mob.getFoodData().hasEnoughFood()
                     || Math.abs(belief.feet().y - mob.getY()) > 2.5) return Action.RANGED;
-            double radius = selective ? 5 : pressure ? 13 : 8;
-            if (lethal || meal || ahead && bow) radius += selective ? 2 : 4;
-            if (gap > radius || selective && !(ahead || lethal || meal)) return Action.RANGED;
-            if (prime && !meal && gap > 5 && (closing < -0.10 || charge >= 8)) return Action.RANGED;
+            double radius = lethal || meal || ahead && target.bow() ? 12 : 8;
+            if (gap > radius || !meal && gap > 5 && (closing < -0.10 || charge >= 8)) return Action.RANGED;
             // Don't throw away a clean shot or run down a prepared sightline.
             double intercept = (gap - 3) / Math.max(0.08, 0.28 + closing);
             int shot = Math.max(0, nextDraw - now) + 20 - charge;
-            boolean aiming = target.getUseItem().is(Items.BOW)
+            boolean aiming = target.draw() > 0
                     && belief.facing().dot(mob.position().subtract(belief.feet()).horizontal().normalize()) > 0.7;
-            if (aiming && target.getTicksUsingItem() + intercept >= 20 && gap > 5
-                    || !meal && !mob.exchanges.stalled() && intercept > shot + (pressure ? 18 : 4)) {
+            if (aiming && target.draw() + intercept >= 20 && gap > 5
+                    || !meal && !mob.exchanges.stalled() && intercept > shot + 4) {
                 return Action.RANGED;
             }
+            // This is a proposal: route selection must not stop navigation
+            // or discard a draw until the competing choices have been scored.
+            return Action.OPENING;
         }
-        commit(mob, (int) (gap * 4) + 16);
+        accept(mob);
         return Action.PURSUE;
+    }
+
+    void accept(Ranger mob) {
+        commit(mob, (int) (pursuit.belief.feet().distanceTo(mob.position()) * 4) + 16);
     }
 
     private void commit(Ranger mob, int duration) {

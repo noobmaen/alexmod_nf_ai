@@ -200,6 +200,12 @@ def main():
             keys = ("escapes", "repeatedLaneHits", "laneShots", "initiativeShots", "longestLeadDrought", "apertureShots")
             print(f"{profile:24} {wins}-{values['rounds'] - wins - draws}-{draws} "
                   + " ".join(f"{k}={metrics[k]:.2f}" for k in keys if k in metrics))
+            exposed = metrics.get("exposedSamples", 0)
+            if exposed:
+                print(f"  exposed: idle={metrics['idleExposedSamples'] / exposed:.1%} "
+                      f"clipped={metrics['clippedSamples'] / exposed:.1%} "
+                      f"draw steps/round={metrics['drawSteps']:.1f} "
+                      f"cover adjustments/round={metrics['coverCorrections']:.1f}")
     if args.platforms:
         for heading, field in (("player", "playerPlatform"), ("ranger", "opponentPlatform")):
             groups = defaultdict(list)

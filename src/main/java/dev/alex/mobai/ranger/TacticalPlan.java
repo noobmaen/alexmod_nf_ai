@@ -49,6 +49,7 @@ final class TacticalPlan {
         }
         if (blind) {
             action = Action.DRAW;
+            if (movement.drawStep(level, mob, sight, charge, cooldown, false)) return false;
             // Pre-charge while crossing a short blind spot, then peek at walking speed.
             return movement.maneuver(level, mob, sight, sight.unseen > 40 && gap > 12, true, 10);
         }
@@ -116,11 +117,13 @@ final class TacticalPlan {
             // misses, resume the ordinary advance to shorten the distance.
             if (mob.getEyeY() >= sight.lastSeen.y - 0.5 && mob.hurtTime == 0) {
                 mob.getNavigation().stop();
+                movement.drawStep(level, mob, sight, charge, cooldown, true);
                 return false;
             }
             push = cooldown > 0;
         }
         boolean sprint = gap > 76 || canAdvance && push;
+        if (!sprint && movement.drawStep(level, mob, sight, charge, cooldown, false)) return false;
         return movement.maneuver(level, mob, sight, sprint, false, range);
     }
 
@@ -134,15 +137,14 @@ final class TacticalPlan {
         if (direction.dot(escape) < 0.75) direction = escape;
         Vec3 end = start.add(direction.scale(2.5));
         if (!CoverEdge.clearWalk(level, mob, start, end)) return false;
-        boolean jump = mob.profile() != RangerProfile.EDGE_ROTATE_GLIDE
-                && CoverEdge.clearWalk(level, mob, start, start.add(direction.scale(4.5)))
+        boolean jump = CoverEdge.clearWalk(level, mob, start, start.add(direction.scale(4.5)))
                 && level.noCollision(mob, mob.getBoundingBox().expandTowards(direction.scale(4.5)).expandTowards(0, 1.3, 0));
         if (jump) {
             mob.getJumpControl().jump();
             mob.jumpSteps++;
         }
         mob.directSteps++;
-        until = mob.tickCount + (jump && mob.profile() == RangerProfile.EDGE_ROTATE_SKIP ? 2 : 5);
+        until = mob.tickCount + 5;
         stepEnd = end;
         mob.edgeStep(end);
         return true;

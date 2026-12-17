@@ -17,7 +17,11 @@ public final class Pursuit {
         public boolean watchesFacing() { return this == GHOST || this == ADAPTIVE; }
     }
 
-    public final OpponentBelief belief = new OpponentBelief();
+    public final OpponentBelief belief;
+
+    public Pursuit() { this(new OpponentBelief()); }
+
+    public Pursuit(OpponentBelief belief) { this.belief = belief; }
     private int retryAngle;
     private boolean predicted;
 

@@ -1,13 +1,27 @@
 package dev.alex.mobai.ranger;
 
 import dev.alex.mobai.ai.PositionQuery;
+import dev.alex.mobai.ai.tactical.OpponentBelief;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 
 /** Per-opponent observations. No player reference or hidden position enters the planner. */
 final class SightHistory {
+    static final int RUSH_MEMORY = 12;
+    final OpponentBelief belief = new OpponentBelief();
+    record Sighting(boolean bow, boolean using, int draw, boolean blocking, boolean eating,
+                    boolean sprinting, float armor, int immunity, boolean inReach) {}
+    Sighting last;
+
+    boolean prepared() {
+        return last != null && last.draw > 0 && unseen <= 32 && last.draw + unseen >= 18;
+    }
+
     Vec3 lastSeen;
     Vec3 lastCenter;
     Vec3 motion = Vec3.ZERO;
@@ -19,8 +33,14 @@ final class SightHistory {
     private int clearTicks;
     private Vec3 delta = Vec3.ZERO;
 
-    void observe(ServerLevel level, Ranger mob, LivingEntity target, Vec3 center) {
-        Vec3 eye = target.getEyePosition();
+    void observe(Ranger mob, LivingEntity target, Vec3 visiblePoint) {
+        belief.observe(target, mob.tickCount);
+        last = new Sighting(target.isHolding(Items.BOW), target.isUsingItem(),
+                target.getUseItem().is(Items.BOW) ? target.getTicksUsingItem() : 0,
+                target.isBlocking(), target.getUseItem().has(DataComponents.FOOD), target.isSprinting(),
+                (float) target.getAttributeValue(Attributes.ARMOR), target.damageCooldownTime,
+                mob.isWithinMeleeAttackRange(target));
+        Vec3 eye = belief.eye();
         delta = lastSeen == null || unseen > 0 ? Vec3.ZERO : eye.subtract(lastSeen);
         if (mob.profile().prime()) {
             // LivingEntity stores velocity *after* ground friction and gravity.
@@ -40,16 +60,13 @@ final class SightHistory {
         } else if (!(target instanceof Player)) {
             // Mobs are server-simulated; use the exact velocity, including jump motion.
             Vec3 velocity = target.getDeltaMovement();
-            motion = unseen > 0 || velocity.lengthSqr() > 1 ? Vec3.ZERO
-                    : mob.profile().preciseMotion() ? velocity : motion.lerp(velocity, 0.6);
+            motion = unseen > 0 || velocity.lengthSqr() > 1 ? Vec3.ZERO : motion.lerp(velocity, 0.6);
         } else {
             // Server player movement comes from packets, not just getDeltaMovement().
-            Vec3 tracked = mob.profile().verticalLead() ? delta : delta.horizontal();
-            motion = unseen > 0 || delta.lengthSqr() > 1 ? Vec3.ZERO
-                    : mob.profile().preciseMotion() ? tracked : motion.lerp(tracked, 0.45);
+            motion = unseen > 0 || delta.lengthSqr() > 1 ? Vec3.ZERO : motion.lerp(delta.horizontal(), 0.45);
         }
         lastSeen = eye;
-        lastCenter = center;
+        lastCenter = target.getBoundingBox().getCenter();
         unseen = 0;
         exposed++;
         clearTicks++;
@@ -57,15 +74,15 @@ final class SightHistory {
             cover = null;
             edge = null;
         }
-        if (exposed % 5 == 1) {
-            if (PositionQuery.clearSight(level, mob, mob.getEyePosition(), center)) {
-                partialTicks = 0;
-            } else {
-                edge = eye;
-                cover = center;
-                clearTicks = 0;
-                partialTicks += 5;
-            }
+        // BodySight tests the center first. A lower sample is a real sighting
+        // but must not be mistaken for an unobstructed view of the torso.
+        if (visiblePoint.equals(lastCenter)) {
+            partialTicks = 0;
+        } else {
+            edge = eye;
+            cover = lastCenter;
+            clearTicks = 0;
+            partialTicks++;
         }
     }
 

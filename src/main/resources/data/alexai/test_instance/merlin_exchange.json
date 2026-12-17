@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:merlin_exchange",
+  "environment": "alexai:merlin_exchange",
+  "structure": "alexai:field",
+  "max_ticks": 10
+}

@@ -220,6 +220,9 @@ final class TournamentRunner {
         for (Pairing pairing : pairings) {
             List<Arena> pool = pairing.scenario() == null ? arenas
                     : arenas.stream().filter(pairing.scenario()::accepts).toList();
+            // Scenario layout filters name standard layouts; on a different
+            // mapset (e.g. tactical) fall back to the whole active pool.
+            if (pool.isEmpty() && pairing.scenario() != null) pool = arenas;
             if (pool.isEmpty()) throw new IllegalArgumentException("No arenas for scenario " + pairing.scenario().id());
             for (int r = 0; r < roundsPerPairing; r++) {
                 // Two consecutive rematches share an arena with opposite corners, so every
@@ -424,6 +427,8 @@ final class TournamentRunner {
         private double distanceSum;
         private final MatchMetrics.Approach approachA = new MatchMetrics.Approach();
         private final MatchMetrics.Approach approachB = new MatchMetrics.Approach();
+        private final MatchMetrics.Position positioningA = new MatchMetrics.Position();
+        private final MatchMetrics.Position positioningB = new MatchMetrics.Position();
         private boolean closed;
 
         private Bout(RoundSpec spec, long now) {
@@ -740,8 +745,8 @@ final class TournamentRunner {
                 if (!movedB) blindIdleB++;
             }
             distanceSum += a.distanceTo(b);
-            double exposureA = MatchMetrics.exposure(level, a, b, lastA);
-            double exposureB = MatchMetrics.exposure(level, b, a, lastB);
+            double exposureA = positioningA.sample(level, a, b);
+            double exposureB = positioningB.sample(level, b, a);
             lastA = positionA;
             lastB = positionB;
             if (out == null) return;

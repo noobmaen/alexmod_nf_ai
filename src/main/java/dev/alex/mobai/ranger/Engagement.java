@@ -123,7 +123,7 @@ final class Engagement {
         // Holding cover isn't a stalled pursuit. Use the full memory window.
         boolean expired;
         if (mob.profile().peeks()) expired = sight.unseen >= EDGE_MEMORY;
-        else if (mob.profile() == RangerProfile.PLANNER_GLOBAL) expired = sight.unseen >= 900;
+        else if (mob.profile().has(RangerProfile.Trait.GLOBAL)) expired = sight.unseen >= 900;
         else expired = sight.unseen >= 300 || stalled >= 240;
         if (expired) leave(mob, sight.lastSeen, Intent.RETURN);
     }

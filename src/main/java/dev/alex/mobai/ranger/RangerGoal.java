@@ -19,7 +19,6 @@ import net.minecraft.world.phys.Vec3;
 
 /** One owner for movement, sight memory and item use, updated before vanilla navigation. */
 final class RangerGoal extends Goal {
-    private static final TargetingConditions SIGHT = TargetingConditions.forCombat().range(Ranger.SIGHT);
     private static final TargetingConditions SIGHT_RANGE = TargetingConditions.forCombat().range(Ranger.SIGHT)
             .ignoreLineOfSight();
     private final Ranger mob;
@@ -28,25 +27,24 @@ final class RangerGoal extends Goal {
     private EdgePlan edge;
     private ManeuverPlan maneuver;
     private FalconPlan falcon;
+    private MerlinPlan merlin;
     private int swordSince;
     private boolean maneuvering;
     private Vec3 lockedAim;
     private Vec3 lockedFeet;
     private final Engagement engagement = new Engagement();
-    private final OpponentModel opponent = new OpponentModel();
+    private LivingEntity tracked;
+    private OpponentModel opponent;
     private SightHistory sight = new SightHistory();
     private int nextScan;
     private int nextDraw;
     private int nextWeak;
-    private int retreatUntil;
     private int nextAttempt;
     private int repositionUntil;
     private int nextSwing;
     private int nextChase;
     private int chaseUntil;
     private int retryMelee;
-    private int lastLandedHit;
-    private int nextHunt;
     private int huntUntil;
     private boolean hunting;
     private int retryMeal;
@@ -81,14 +79,7 @@ final class RangerGoal extends Goal {
     private boolean needsMeal() {
         int food = mob.getFoodData().getFoodLevel();
         boolean hungry = food < 20 && (food <= 15 || mob.canHealNaturally());
-        boolean resaturate = mob.profile().proactiveMeals() && stockNeeded() && food == 20
-                && mob.getFoodData().getSaturationLevel() <= 0.1F;
-        return (hungry || resaturate) && mob.tickCount >= retryMeal && mob.inventory().find(Items.BREAD) >= 0;
-    }
-
-    /** Proactive resaturation is only worth a loaf when actually hurt. */
-    private boolean stockNeeded() {
-        return mob.getHealth() < mob.getMaxHealth() * 0.75F;
+        return hungry && mob.tickCount >= retryMeal && mob.inventory().find(Items.BREAD) >= 0;
     }
 
     /** Commit to the normal item-use time unless an opponent closes the gap. */
@@ -101,11 +92,12 @@ final class RangerGoal extends Goal {
             return false;
         }
         if (mob.getUseItem().is(Items.BREAD)) {
-            boolean tucked = mob.profile().eatsInCover() && edge != null
-                    && edge.tuck(level, mob, sight);
-            if (tucked || !visible || mob.distanceToSqr(mob.getTarget()) >= 8 * 8) {
-                if (!tucked && edge != null && !edge.tuck(level, mob, sight)) edge = null;
-                if (!tucked) moveDuringMeal(level, mob);
+            if (!visible || mob.distanceToSqr(mob.getTarget()) >= 8 * 8) {
+                if (edge != null) {
+                    if (!edge.tuck(level, mob, sight)) edge = null;
+                    else if (mob.profile().has(RangerProfile.Trait.FOOTWORK)) return true;
+                }
+                moveDuringMeal(level, mob);
                 return true;
             }
             mob.stopUsingItem();
@@ -114,19 +106,15 @@ final class RangerGoal extends Goal {
             return false;
         }
         if (!needsMeal()) return false;
+        if (merlin != null && merlin.deferMeal(mob, sight)) return false;
         // A meaningful lead is worth more than a non-urgent loaf. Keep eating
         // when food is low enough to stop sprinting or regeneration.
         if (mob.pressureActive() && mob.stance().pressuring()
                 && mob.getFoodData().getFoodLevel() > 10) return false;
-        // A momentary break in sight isn't a meal window. Keep the current
-        // action until the opening lasts, unless hunger already prevents sprinting.
-        if (mob.profile().shelteredMeals() && mob.getTarget() != null
-                && mob.getFoodData().hasEnoughFood() && sight.unseen < 5) return false;
-        boolean tucked = mob.profile().eatsInCover() && edge != null
-                && edge.tuck(level, mob, sight);
-        if (!tucked && visible && (mob.distanceToSqr(mob.getTarget()) < 32 * 32
+        if (visible && (mob.distanceToSqr(mob.getTarget()) < 32 * 32
                 || mob.isUsingItem() && mob.getTicksUsingItem() >= 12)) return false;
         if (!mob.inventory().equip(Items.BREAD)) return false;
+        if (merlin != null) merlin.cancel(mob);
         mob.getNavigation().stop();
         mob.getMoveControl().setWait();
         mob.setSprinting(false);
@@ -224,10 +212,12 @@ final class RangerGoal extends Goal {
     }
 
     private void scan(ServerLevel level, LivingEntity current) {
-        nextScan = mob.tickCount + 8 + mob.getRandom().nextInt(4);
+        nextScan = mob.tickCount + (current == null && mob.profile().has(RangerProfile.Trait.OBSERVATIONS)
+                ? 3 : 8 + mob.getRandom().nextInt(4));
         LivingEntity best = current;
         // Stick to the current opponent unless a much closer one shows up or sight was lost.
-        double score = current == null || sight.unseen > 0 ? Double.MAX_VALUE : mob.distanceToSqr(current) * 0.6;
+        double score = current == null || current != tracked || sight.unseen > 0 || sight.lastSeen == null
+                ? Double.MAX_VALUE : mob.position().distanceToSqr(sight.belief.feet()) * 0.6;
         if (mob.bout() == 0) {
             for (Player candidate : level.players()) {
                 if (candidate == current || candidate.isCreative() || !SIGHT_RANGE.test(level, mob, candidate)
@@ -254,39 +244,41 @@ final class RangerGoal extends Goal {
                 }
             }
         }
-        if (best != current) {
-            descent.cancel(mob);
-            mob.setTarget(best);
-            engagement.start();
-            sight = new SightHistory();
-            plan.reset();
-            edge = null;
-            repositionUntil = 0;
-            chaseUntil = 0;
-            retryMelee = 0;
-            restUntil = 0;
-            lastLandedHit = 0;
-            nextHunt = 0;
-            huntUntil = 0;
-            hunting = false;
-            // A new opponent starts with a clean exchange history, not the
-            // previous fight's cadence or compromised posts.
-            opponent.reset();
-            maneuver = mob.profile().adaptiveMovement() ? new ManeuverPlan() : null;
-            falcon = mob.profile().falcon() ? new FalconPlan() : null;
-            maneuvering = false;
-            lockedAim = null;
-            lockedFeet = mob.position();
-            mob.exchanges = new ExchangeMemory();
-            mob.positions.reset();
-            mob.stance().reset();
-            mob.pressureTicks = 0;
-            mob.finishTicks = 0;
-            mob.recoverTicks = 0;
-            mob.targetRecovered = false;
-            mob.pressureBlocked = false;
-            pressureBlockedUntil = 0;
-        }
+        if (best != current) mob.setTarget(best);
+    }
+
+    /** Also covers targets assigned outside scan(), e.g. by another mod. */
+    private void beginEncounter(LivingEntity target) {
+        if (merlin != null) merlin.cancel(mob);
+        descent.cancel(mob);
+        tracked = target;
+        engagement.start();
+        mob.exchanges = new ExchangeMemory();
+        sight = mob.exchanges.sight;
+        opponent = mob.exchanges.opponent;
+        plan.reset();
+        plan.model(opponent, mob.profile());
+        edge = null;
+        repositionUntil = 0;
+        chaseUntil = 0;
+        retryMelee = 0;
+        restUntil = 0;
+        huntUntil = 0;
+        hunting = false;
+        maneuver = mob.profile().adaptiveMovement() ? new ManeuverPlan() : null;
+        falcon = mob.profile().falcon() ? new FalconPlan(sight) : null;
+        merlin = mob.profile().has(RangerProfile.Trait.PREDICTION) ? new MerlinPlan(mob.profile()) : null;
+        maneuvering = false;
+        lockedAim = null;
+        lockedFeet = mob.position();
+        mob.positions.reset();
+        mob.stance().reset();
+        mob.pressureTicks = 0;
+        mob.finishTicks = 0;
+        mob.recoverTicks = 0;
+        mob.targetRecovered = false;
+        mob.pressureBlocked = false;
+        pressureBlockedUntil = 0;
     }
 
     @Override
@@ -300,28 +292,10 @@ final class RangerGoal extends Goal {
             else eat(level, false);
             return;
         }
-        boolean landed = mob.getLastHurtMob() == target && mob.getLastHurtMobTimestamp() != lastLandedHit;
-        if (landed) {
-            // A landed arrow ends the hunt; the next dry spell may start a new one.
-            lastLandedHit = mob.getLastHurtMobTimestamp();
-            nextHunt = 0;
-            mob.positions.recordHitDealt(mob.tickCount);
-            opponent.onHit();
-        }
-        Vec3 visiblePoint = mob.distanceToSqr(target) <= (double) Ranger.SIGHT * Ranger.SIGHT
-                ? RangerBow.aimPoint(level, mob, mob.getEyePosition(), target) : null;
-        boolean visible = visiblePoint != null;
-        if (visible) {
-            descent.cancel(mob);
-            sight.observe(level, mob, target, visiblePoint);
-            if (falcon != null) falcon.observe(target, mob.tickCount);
-        } else {
-            sight.loseSight(level, mob);
-        }
-        // Health is readable even through terrain. Geometry never is.
-        opponent.observe(mob, target, visible);
-        mob.stance().update(mob.getHealth(), mob.getMaxHealth(), target.getHealth(), target.getMaxHealth());
-        mob.exchanges.observe(mob, target, sight, landed, opponent);
+        if (target != tracked) beginEncounter(target);
+        boolean visible = mob.exchanges.observe(level, mob, target);
+        if (visible) descent.cancel(mob);
+        if (merlin != null) merlin.observe(mob, sight);
         if (visible && mob.profile() == RangerProfile.BENCH_LOCKED) trackOpening(level);
         // A player who stands still or repeatedly opens the distance is not a
         // target for a close-out: that is exactly the camper/bait pattern the
@@ -341,15 +315,15 @@ final class RangerGoal extends Goal {
         boolean crossing = descent.continuing(mob);
         if (!crossing && (falcon == null || !falcon.active()) && eat(level, visible)) return;
         if (!crossing && (mob.profile().rests() || mob.profile().pressures()) && recover(level)) return;
-        if (!mob.profile().advances()) {
-            engagement.assess(level, mob, sight);
-            if (engagement.intent() != Engagement.Intent.FIGHT) {
-                descent.cancel(mob);
-                mob.setTarget(null);
-                sight = new SightHistory();
-                withdraw(level);
-                return;
-            }
+        engagement.assess(level, mob, sight);
+        if (engagement.intent() != Engagement.Intent.FIGHT) {
+            if (merlin != null) merlin.cancel(mob);
+            descent.cancel(mob);
+            mob.setTarget(null);
+            tracked = null;
+            sight = new SightHistory();
+            withdraw(level);
+            return;
         }
         if (crossing || sight.lastSeen == null) return;
 
@@ -362,7 +336,7 @@ final class RangerGoal extends Goal {
         }
         mob.getLookControl().setLookAt(look.x, look.y, look.z, 65, 50);
         long start = mob.bout() == 0 ? 0 : System.nanoTime();
-        if (visible && mob.profile().weak() && mob.isUsingItem()) tryWeakShot(level, target);
+        if (visible && mob.profile().has(RangerProfile.Trait.PARTIAL) && mob.isUsingItem()) tryWeakShot(level, target);
         boolean sword = mob.getMainHandItem().is(Items.IRON_SWORD);
         chooseAction(level, target, visible);
         if (!sword && mob.getMainHandItem().is(Items.IRON_SWORD)) {
@@ -373,7 +347,7 @@ final class RangerGoal extends Goal {
             if (mob.tickCount - swordSince < 6) mob.metrics().quickReturns++;
         }
         boolean poised = mob.profile().shootsRushers() && !visible
-                && sight.unseen <= mob.profile().rusherPoiseTicks()
+                && sight.unseen <= SightHistory.RUSH_MEMORY
                 && mob.exchanges.rushesMelee() && mob.getNavigation().isDone();
         if (!visible && !poised && (falcon == null || !falcon.active()) && !(maneuver != null && maneuver.escaping())
                 && descent.redirect(level, mob, sight.lastSeen)) {
@@ -403,9 +377,9 @@ final class RangerGoal extends Goal {
             if (!peek && sight.exposed < 2 && (!mob.profile().prime() || mob.exchanges.armoredArcher())) return;
             nextAttempt = mob.tickCount + (peek || jumping ? 1 : 4);
             if (RangerBow.release(level, mob, target, sight.motion, lockedAim)) {
+                if (merlin != null) merlin.released(mob, sight);
                 if (maneuver != null) maneuver.released(mob);
                 mob.exchanges.shot(mob);
-                plan.released();
                 repositionUntil = 0;
                 mob.stopUsingItem();
                 nextDraw = mob.tickCount + 6;
@@ -433,118 +407,23 @@ final class RangerGoal extends Goal {
         if (charge < 3 || charge >= 20) return false;
         RangerBow.Partial shot = RangerBow.partial(level, mob, target, sight.motion, lockedAim);
         if (shot == null) return false;
-        // A player's one-degree spread and the target's future motion make a
-        // partial shot too speculative at long range or against a mover. Keep
-        // those for full draws.
-        if (shot.distance() > 15.0 || shot.flightTicks() > 19) return false;
-        if (Math.tan(0.0173) * shot.distance() > 0.28) return false;
         // Damage immunity would swallow the arrow (or replace a stronger hit
         // with a weaker one), wasting both the charge and the opportunity.
         if (target.getInvulnerableTime() > shot.flightTicks() + 1) return false;
-        String trigger = weakTrigger(level, target, shot, now);
-        if (trigger == null) return false;
-        // A one- or two-tick saving is not worth losing full-charge speed and
-        // the critical roll. Only a guaranteed kill or immediate contact wins.
-        if (20 - charge <= 2 && !trigger.equals("lethal")) return false;
+        boolean eating = target.isUsingItem() && !target.getUseItem().is(Items.BOW);
+        if (target.isBlocking() || RangerBow.estimatedDamage(target, shot.impactSpeed()) < target.getHealth()
+                || shot.distance() > 12 || shot.flightTicks() > 10
+                || sight.motion.length() * shot.flightTicks() > (eating ? 1.2 : 0.8)) return false;
         if (!RangerBow.launch(level, mob, shot)) return false;
         boolean peek = edge != null && edge.peeking();
-        if (maneuver != null && !trigger.equals("escape")) maneuver.released(mob);
-        mob.exchanges.weakShot(mob, trigger, charge);
-        plan.released();
+        if (maneuver != null) maneuver.released(mob);
+        mob.exchanges.weakShot(mob, charge);
         repositionUntil = 0;
         mob.stopUsingItem();
         nextDraw = now + 6;
         nextWeak = now + 30;
         if (peek) edge.released(level, mob, sight);
-        if (trigger.equals("escape")) beginRetreat(level, target);
         return true;
-    }
-
-    /** A partial escape shot is followed by a short sprint away, otherwise
-     * firing while giving ground would not actually create any distance. */
-    private void beginRetreat(ServerLevel level, LivingEntity target) {
-        Vec3 away = mob.position().subtract(target.position()).horizontal();
-        if (away.lengthSqr() < 0.01) return;
-        away = away.normalize();
-        for (int distance = 9; distance >= 5; distance--) {
-            Vec3 point = mob.position().add(away.scale(distance));
-            BlockPos destination = BlockPos.containing(point);
-            if (!PositionQuery.canStand(level, mob, destination)
-                    || !CoverEdge.clearWalk(level, mob, mob.position(), Vec3.atBottomCenterOf(destination))) continue;
-            if (plan.escape(mob, destination, sight.lastSeen)) retreatUntil = mob.tickCount + 12;
-            return;
-        }
-    }
-
-    private String weakTrigger(ServerLevel level, LivingEntity target, RangerBow.Partial shot, int now) {
-        if (target.isBlocking()) return null;
-        RangerProfile profile = mob.profile();
-        double travel = sight.motion.length() * shot.flightTicks();
-        double gap = Math.sqrt(mob.distanceToSqr(target));
-        double closing = closingSpeed(target);
-        double contact = contactTicks(gap, closing);
-        double damage = RangerBow.estimatedDamage(target, shot.impactSpeed());
-        int remaining = 20 - shot.charge();
-        boolean eating = target.isUsingItem() && !target.getUseItem().is(Items.BOW);
-        // A finisher is worth an earlier release whenever this shot alone kills.
-        if (profile.weakLethal() && damage >= target.getHealth()
-                && shot.distance() <= 12 && shot.flightTicks() <= 10
-                && travel <= (eating ? 1.2 : 0.8)) {
-            return "lethal";
-        }
-        if (profile.weakEvade() && profile.dodges() && shot.power() >= 0.4F && shot.distance() <= 11
-                && shot.flightTicks() <= 10 && travel <= 1.0) {
-            double incoming = RangerPlan.incomingHitTicks(level, mob);
-            if (incoming >= 3 && incoming <= 9 && shot.flightTicks() + 1 < incoming) return "evade";
-        }
-        // Melee combo break: the arrow must land before the next swing and
-        // waiting for a full draw must cost the chance to create space.
-        if (profile.weakEscape() && !target.isUsingItem()
-                && gap >= 2.8 && gap <= 7.5 && shot.flightTicks() <= 8
-                && travel <= Math.min(1.4, 0.22 * shot.flightTicks() + 0.15)
-                && damage > 0.5 && (mob.exchanges.rushesMelee() || closing >= 0.10)
-                && contact > shot.flightTicks() + 1 && contact < remaining + 4) {
-            return "escape";
-        }
-        // A true last chance before the current cover/opening disappears. Never
-        // spend a near-complete draw when a full shot could still get out.
-        if (profile.weakWindow() && remaining >= 5 && shot.power() <= 0.85F
-                && shot.distance() <= 12 && shot.flightTicks() <= 10
-                && shot.flightTicks() <= remaining + 2 && travel <= 0.8) {
-            boolean closingEdge = edge != null && edge.peeking()
-                    && now + remaining >= edge.deadline() + 3;
-            int horizon = remaining + 2;
-            boolean losingSight = sight.motion.lengthSqr() > 0.0004
-                    && !PositionQuery.clearSight(level, mob, mob.getEyePosition(),
-                            target.getEyePosition().add(sight.motion.scale(horizon)));
-            if (closingEdge || losingSight) return "window";
-        }
-        // Ranged tempo shot that interrupts a sprinting approach while the
-        // target is still outside melee reach, but a full draw would be late.
-        if (profile.weakKnockback() && !target.isUsingItem()
-                && gap >= 4.0 && gap <= 11.5 && shot.flightTicks() <= 9
-                && travel <= 1.4 && damage > 0.5
-                && (target.isSprinting() || mob.exchanges.rushesMelee()) && closing >= 0.08
-                && contact > shot.flightTicks() + 1 && contact < remaining + 5
-                && (wounded() || contact < remaining + 2)) {
-            return "knockback";
-        }
-        return null;
-    }
-
-    private double closingSpeed(LivingEntity target) {
-        Vec3 toward = mob.position().subtract(target.position()).horizontal();
-        if (toward.lengthSqr() < 0.01) return 0;
-        return Math.max(0, sight.motion.horizontal().dot(toward.normalize()));
-    }
-
-    private static double contactTicks(double gap, double closing) {
-        return Math.max(0, gap - 2.5) / Math.max(0.08, closing);
-    }
-
-    /** Partial shots are for escaping pressure when another hit could be fatal. */
-    private boolean wounded() {
-        return mob.getHealth() <= mob.getMaxHealth() * 0.45F;
     }
 
     /** The fixed-angle benchmark keeps its previous direction through occlusion.
@@ -570,13 +449,23 @@ final class RangerGoal extends Goal {
 
     /** A pursuit owns movement before a cover maneuver can re-equip the bow. */
     private boolean takeOpening(ServerLevel level, LivingEntity target, boolean sword, boolean noBow) {
-        if (mob.inventory().find(Items.IRON_SWORD) < 0) {
-            falcon.disengage(mob);
-            return false;
-        }
         boolean pursuing = falcon.active();
-        var action = falcon.choose(mob, target, nextSwing, nextDraw, noBow);
+        var action = mob.inventory().find(Items.IRON_SWORD) < 0 ? falcon.disengage(mob)
+                : falcon.choose(mob, target.getHealth(), nextSwing, nextDraw, noBow);
+        boolean opening = action == FalconPlan.Action.OPENING;
+        if (merlin != null) {
+            if (!pursuing && !noBow && (opening || action == FalconPlan.Action.RANGED)
+                    && !maneuver.committed(mob.tickCount)
+                    && (edge == null || !edge.active() || mob.exchanges.stalled())) {
+                if (merlin.tick(level, mob, sight, opponent, plan, nextDraw, nextSwing, target.getHealth(), opening)) {
+                    edge = null;
+                    return true;
+                }
+                if (opening && !merlin.allowPursuit()) return false;
+            } else merlin.cancel(mob);
+        }
         if (action == FalconPlan.Action.RANGED) return false;
+        if (opening) falcon.accept(mob);
         edge = null;
         if (action == FalconPlan.Action.FINISH_DRAW) {
             mob.exchanges.action = "finish_draw";
@@ -606,11 +495,6 @@ final class RangerGoal extends Goal {
     }
 
     private void chooseAction(ServerLevel level, LivingEntity target, boolean visible) {
-        if (mob.tickCount < retreatUntil) {
-            edge = null;
-            mob.setSprinting(true);
-            return;
-        }
         boolean sword = mob.getMainHandItem().is(Items.IRON_SWORD);
         double gap = visible ? mob.distanceToSqr(target) : Double.POSITIVE_INFINITY;
         boolean noBow = mob.inventory().find(Items.BOW) < 0;
@@ -633,7 +517,7 @@ final class RangerGoal extends Goal {
         // All profiles can respond to contact. Keep a short commitment after
         // switching so knockback doesn't cause a slot change every tick.
         boolean ranged = visible && mob.profile().tactical()
-                && target.isHolding(Items.BOW) && !mob.exchanges.rushesMelee();
+                && sight.last.bow() && !mob.exchanges.rushesMelee();
         boolean engage = ranged
                 ? sword && mob.tickCount < chaseUntil && gap < 4 * 4
                 : gap <= 3.5 * 3.5 || sword && mob.tickCount < chaseUntil && gap < 8 * 8;
@@ -663,8 +547,6 @@ final class RangerGoal extends Goal {
                     && CoverEdge.clearWalk(level, mob, mob.position(), lockedFeet)) mob.edgeStep(lockedFeet);
             return;
         }
-        plan.model(opponent, mob.profile().modelsOpponent() || mob.profile().spotAware()
-                || mob.profile().pressures());
         // A compromised post hands this fight back to mobile manoeuvre for a
         // bounded window. The point is not to find a better tree immediately:
         // it is to stop feeding the opponent the same opening.
@@ -684,23 +566,11 @@ final class RangerGoal extends Goal {
             huntUntil = mob.tickCount + 60;
         }
         if (mob.profile().peeks() && !dynamicCover) {
-            // Hunter profiles leave cover for a bounded press when the fight has
-            // gone too long without landing a hit, then return to peeking.
-            boolean hunt = hunting;
-            if (mob.profile().hunts() && !hunt && mob.tickCount >= nextHunt
-                    && mob.tickCount - lastLandedHit > 110) {
-                hunt = true;
-                huntUntil = mob.tickCount + 70;
-            }
-            if (hunt && mob.tickCount >= huntUntil) {
-                hunt = false;
-                nextHunt = mob.tickCount + 120;
-            }
-            hunting = hunt;
-            plan.hunting(hunt);
-            if (!hunt) {
+            hunting &= mob.tickCount < huntUntil;
+            plan.hunting(hunting);
+            if (!hunting) {
                 if (edge == null) edge = new EdgePlan();
-                if (edge.tick(level, mob, sight, plan, opponent)) return;
+                if (edge.tick(level, mob, sight, plan)) return;
             } else {
                 edge = null;
             }
@@ -761,13 +631,13 @@ final class RangerGoal extends Goal {
     @Override
     public void stop() {
         descent.cancel(mob);
+        tracked = null;
         maneuver = null;
         falcon = null;
+        merlin = null;
         lockedAim = null;
         edge = null;
         hunting = false;
-        lastLandedHit = 0;
-        nextHunt = 0;
         huntUntil = 0;
         mob.stopUsingItem();
         if (!mob.inventory().equip(Items.BOW)) mob.inventory().equip(Items.IRON_SWORD);

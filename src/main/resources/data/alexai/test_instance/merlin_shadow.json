@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:merlin_shadow",
+  "environment": "alexai:merlin_shadow",
+  "structure": "alexai:field",
+  "max_ticks": 145
+}

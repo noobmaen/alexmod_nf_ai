@@ -198,7 +198,7 @@ the incremental changes to Feint, run:
 
 ```sh
 ROUNDS=64 TRACES=false HEAP=1100M \
-PROFILES=edge_rotate_falcon_feint,merlin_sight,merlin_space,merlin_plan,merlin \
+PROFILES=edge_rotate_falcon_feint,merlin_sight,merlin_space,merlin_plan,merlin_v1,merlin \
 ./tournament/parallel.sh
 ```
 
@@ -213,6 +213,14 @@ fallback to the usual controller. Summary-only runs still record counts under
 `metricsLeft` and `metricsRight`, including decisions, relocations, rejected
 routes, partial sight ticks and learned reactions. The totals include decisions
 between trace samples. `alternatives` counts forecast locations across searches.
+
+Compare `merlin_v1` (before footwork) and `merlin` with `-Pmapset=tactical`
+on both spawn sides. `exposureA/B` (play: `exposure`) estimates the visible
+fraction of a ranger from nine weighted body samples every two ticks.
+`idleExposedSamples` counts movement below 0.04 blocks while exposed;
+`clippedSamples` counts exposure despite blocked eye contact. `longestExposedIdle`
+is in ticks and `closeShots` counts new shots sampled within 15 blocks.
+These diagnostics use the observer's actual position and never guide the AI.
 
 To reproduce the focused common-opponent comparison:
 

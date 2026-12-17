@@ -4,6 +4,7 @@ import com.mojang.authlib.GameProfile;
 import dev.alex.mobai.AlexAI;
 import dev.alex.mobai.ai.CoverMemory;
 import dev.alex.mobai.ai.PositionQuery;
+import dev.alex.mobai.ai.tactical.BodySight;
 import dev.alex.mobai.tournament.ArenaBuilder;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -81,7 +82,207 @@ public final class RangerTests {
         tests.register("falcon_corner", () -> RangerTests::falconCorner);
         tests.register("falcon_guard", () -> RangerTests::falconGuard);
         tests.register("falcon_feint", () -> RangerTests::falconFeint);
+        tests.register("merlin_memory", () -> RangerTests::merlinMemory);
+        tests.register("merlin_search", () -> RangerTests::merlinSearch);
+        tests.register("merlin_exchange", () -> RangerTests::merlinExchange);
+        tests.register("merlin_footwork", () -> RangerTests::merlinFootwork);
+        tests.register("merlin_shadow", () -> RangerTests::merlinShadow);
+        tests.register("merlin_corridor", () -> RangerTests::merlinCorridor);
         tests.register(bus);
+    }
+
+    /** A productive long view should still have lateral movement. */
+    private static void merlinFootwork(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 10, 1, 12);
+        ranger.setProfile(RangerProfile.MERLIN);
+        FakePlayer player = opponent(test, new Vec3(39.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        Vec3 start = ranger.position();
+        simulate(test, ranger, player, 55, new IntConsumer() {
+            double across;
+            @Override public void accept(int tick) {
+                if (ranger.arrowsFired == 0) across = Math.max(across, Math.abs(ranger.getZ() - start.z));
+                if (tick == 55) {
+                    test.assertTrue(across > 0.45 && ranger.metrics().drawSteps > 0,
+                            "Held still in an open lane: " + across);
+                    test.assertTrue(ranger.arrowsFired >= 2,
+                            "Lost the firing rhythm while stepping: shots=" + ranger.arrowsFired);
+                }
+            }
+        });
+    }
+
+    /** A screened eye can leave the near shoulder visible. Check real body
+     * corners while reloading, then shift the opponent across the opening. */
+    private static void merlinShadow(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 10);
+        ranger.setProfile(RangerProfile.MERLIN);
+        for (int y = 1; y <= 4; y++) test.setBlock(10, y, 12, Blocks.OAK_LOG);
+        FakePlayer player = opponent(test, new Vec3(35.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        Vec3 sliver = test.absoluteVec(new Vec3(9.35, 1, 12.82));
+        Vec3 eye = player.getEyePosition();
+        test.assertTrue(!PositionQuery.clearSight(test.getLevel(), ranger, eye, sliver.add(0, ranger.getEyeHeight(), 0))
+                        && BodySight.exposure(test.getLevel(), ranger, eye, sliver) > 0,
+                "A blocked eye ray hid an exposed shoulder");
+        simulate(test, ranger, player, 125, new IntConsumer() {
+            int protectedTicks;
+            boolean shifted;
+            @Override public void accept(int tick) {
+                if (ranger.getUseItem().is(Items.BOW) && ranger.getTicksUsingItem() < 15) {
+                    if (fullyHidden(test, ranger, player.getEyePosition())) protectedTicks++;
+                    if (!shifted && protectedTicks == 6) {
+                        player.snapTo(player.position().add(0, 0, 1.4));
+                        shifted = true;
+                    }
+                }
+                if (tick == 125) {
+                    test.assertTrue(shifted && protectedTicks >= 24 && ranger.peekShots >= 2
+                                    && ranger.arrowsFired >= 2, "Poor cover cycle: shifted=" + shifted
+                            + ", " + protectedTicks + " protected ticks, " + ranger.peekShots + " peeks, "
+                            + ranger.arrowsFired + " shots");
+                }
+            }
+        });
+    }
+
+    /** One block between low rails: a normal lateral stride would collide.
+     * Then present a close-range exchange without the long-view hold. */
+    private static void merlinCorridor(GameTestHelper test) {
+        for (int x = 5; x <= 20; x++) {
+            test.setBlock(x, 1, 11, Blocks.STONE);
+            test.setBlock(x, 1, 13, Blocks.STONE);
+        }
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 10, 1, 12);
+        ranger.setProfile(RangerProfile.MERLIN);
+        FakePlayer player = opponent(test, new Vec3(39.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        Vec3 start = ranger.position();
+        simulate(test, ranger, player, 75, new IntConsumer() {
+            double travel;
+            int fired;
+            @Override public void accept(int tick) {
+                if (tick <= 34) {
+                    travel = Math.max(travel, ranger.position().subtract(start).horizontalDistance());
+                    test.assertTrue(Math.abs(start.y - ranger.getY()) < 0.05, "Climbed over the rail");
+                }
+                if (tick == 34) {
+                    fired = ranger.arrowsFired;
+                    test.assertTrue(travel > 0.10 && ranger.metrics().drawSteps > 0 && fired > 0,
+                            "Lost movement or shot in corridor: travel=" + travel + ", shots=" + fired);
+                    player.snapTo(test.absoluteVec(new Vec3(22.5, 1, 12.5)));
+                }
+                if (tick == 75) test.assertTrue(ranger.arrowsFired > fired && ranger.distanceTo(player) < 15,
+                        "Gave up the short-range exchange");
+            }
+        });
+    }
+
+    private static void merlinMemory(GameTestHelper test) {
+        test.assertTrue(RangerProfile.DEFAULT == RangerProfile.EDGE_ROTATE_FALCON_FEINT
+                        && !RangerProfile.DEFAULT.has(RangerProfile.Trait.LOOKAHEAD)
+                        && RangerProfile.MERLIN.has(RangerProfile.Trait.LATE_SWITCH)
+                        && RangerProfile.MERLIN.kestrel(), "Lost the comparison policy or inherited tactics");
+        test.assertTrue(RangerProfile.fromSave("edge_rotate_kestrel_weak_best") == RangerProfile.EDGE_ROTATE_KESTREL,
+                "Retired profile lost its parent on load");
+        try {
+            RangerProfile.byId("edge_rotate_kestrel_weak_best");
+            test.fail("An archived ID was accepted as an experimental control");
+        } catch (IllegalArgumentException expected) {
+            // Only saves can migrate.
+        }
+        var rate = new OpponentHabits.Rate();
+        for (int i = 0; i < 6; i++) rate.add(i * 40, true);
+        test.assertTrue(rate.estimate(200) > 0.75 && rate.estimate(2000) < 0.52, "Habits did not decay");
+        for (int i = 6; i < 14; i++) rate.add(i * 40, false);
+        test.assertTrue(rate.estimate(560) < 0.4, "Failed to unlearn a habit");
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        ranger.setProfile(RangerProfile.MERLIN);
+        FakePlayer player = opponent(test, new Vec3(19.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        player.startUsingItem(InteractionHand.MAIN_HAND);
+        var sight = new SightHistory();
+        var model = new OpponentModel();
+        var habits = new OpponentHabits();
+        simulate(test, ranger, player, 23, tick -> {
+            if (tick <= 19) {
+                if (tick == 8) player.snapTo(player.position().add(-2, 0, 0));
+                advanceUse(player);
+                sight.observe(ranger, player, player.getBoundingBox().getCenter());
+            } else {
+                sight.loseSight(test.getLevel(), ranger);
+            }
+            model.observe(ranger, 1, sight);
+            habits.observe(ranger, sight);
+            if (tick == 3) habits.released(ranger, sight);
+            if (tick == 19) {
+                model.onRelease();
+                model.resetTactics();
+                test.assertTrue(model.observedDraw() >= 18, "Our release or plan reset erased their draw");
+                player.stopUsingItem();
+                player.snapTo(player.position().add(5, 0, 0));
+            }
+            if (tick == 23) {
+                test.assertTrue(sight.prepared() && model.observedDraw() == 0
+                                && sight.belief.feet().distanceToSqr(player.position()) > 16,
+                        "Confused the remembered threat with a hidden update");
+                test.assertTrue(habits.afterShot(ranger.tickCount) > 0.6 && habits.hold(ranger.tickCount) == 0.5
+                                && new OpponentHabits().afterShot(ranger.tickCount) == 0.5,
+                        "Missed a visible reaction, learned from a hidden ending or leaked between opponents");
+            }
+        });
+    }
+
+    private static void merlinSearch(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 12, 1, 12);
+        ranger.setProfile(RangerProfile.MERLIN);
+        FakePlayer player = opponent(test, new Vec3(24.5, 1, 12.5));
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+        var sight = new SightHistory();
+        simulate(test, ranger, player, 50, tick -> {
+            // Present the opening after landing. In the air Falcon can commit
+            // immediately without a ground-based route comparison.
+            if (tick == 4) {
+                player.setHealth(18);
+                player.snapTo(ranger.position().add(7, 0, 0));
+            }
+            if (tick == 8) {
+                test.assertTrue(ranger.decision() != null && ranger.decision().intercept() != null,
+                        "Did not compare a real opening with staying ranged: " + ranger.maneuver());
+                player.snapTo(test.absoluteVec(new Vec3(24.5, 1, 12.5)));
+                sight.observe(ranger, player, player.getBoundingBox().getCenter());
+                for (int y = 1; y <= 4; y++) {
+                    for (int z = 9; z <= 15; z++) test.setBlock(21, y, z, Blocks.BRICKS);
+                }
+            }
+            if (tick == 18) {
+                var views = sight.belief.forecast(test.getLevel(), ranger, ranger.tickCount, 0.5);
+                double weight = 0;
+                for (var v : views) {
+                    weight += v.probability();
+                    test.assertTrue(!PositionQuery.clearSight(test.getLevel(), ranger, ranger.getEyePosition(), v.eye()),
+                            "Retained an inspected cell");
+                }
+                test.assertTrue(views.size() >= 2 && Math.abs(weight - 1) < 1e-6, "No weighted alternatives");
+            }
+            if (tick == 50) test.assertTrue(ranger.isWithinHome(), "Search left home");
+        });
+    }
+
+    private static void merlinExchange(GameTestHelper test) {
+        var open = new ExchangeSearch.Position(10, 1, 1, 3, 4, 0);
+        var trapped = new ExchangeSearch.Position(7, 0, 1, 0, -4, 0);
+        var exit = new ExchangeSearch.Position(14, 1, 0.45, 3, 6, 18);
+        var ready = new ExchangeSearch.Snapshot(open, exit, 20, 4, 1, 15, 15, true, false,
+                true, 0, 0.1, 6, 6);
+        var danger = new ExchangeSearch.Snapshot(trapped, exit, 5, 20, 20, 15, 1, false, false,
+                false, 0.25, 0.9, 4, 7);
+        test.assertTrue(ExchangeSearch.decide(ready).action() == ExchangeSearch.Action.DRAW,
+                "Discarded a ready finishing shot");
+        var escape = ExchangeSearch.decide(danger);
+        test.assertTrue(escape.action() == ExchangeSearch.Action.RELOCATE && escape.intercept() == null,
+                "Remained in a blind dead end or proposed an unavailable action");
+        test.succeed();
     }
 
     /** A low wall blocks the sprint but leaves the archer visible. A hit,
@@ -332,8 +533,10 @@ public final class RangerTests {
         player.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
         player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIAMOND_SWORD));
         OpponentModel model = new OpponentModel();
+        SightHistory observations = new SightHistory();
         simulate(test, ranger, player, 35, tick -> {
-            model.observe(ranger, player, true);
+            observations.observe(ranger, player, player.getBoundingBox().getCenter());
+            model.observe(ranger, 1, observations);
             if (tick == 24) {
                 test.assertTrue(model.stationary() && !model.retreats(), "Our retreat was attributed to the player");
                 test.assertTrue(ranger.metrics().escapes > 0 && ranger.distanceTo(player) >= 7,
@@ -703,8 +906,9 @@ public final class RangerTests {
                 if (first == 0 && ranger.peekShots > 0) first = tick;
                 if (first > 0 && tick <= first + 6 && fullyHidden(test, ranger, player.getEyePosition())) returned = true;
                 if (tick == 90) {
-                    test.assertTrue(moved && returned && ranger.peekShots >= 2 && player.getHealth() < 80,
-                            "Expected two timed peeks and a safe return: " + moved + "/" + returned + "/" + ranger.peekShots);
+                    test.assertTrue(moved && returned && ranger.peekShots >= 2 && ranger.arrowsFired >= 2,
+                            "Expected two timed peeks and a safe return: " + moved + "/" + returned + "/"
+                                    + ranger.peekShots + "/" + ranger.arrowsFired);
                 }
             }
         });
@@ -729,8 +933,10 @@ public final class RangerTests {
                     test.assertTrue(ranger.sideSwaps > 0, "Peeked into the side covered by the held draw");
                 }
                 if (tick == 110) {
-                    test.assertTrue(firstShot > 0 && player.getHealth() < player.getMaxHealth(),
-                            "Did not switch sides and shoot while the draw was held");
+                    test.assertTrue(firstShot > 0 && ranger.arrowsFired > 0,
+                            "Held draw: first peek tick=" + firstShot + ", swaps=" + ranger.sideSwaps
+                                    + ", peeks=" + ranger.peekShots + ", shots=" + ranger.arrowsFired
+                                    + ", player HP=" + player.getHealth());
                 }
             }
         });

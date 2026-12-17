@@ -69,6 +69,7 @@ final class PlaySeries {
     private Vec3 playerSpawn;
     private boolean playerOnLeft;
     private Vec3 lastPlayerPos;
+    private MatchMetrics.Position positioning;
     private int playerIdleVisible;
     private float minPlayerHealth = 1;
     private boolean playerRecovered;
@@ -112,17 +113,16 @@ final class PlaySeries {
         } else {
             List<String> specs = new ArrayList<>();
             for (String id : System.getProperty("alexai.play.profiles",
-                    "legacy,legacy_aim,guard,guard_mutual,guard_shelter,kiter,kiter_search,kiter_shelter,"
-                            + "evasive,orbit,kiter_evade,kiter_press,kiter_jink,kiter_weave,kiter_duel,"
-                            + "kiter_finish,utility,planner,planner_tempo,planner_global,hybrid,edge_peek,edge_rotate,edge_rotate_sweep,"
-                            + "edge_rotate_bound,edge_rotate_strike,edge_rotate_tenacious,edge_rotate_anchor,edge_rotate_spot,"
-                            + "edge_rotate_pressure,edge_rotate_veteran,edge_rotate_guarded," + RangerProfile.DEFAULT.id() + ","
+                    RangerProfile.COMPARISON + ","
                             + "melee:rush,melee:cover,melee:edge,melee:raider_adaptive,melee:raider_ghost").split(",")) {
-                if (!id.isBlank()) specs.add(id.trim());
+                if (id.isBlank()) continue;
+                String spec = PlaySetup.normalize(id);
+                if (spec == null) throw new IllegalArgumentException("Unknown play profile: " + id);
+                specs.add(spec);
             }
             // The strongest variants get a longer sample; every other bot is a short check.
             List<String> strong = Arrays.asList(System.getProperty("alexai.play.strong",
-                    "planner_tempo,planner,utility," + RangerProfile.DEFAULT.id()).split(","));
+                    RangerProfile.COMPARISON).split(","));
             int strongRounds = Math.max(1, Integer.getInteger("alexai.play.rounds", 5));
             int otherRounds = Math.max(1, Integer.getInteger("alexai.play.otherRounds", 2));
             for (String spec : specs) {
@@ -285,6 +285,7 @@ final class PlaySeries {
         start = now;
         graceUntil = now + GRACE;
         lastPlayerPos = null;
+        positioning = new MatchMetrics.Position();
         playerIdleVisible = 0;
         minPlayerHealth = 1;
         playerRecovered = false;
@@ -395,6 +396,7 @@ final class PlaySeries {
 
     private Arena pickArena(Scenario scenario) {
         List<Arena> pool = arenas.stream().filter(scenario::accepts).toList();
+        if (pool.isEmpty()) pool = arenas;
         if (pool.isEmpty()) throw new IllegalArgumentException("No play arena for scenario " + scenario.id());
         if (pool.size() == 1) return pool.get(0);
         Arena pick;
@@ -419,18 +421,19 @@ final class PlaySeries {
         minPlayerHealth = Math.min(minPlayerHealth, fraction);
         if (minPlayerHealth <= 0.30F && fraction > 0.38F) playerRecovered = true;
         if ((now & 1) != 0) return;
+        double exposure = positioning.sample(level, current, player);
         try {
             trace.write(String.format(Locale.ROOT,
                     "{\"round\":%d,\"t\":%d,\"p\":[%.2f,%.2f,%.2f,%.1f,%.1f,%.1f,%d,%b,%b],"
                             + "\"r\":[%.2f,%.2f,%.2f,%.1f,%b,%d],\"visible\":%b,\"maneuver\":\"%s\","
-                            + "\"playerItem\":\"%s\",\"opponentItem\":\"%s\"}\n",
+                            + "\"exposure\":%.4f,\"playerItem\":\"%s\",\"opponentItem\":\"%s\",\"decision\":%s}\n",
                     index, now - start, pos.x, pos.y, pos.z, player.getYRot(), player.getXRot(),
                     player.getHealth(), player.getFoodData().getFoodLevel(),
                     player.isUsingItem(), player.isSprinting(),
                     current.getX(), current.getY(), current.getZ(), current.getHealth(),
                     current.isUsingItem(), current instanceof Ranger ranger ? ranger.arrowsFired : 0,
-                    visible, current instanceof Ranger ranger ? ranger.maneuver() : "normal",
-                    player.getMainHandItem().getItem(), current.getMainHandItem().getItem()));
+                    visible, MatchMetrics.maneuver(current), exposure,
+                    player.getMainHandItem().getItem(), current.getMainHandItem().getItem(), MatchMetrics.decision(current)));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

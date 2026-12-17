@@ -12,25 +12,59 @@ lists every ID and defines the default.
 | Profile | What to look for |
 |---|---|
 | `edge_rotate_falcon_feint` (default) | Prime with duelist spacing. Keeps the bow in hand while sprinting and shows the sword only near contact. |
+| `merlin` (experimental) | Feint with terrain predictions, two-turn decisions and per-opponent habits. |
 | `edge_rotate_kestrel` | Previous default. Cascade's movement plus jump peeks over low walls. |
-| `edge_rotate_falcon` | Kestrel with adaptive pursuit, close-range counters and a return to ranged play when the trade turns bad. |
-| `edge_rotate_falcon_pressure` | Accepts a longer approach and a smaller health advantage. |
-| `edge_rotate_falcon_selective` | Closes only for a clear advantage, an interrupted meal or a forced counter. |
-| `edge_rotate_falcon_duelist` | Opens space between swings and cuts back in as the cooldown ends. |
 | `edge_rotate_falcon_prime` | Breaks off unproductive chases early, measures target travel and times shots against a closing shield. |
 | `edge_rotate_pathfinder` | Kestrel with experimental visibility-aware routes on longer relocations and escapes. |
 | `edge_rotate_cascade` | Holds a productive long view, jumps over low arrows and keeps watching visible arrows briefly after losing sight of the shooter. |
-| `edge_rotate_kestrel_weak_best` | Kestrel with experimental partial-shot combo-break and sprint-interrupt triggers. |
+| `edge_rotate_kestrel_weak_lethal` | Diagnostic for an early release against a nearly defeated opponent. |
 | `edge_rotate_flow` | Times steps out of cover and predicts when to sidestep. Useful for testing the same movement without the jumps over low arrows. |
 | `edge_rotate_tenacious` | Replans an escape immediately if a melee threat is still within six blocks. |
 | `legacy` | Holds cover and gives up when sight is lost. |
 
 To isolate one change, try `edge_rotate_sync` for timed peeks or
-`edge_rotate_slip` for predictive sidesteps. Flow combines the two. Three
-variants add one behaviour each to Flow: `edge_rotate_vault` jumps over low
-arrows, `edge_rotate_afterimage` watches for incoming arrows for up to ten
-ticks after losing sight, and `edge_rotate_overwatch` holds range. Cascade
-combines all three.
+`edge_rotate_slip` for predictive sidesteps. Flow combines the two.
+`edge_rotate_vault` jumps over low arrows. Cascade also watches incoming
+arrows for ten ticks after losing sight and holds productive long views.
+
+## Merlin
+
+These are cumulative presets. Compare them on the same maps and sides:
+
+1. `edge_rotate_falcon_feint` is the control. Use Git revision `4a7a4f0`
+   to reproduce the original implementation before the shared perception fixes.
+2. `merlin_sight` retains exchange history across movement resets and scans
+   more frequently before first contact.
+3. `merlin_space` evaluates potential views of a hidden or stalled opponent.
+   A search visits at most 72 local walkable nodes, keeps up to five weighted
+   hypotheses and discards inspected locations. The ranger ranks nearby
+   positions by visibility, exposure, elevation, previously hit lanes, travel,
+   escape options and whether the opponent could reach them first.
+4. `merlin_plan` compares keeping the draw, intercepting and relocating under
+   two possible opponent responses. It estimates the best follow-up within a
+   60-tick horizon. Only the chosen move requests a path. Contact, existing
+   commitments and guard timing still use Falcon's rules.
+5. `merlin_v1` adapts to reversals after disappearing, prolonged draws and
+   approaches after the ranger shoots or starts eating. Evidence has a
+   240-tick half-life and is discarded on target change.
+6. `merlin` adds draw-preserving steps, including shorter moves in narrow
+   openings. It checks shoulder, torso and foot exposure, ranks firing spots
+   with a walkable return to cover, and compares covered routes for longer
+   flanks. Behind a post it checks the whole body against plausible changes
+   in viewing angle, allowing a deeper tuck for a meal. An active push or
+   urgent dodge takes priority over routine footwork.
+
+The planner runs at decision points, under the level's path budget. It checks
+a possible interception before committing to pursuit. A blocked view, a long
+loss of sight or repeated contact can trigger a search for a new position.
+If the search budget is exhausted or navigation rejects a route, the ordinary
+controllers take over. Predicted positions inform movement; a release still
+requires a visible target and a clear trajectory.
+
+Old saves migrate retired IDs to a supported relative on load, e.g.
+`edge_rotate_kestrel_weak_best` to `edge_rotate_kestrel`. Commands and
+tournament pools require current IDs. Historical results retain their original
+labels; use the corresponding revision to replay retired experiments.
 
 ## Ranged tactics shared by Kestrel and Falcon
 
@@ -60,13 +94,9 @@ charge curve, one-degree spread, inherited shooter movement, full-charge
 critical arrows and bow durability. Ammunition is infinite for now. The ranger
 can draw within 76 blocks. It checks visible points from torso to feet and
 verifies that the arrow's path clears the terrain before releasing. The
-Kestrel and Falcon profiles wait for a full draw. Experimental profiles
-(`edge_rotate_kestrel_weak_*`) test partial releases for a close melee combo
-break, a fleeting cover window, an incoming-arrow dodge, a guaranteed finisher
-and a sprint interrupt. They are selectable for testing but none is the
-default: in the final 3,840-bout round-robin and 19,200-bout scenario suite
-they were neutral to slightly worse overall and did not improve the melee-rush
-scenarios. If an incoming arrow would cross its hitbox, the ranger checks the
+Kestrel, Falcon and Merlin presets wait for a full draw except for the
+explicit `weak_lethal` diagnostic. Earlier partial-shot results are in the
+[experiment log](../EXPERIMENTS.md). If an incoming arrow would cross its hitbox, the ranger checks the
 ground on either side and how far it can move before impact. A sidestep or a
 low-arrow jump can preserve the draw. Sprinting cancels it.
 
@@ -160,6 +190,7 @@ server using vanilla goals and ground navigation.
 | Question | Start here |
 |---|---|
 | What does the ranger know and when does it disengage? | `RangerGoal`, `SightHistory`, `Engagement`, `OpponentModel` |
+| What does Merlin predict, learn and compare? | `OpponentBelief`, `OpponentHabits`, `Vantage`, `ExchangeSearch`, `MerlinPlan` |
 | Why did it take this route or change its distance? | `RangerPlan`, `RegionPlan`, `TacticalPlan`, `ManeuverPlan` |
 | How does it choose an opening or dodge? | `EdgePlan`, `AperturePlan`, `SlipPlan`, `RangerMoveControl` |
 | What happened during the exchange? | `ExchangeMemory`, `RangerBow`, `RangerFood` |

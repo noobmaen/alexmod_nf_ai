@@ -14,15 +14,7 @@ final class TacticalChoice {
     private static final Action[] ACTIONS = Action.values();
 
     static Action decide(RangerProfile profile, State s) {
-        boolean search = switch (profile) {
-            case PLANNER, PLANNER_TEMPO, PLANNER_GLOBAL, EDGE_PEEK, EDGE_ROTATE, EDGE_ROTATE_LOOKAHEAD,
-                 EDGE_ROTATE_QUICK, EDGE_ROTATE_PATIENT, EDGE_ROTATE_BOLD, EDGE_ROTATE_CAREFUL,
-                 EDGE_ROTATE_DEEP, EDGE_ROTATE_SHALLOW, EDGE_ROTATE_STEADY, EDGE_ROTATE_FLIP,
-                 EDGE_ROTATE_DEEP_STEADY, EDGE_ROTATE_DEEP_FLIP, EDGE_ROTATE_DEEP_HOLD,
-                 EDGE_ROTATE_ADAPTIVE -> true;
-            case HYBRID -> s.interruptions > 0 || s.misses >= 2 || s.threatened && s.ready < 8;
-            default -> false;
-        };
+        boolean search = profile.has(RangerProfile.Trait.ROLLOUT);
         Action best = Action.DRAW;
         double high = Double.NEGATIVE_INFINITY;
         for (Action action : ACTIONS) {
