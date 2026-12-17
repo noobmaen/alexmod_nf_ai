@@ -25,7 +25,7 @@ in-game commands and the post-session report.
 | `-PplayTicks` | `2400` | Round time limit in ticks (20 ticks per second). |
 
 The server resets health, hunger and the selected kit each round. The
-`standard` kit includes a bow, diamond sword, full iron armour, 128 arrows,
+`standard` kit includes a bow, diamond sword, full iron armour, a shield, 128 arrows,
 32 bread and a lava bucket. Switch with `/alexai kit <name>`: `archer` adds
 arrows and speed potions, `brawler` has a shield and golden apples, `potions`
 includes splash healing, and `builder` supplies blocks, ladders and water.

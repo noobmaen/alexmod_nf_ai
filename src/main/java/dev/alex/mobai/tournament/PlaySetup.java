@@ -117,7 +117,7 @@ final class PlaySetup {
         if (series != null && series.owns(player)) series.respawn(player);
     }
 
-    /** Replace the player's kit; the default is a bow, diamond sword, arrows, bread and iron armor. */
+    /** Replace the player's kit; the default is a bow, diamond sword, arrows, bread, iron armor and a shield. */
     void kit(ServerPlayer player, String name) {
         applyKit(player, name);
         player.sendSystemMessage(Component.literal("Kit: " + name).withStyle(ChatFormatting.GREEN));
@@ -190,6 +190,7 @@ final class PlaySetup {
                 give(player, Items.BREAD, 32);
                 armor(player, Items.IRON_HELMET, Items.IRON_CHESTPLATE,
                         Items.IRON_LEGGINGS, Items.IRON_BOOTS);
+                player.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
             }
         }
         give(player, Items.LAVA_BUCKET);
