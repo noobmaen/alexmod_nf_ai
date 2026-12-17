@@ -143,6 +143,27 @@ The existing `all` selections keep their original schedules. Use the
 | `crossfire` | Merlin v1 and the candidate have diagonal views and two crossing routes. |
 | `recovery_pressure` | The candidate starts at 55% health and 13 food against a healthy Kestrel. |
 
+`-Pmapset=heights -Pscenarios=strongpoints` selects a separate five-scenario
+suite in either `runTournament` or `runPlay`. The original `heights` schedule
+is unchanged. Use `-PscenarioRanger=merlin` in `runPlay` to attack Merlin's
+position yourself.
+
+Run both groups together with `-Pscenarios=heights,strongpoints`. For example:
+
+```sh
+./gradlew runTournament -Pmapset=heights -Pscenarios=heights,strongpoints \
+  -Pprofiles=merlin,merlin_v3 -Prounds=128 -Ptraces=false
+python3 tournament/analyze_scenarios.py RUN --paired --reference merlin_v3
+```
+
+| ID | Test |
+|---|---|
+| `watch_defence` | Defend a home overwatch against an adaptive raider near the spawn-side stairs. |
+| `watch_race` | Both fighters start on the ground near opposite approaches to one overwatch. |
+| `watch_flank` | A ghost raider starts below the overwatch between its two approaches. |
+| `watch_breach` | An adaptive raider starts partway across the arena-side bridge. |
+| `watch_assault` | Attack a home overwatch held by Merlin Duel. Self-play with Duel is skipped. |
+
 Starts are rotated 180° for the rematch, preserving the roles.
 `-Pmapset=heights` without scenarios
 still runs ordinary round-robins from the corner platforms.
@@ -292,8 +313,9 @@ counts charge drops without a shot between consecutive server ticks.
 `sprintCancels`, `swordCancels` and `mealCancels` describe the state observed
 on cancellation. `readyVisibleTicks` and `readyBlindTicks` count fully drawn
 combat ticks by sight, before the final trajectory check. `protectedDraws`
-counts ticks reserving an open lane for release. `shoulderSightTicks` and
-`shoulderShots` include both shoulder and lower side samples. `learnedSwitches`
+counts ticks reserving an open lane for release. `shoulderSightTicks` counts
+all side sightings. `shoulderShots` includes shoulder and lower side samples;
+`slotShots` counts releases at the additional head and ankle corners. `learnedSwitches`
 counts releases with materially changed lead, and `flankPredictions` counts
 flank searches with at least one predicted exit. `timingChanges` counts
 delayed redraws by the experimental `merlin_rhythm` profile.
@@ -308,10 +330,19 @@ ascents, `overlookGains` counts routes gaining at least three grounded
 blocks, and `overlookArrivals` counts reaching the chosen destination.
 Spotting an opponent mid-climb can end a survey before arrival.
 
+`postSearches` counts strongpoint searches. `postStarts`, `postArrivals`
+and `postAborts` count navigation starts, arrivals and route failures.
+`bridgeEscapes` counts attempted sprints across a second span. `postHoldTicks`
+includes guarding before contact; `postShots` counts combat releases under
+the strongpoint plan. `overwatchSamples` and `daisSamples` count two-tick
+samples over either home overwatch and the central dais, respectively.
+`overwatchShots` and `daisShots` assign shots since the last sample to the
+current region, regardless of which controller fired.
+
 With traces enabled, `shots.jsonl` records observer-only projectile
 telemetry per bout: a side-local shot ID, projectile UUID, launch tick and
-position, chosen aim sample (`torso`, `head`, low body samples or shoulder
-samples), expected flight time, observed block/entity impact or expiration,
+position, chosen aim sample (`torso`, `head`, `low*`, `shoulder*`, `crown*`
+or `ankle*`), expected flight time, observed block/entity impact or expiration,
 damage, closest approach to the defender and the defender's position at
 launch and closest approach. Target positions after loss of sight appear
 only in this observer file. `plan.jsonl` records capped per-main-search

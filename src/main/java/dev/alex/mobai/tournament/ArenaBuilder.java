@@ -1384,7 +1384,7 @@ public final class ArenaBuilder {
         boolean[] reverseA = bfs(spawnA, in);
         boolean[] reverseB = bfs(spawnB, in);
         if (arena.heights() != null) {
-            for (Scenario scenario : Scenario.heights()) {
+            for (Scenario scenario : Scenario.elevated()) {
                 for (boolean left : new boolean[]{true, false}) {
                     for (Vec3 point : arena.heights().starts(arena, scenario, left)) {
                         int cell = spawnCell(arena, id, size, levels, minX, minZ, minY, point);

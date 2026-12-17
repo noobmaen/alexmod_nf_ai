@@ -6,8 +6,8 @@ switches to a sword as it closes on a vulnerable opponent. You can fight it your
 automated matches between AI profiles.
 
 Try the experimental **Merlin** planner with `/alexai fight merlin` on the
-play server. It can spot a shoulder around a corner, dodge during a flank
-and climb to a better firing lane. See [Merlin and its controls](docs/ranger.md#merlin)
+play server. It can guard narrow crossings, shoot through gaps in parapets
+and dodge during a flank. See [Merlin and its controls](docs/ranger.md#merlin)
 and the [elevated fighting scenarios](tournament/README.md#elevated-fighting-scenarios).
 
 Minecraft Java 26.4 · NeoForge 26.4.0.31-beta · Java 25
@@ -44,6 +44,10 @@ To fight Merlin from the bridges, decks and stairs instead:
 ```sh
 ./gradlew runPlay -Pmapset=heights -Pscenarios=heights -PscenarioRanger=merlin -Prounds=2
 ```
+
+For five starts around the home overwatch, change `-Pscenarios=heights` to
+`-Pscenarios=strongpoints`. Try `-Pscenarios=watch_defence` to rush Merlin
+from the foot of the stairs.
 
 In another terminal, run `./gradlew runClient` and join `localhost:25565`.
 The series starts when you join. Opponents are shuffled, arenas are chosen

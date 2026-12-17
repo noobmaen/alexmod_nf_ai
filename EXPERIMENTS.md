@@ -1081,3 +1081,115 @@ counts (`shoulderShots`) and combat behavior are unaffected.
   78.5%) and `recovery_pressure` (93.4% vs 89.1%).
 - **Decision:** keep the modified `heights` layout. All 74 GameTests passed,
   including heights reachability and zero one-way sinks.
+
+## 2026-12-17 — Merlin strongpoints and firing slots
+
+The previous `merlin` is now `merlin_v3`. All tests in this section use the
+revised arena. Scores count draws as half. The scenario comparisons use the
+same opponents, layouts and sides, with the two sides kept together for the
+approximate 95% intervals. Runs are under `tournament/results/`.
+
+- **Diagnosis:** in `pilot-20261217-225412` and `pilot-20261217-225119`, Merlin
+  visited either home overwatch in 5 of 384 bouts and the central dais in
+  67. Counts use two-tick samples, subtract the arena origin from world
+  positions and include the platform's raised cover. The six-scenario
+  confirmation `pilot-20261217-225704` recorded 154 overlook starts and
+  zero exact arrivals; 28 climbs gained at least three blocks. A sighting
+  could interrupt navigation even on an otherwise useful route.
+- **Search isolation:** `pilot-watch-isolation-shards8/aggregated` (2,816
+  bouts, 64 rounds per candidate and scenario). Four candidates played all
+  six `heights` and five `strongpoints` scenarios. Across the five melee
+  starts, the opening survey alone (`merlin_watch`) scored 69.7%, combat
+  search alone (`merlin_defence`) 70.3%, v3 70.3%, and both together
+  (`merlin` in this run, now `merlin_post`) 78.4%, +8.13pp [2.4, 13.8].
+  Across all eleven starts, the combined change was +2.56pp [−1.2, 6.3].
+- **Firing slots:** `pilot-slots-check` (128 direct Heights bouts).
+  `merlin_slots` scored 62.5% against v3 [54.9%, 70.1%], including 15.6%
+  draws. It released 1.73 shots per bout at the additional head and ankle
+  samples. Both sides used the usual bow, ammunition, charge and spread.
+- **Combination:** `pilot-watch-combined-shards8/aggregated` (4,224 bouts,
+  128 rounds). `merlin` in this run combined the two searches, firing slots
+  and a bridge escape, now `merlin_castle`. It scored 76.1% vs v3 71.0%
+  (+5.08pp [2.2, 7.9]) and slots alone 74.6%. Versus v3, the melee subset
+  gained 4.22pp [−0.2, 8.6] and the ranged subset 5.79pp [2.1, 9.5].
+  In `watch_race` the combined candidate fired 2.03 shots per bout from
+  the overwatch. In `watch_breach` it fell once per bout and scored only
+  50.8%; a rusher already on the bridge remains dangerous.
+- **Opening tradeoff:** `pilot-watch-v4-direct` (128 rounds per pair, no
+  scenarios). The combination scored 46.9% against v3 and just 35.2%
+  against Duel, while v3 scored 48.8% against Duel. Beginning every fight
+  by descending from a raised spawn to climb another tower was costly.
+  `pilot-watch-pressure` (48 rounds on the three proxies and five raider
+  scenarios, after adding a cheap terrain check) gave 80.7% vs v3 82.3%
+  (−1.56pp [−5.7, 2.6]). No clear advantage on that suite.
+- **Detours:** `pilot-watch-mixed-shards8/aggregated` (128 rounds per pair).
+  Rejecting openings that descend at least three blocks (`merlin` in this
+  run) recovered 53.5% vs v3 and 49.6% vs Duel. But it visited the
+  overwatch in only 2.7% of bouts and scored 77.3% against the adaptive
+  raider. `merlin_castle` reached the overwatch in every bout and scored
+  95.3% against the same raider, vs 70.3% for v3. Shortening a long
+  approach's guard to just 32 ticks (`pilot-watch-scout-shards8/aggregated`)
+  scored 68.8% against the raider and 43.0% against v3. Discarded.
+  The restricted opening scored 48.8% against v3 on standard and tactical
+  arenas (`pilot-watch-v4-other`, 256 bouts, 22.7% draws).
+- **Breach:** `pilot-watch-brace-shards8/aggregated` (1,024 bouts). A
+  proactive diagonal sprint when a return hit could send Merlin over an
+  edge still led to a fall in every `watch_breach` bout, and lost 4.79pp
+  [−9.0, −0.6] across four melee starts. Removed that maneuver.
+- **Guard duration:** `pilot-watch-shift-shards8/aggregated` (1,280 bouts,
+  128 per pair). After a long approach, holding for up to 290 ticks
+  (`merlin_sentry` in this run) scored 89.8% against the adaptive raider,
+  54.7% against v3 and 50.4% against Duel. Switching to a second angle
+  partway through a 250-tick hold (`merlin` in this run) scored 88.7%,
+  53.1% and 42.6%, respectively. The two guards drew 37.5% head-to-head.
+  Selected the simpler 290-tick guard for `merlin`. The original 150-tick
+  combination remains available as `merlin_castle`.
+
+### Confirmation of the selected Merlin
+
+All four runs below used the final profile, with traces disabled. The
+scenario groups share layouts and sides within a run. Repeated matches
+use the same 16 Heights layouts; the intervals describe match variation
+on these maps. No human playtest was performed.
+
+| Run and selection | Bouts per candidate | Merlin | v3 | Difference and paired 95% interval |
+|---|---:|---:|---:|---:|
+| `pilot-watch-final-shards8`, all eleven starts | 1,408 | 78.6% | 71.6% | +7.03pp [4.2, 9.8] |
+| Original `heights` group | 768 | 80.6% | 73.8% | +6.84pp [3.2, 10.5] |
+| `strongpoints` group | 640 | 76.2% | 68.9% | +7.27pp [2.9, 11.7] |
+| Melee subset across both groups | 640 | 79.8% | 71.2% | +8.67pp [4.3, 13.0] |
+| `pilot-watch-final-pressure-shards8`, five raiders and three player proxies | 512 | 82.1% | 79.1% | +3.03pp [−1.0, 7.0] |
+
+Across the eleven starts, draws fell from 67 to 47 with no missed contacts.
+Merlin fired 1,466 shots from the overwatches vs 243 for v3. In `watch_race`
+it reached one in 86/128 bouts vs 0/128 and fired 2.13 shots per bout from
+there. The largest gain was `stair_ambush` (78.9% vs 59.0%). It still fell
+in every `watch_breach` bout, scoring 60.9% vs 53.9%. `recovery_pressure`
+was slightly lower (89.8% vs 90.6%). The pressure suite was mixed, including
+84.4% vs 93.8% on `raider_shadow` and 72.7% vs 78.1% on `player_pounce`.
+
+`pilot-watch-final-direct` ran on one server with 16 concurrent arenas,
+128 rounds for each of six pairings, from the normal Heights spawns.
+Merlin reached an overwatch in 384/384 fights vs 8/384 for v3. Against the
+adaptive raider, Merlin won 110/128 (85.9%) vs v3's 81/128 (63.3%), with
+no draws. It took 8.64 vs 15.47 HP in contact. Merlin scored 53.9% against
+v3 [45.0%, 62.8%] and 56.3% against Duel [48.3%, 64.2%], with 12.5%
+and 15.6% draws respectively. Neither direct bow comparison establishes
+superiority. Total measured planning time divided by total bout ticks
+was 34.5 µs for Merlin and 22.1 µs for v3 per ranger tick. These are elapsed
+times for instrumented planning, excluding the rest of the server tick.
+
+`pilot-watch-final-other` used all 32 standard and tactical arenas, 256
+direct bouts against v3. Merlin scored 57.6% [52.6%, 62.7%] (60.2% standard,
+55.1% tactical). Draws were common at 30.1%.
+
+```sh
+ROUNDS=128 TRACES=false MAPSET=heights SCENARIOS=heights,strongpoints \
+  PROFILES=merlin,merlin_v3 ./tournament/parallel.sh
+./gradlew runTournament -Pmapset=heights -Pmode=both -Pmelee=raider_adaptive \
+  -Pprofiles=merlin,merlin_v3,merlin_duel -Prounds=128 -Ptraces=false
+```
+
+All 75 required GameTests passed, including visibility through narrow
+openings, broken crossings, stair approach times, guard expiry and
+reachable starts in both roles.

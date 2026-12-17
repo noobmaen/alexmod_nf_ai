@@ -44,7 +44,25 @@ final class RangerBow {
         for (Vec3 point : shoulders(target, start)) {
             if (PositionQuery.clearSight(level, mob, start, point)) return point;
         }
+        if (mob.profile().has(RangerProfile.Trait.FIRING_SLOTS)) {
+            for (Vec3 point : corners(target, start)) {
+                if (PositionQuery.clearSight(level, mob, start, point)) return point;
+            }
+        }
         return null;
+    }
+
+    /** A parapet can hide both shoulders while a sliver of the head
+     * remains visible past a merlon. Project opposite horizontal corners
+     * just inside the real hitbox, then check the corresponding ankles. */
+    private static Vec3[] corners(LivingEntity target, Vec3 start) {
+        var box = target.getBoundingBox();
+        Vec3 center = box.getCenter();
+        Vec3 side = new Vec3(-Math.signum(center.z - start.z) * box.getXsize() * 0.48, 0,
+                Math.signum(center.x - start.x) * box.getZsize() * 0.48);
+        Vec3 high = center.add(0, box.getYsize() * 0.45, 0);
+        Vec3 low = center.add(0, -box.getYsize() * 0.42, 0);
+        return new Vec3[]{high.add(side), high.subtract(side), low.add(side), low.subtract(side)};
     }
 
     /** Sample inside both projected edges of the hitbox. Centerline shots
@@ -76,9 +94,14 @@ final class RangerBow {
             pick = firstClear(level, mob, start, shoulders(target, start), new String[]{"shoulder0", "shoulder1", "shoulder2", "shoulder3"},
                     motion, lockedAim, speed, sourceMove, preview.getGravity());
         }
+        if (pick == null && mob.profile().has(RangerProfile.Trait.FIRING_SLOTS)) {
+            pick = firstClear(level, mob, start, corners(target, start), new String[]{"crown0", "crown1", "ankle0", "ankle1"},
+                    motion, lockedAim, speed, sourceMove, preview.getGravity());
+        }
         if (pick == null || !launch(level, mob, ammo, power, pick.solution().direction(), speed,
                 pick.sample(), pick.aimPoint(), pick.solution().flightTicks(), mob.getTicksUsingItem())) return false;
-        if (side) mob.metrics().shoulderShots++;
+        if (side && pick.sample().startsWith("shoulder")) mob.metrics().shoulderShots++;
+        else if (side) mob.metrics().slotShots++;
         return true;
     }
 

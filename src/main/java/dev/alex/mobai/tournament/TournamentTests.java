@@ -22,9 +22,13 @@ public final class TournamentTests {
     }
 
     private static void tacticalArenas(GameTestHelper test) {
+        test.assertTrue(Scenario.select("heights,strongpoints", false).equals(Scenario.elevated())
+                        && Scenario.select("heights,strongpoints", true).equals(Scenario.elevated())
+                        && Scenario.heights().size() == 6 && Scenario.strongpoints().size() == 5,
+                "Play and headless elevated schedules must match");
         var arenas = ArenaBuilder.validateTacticalArenas(test.getLevel());
         for (Arena arena : arenas) {
-            for (Scenario scenario : Scenario.heights()) {
+            for (Scenario scenario : Scenario.elevated()) {
                 var match = scenario.against("merlin");
                 test.assertTrue(match.opponent().equals("merlin") && match.opponentHealth() == scenario.rangerHealth()
                                 && match.opponentFood() == scenario.rangerFood() && match.rangerHealth() == scenario.opponentHealth()

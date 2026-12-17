@@ -5,8 +5,10 @@ import dev.alex.mobai.AlexAI;
 import dev.alex.mobai.ai.CoverMemory;
 import dev.alex.mobai.ai.PositionQuery;
 import dev.alex.mobai.ai.tactical.BodySight;
+import dev.alex.mobai.ai.tactical.PostSearch;
 import dev.alex.mobai.ai.tactical.TacticalPathfinder;
 import dev.alex.mobai.tournament.ArenaBuilder;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -90,6 +92,7 @@ public final class RangerTests {
         tests.register("merlin_shadow", () -> RangerTests::merlinShadow);
         tests.register("merlin_corridor", () -> RangerTests::merlinCorridor);
         tests.register("merlin_overlook", () -> RangerTests::merlinOverlook);
+        tests.register("merlin_post", () -> RangerTests::merlinPost);
         tests.register("merlin_lead", () -> RangerTests::merlinLead);
         tests.register("merlin_angle", () -> RangerTests::merlinAngle);
         tests.register("merlin_slip", () -> test -> slip(test, true, RangerProfile.MERLIN_EVADE));
@@ -177,9 +180,54 @@ public final class RangerTests {
             for (int y = 1; y <= 4; y++) test.setBlock(20, y, 13, Blocks.AIR);
             test.assertTrue(RangerBow.release(test.getLevel(), ranger, target, Vec3.ZERO, null)
                     && ranger.metrics().shoulderShots == 1 && ranger.arrowsFired == 1, "Missed the sole clear arc");
+            target.snapTo(test.absoluteVec(new Vec3(22.5, 1, 12.825)));
+            test.assertTrue(RangerBow.aimPoint(test.getLevel(), ranger, eye, target) == null, "Shoulder should be hidden");
+            ranger.setProfile(RangerProfile.MERLIN_SLOTS);
+            Vec3 corner = RangerBow.aimPoint(test.getLevel(), ranger, eye, target);
+            test.assertTrue(corner != null && target.getBoundingBox().contains(corner), "Missed the narrow firing slot");
+            for (int y = 1; y <= 4; y++) test.setBlock(20, y, 13, Blocks.BRICKS);
+            test.assertTrue(RangerBow.aimPoint(test.getLevel(), ranger, eye, target) == null,
+                    "Saw a corner through a closed firing slot");
+            for (int y = 1; y <= 4; y++) test.setBlock(20, y, 13, Blocks.AIR);
             for (int y = 1; y <= 4; y++) test.setBlock(20, y, 12, Blocks.AIR);
             test.assertTrue(ranger.exchanges.observe(test.getLevel(), ranger, target)
                     && ranger.metrics().shoulderSightTicks == 1, "Counted a center sighting as a side sighting");
+            test.succeed();
+        });
+    }
+
+    private static void merlinPost(GameTestHelper test) {
+        for (int x = 19; x <= 23; x++) {
+            for (int z = 10; z <= 14; z++) test.setBlock(x, 4, z, Blocks.STONE);
+        }
+        for (int x = 16; x <= 18; x++) test.setBlock(x, 4, 12, Blocks.STONE);
+        for (int i = 0; i < 4; i++) test.setBlock(12 + i, 1 + i, 12, Blocks.STONE);
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 21, 5, 12);
+        ranger.setProfile(RangerProfile.MERLIN);
+        ranger.setHomeTo(ranger.blockPosition(), 32);
+        ranger.setNoAi(true);
+        test.runAfterDelay(3, () -> {
+            var level = test.getLevel();
+            var opening = PostSearch.search(level, ranger, null);
+            test.assertTrue(!opening.isEmpty() && opening.getFirst().post().bridges() == 1,
+                    "Missed a level crossing into a defensible firing position");
+            var below = PostSearch.search(level, ranger, test.absoluteVec(new Vec3(13.5, 1, 10.5))).getFirst();
+            var near = PostSearch.search(level, ranger, test.absoluteVec(new Vec3(16.5, 5, 12.5))).getFirst();
+            test.assertTrue(below.travel() == 0 && below.contact() > 30 && !below.approach().isEmpty()
+                            && near.contact() < 12, "Did not account for the stair detour: " + below + " vs " + near);
+            test.setBlock(17, 4, 12, Blocks.AIR);
+            test.assertTrue(PostSearch.search(level, ranger, null).isEmpty(), "Kept using a broken bridge");
+            test.setBlock(17, 4, 12, Blocks.STONE);
+            ranger.setNoAi(false);
+            ranger.setBout(7234);
+        });
+        test.runAfterDelay(33, () -> {
+            test.assertTrue(ranger.metrics().postHoldTicks >= 20 && ranger.charge() >= 20
+                    && ranger.arrowsFired == 0 && !ranger.isSprinting(), "Did not guard the crossing with a ready bow");
+        });
+        test.runAfterDelay(175, () -> {
+            test.assertTrue(!ranger.strongpoint.active() && ranger.charge() == 0 && ranger.arrowsFired == 0,
+                    "Kept guarding an empty crossing or fired without a target");
             test.succeed();
         });
     }
@@ -311,6 +359,11 @@ public final class RangerTests {
                         && !RangerProfile.DEFAULT.has(RangerProfile.Trait.LOOKAHEAD)
                         && RangerProfile.MERLIN.has(RangerProfile.Trait.LATE_SWITCH)
                         && RangerProfile.MERLIN.kestrel(), "Lost the comparison policy or inherited tactics");
+        for (var trait : List.of(RangerProfile.Trait.SURVEY_POST, RangerProfile.Trait.DEFEND_POST,
+                RangerProfile.Trait.FIRING_SLOTS)) {
+            test.assertTrue(RangerProfile.MERLIN.has(trait) && !RangerProfile.MERLIN_V3.has(trait),
+                    "Merlin and its v3 control must differ in " + trait);
+        }
         test.assertTrue(RangerProfile.fromSave("edge_rotate_kestrel_weak_best") == RangerProfile.EDGE_ROTATE_KESTREL,
                 "Retired profile lost its parent on load");
         try {

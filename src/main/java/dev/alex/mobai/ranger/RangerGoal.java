@@ -115,6 +115,7 @@ final class RangerGoal extends Goal {
         if (visible && (mob.distanceToSqr(mob.getTarget()) < 32 * 32
                 || mob.isUsingItem() && mob.getTicksUsingItem() >= 12)) return false;
         if (!mob.inventory().equip(Items.BREAD)) return false;
+        mob.strongpoint.stop(mob);
         if (merlin != null) merlin.cancel(mob);
         mob.getNavigation().stop();
         mob.getMoveControl().setWait();
@@ -184,6 +185,7 @@ final class RangerGoal extends Goal {
         if (now >= restUntil) {
             if (now < nextRest || mob.getHealth() > mob.getMaxHealth() * ceiling || sight.unseen > 42) return false;
             restUntil = now + 120;
+            mob.strongpoint.stop(mob);
             nextRest = restUntil + 160;
             restGoal = Math.min(mob.getMaxHealth(), mob.getHealth() + 6);
             mob.getNavigation().stop();
@@ -250,6 +252,7 @@ final class RangerGoal extends Goal {
 
     /** Also covers targets assigned outside scan(), e.g. by another mod. */
     private void beginEncounter(LivingEntity target) {
+        if (tracked != null) mob.strongpoint.clear(mob);
         if (merlin != null) merlin.cancel(mob);
         descent.cancel(mob);
         tracked = target;
@@ -320,6 +323,7 @@ final class RangerGoal extends Goal {
         if (!crossing && (mob.profile().rests() || mob.profile().pressures()) && recover(level)) return;
         engagement.assess(level, mob, sight);
         if (engagement.intent() != Engagement.Intent.FIGHT) {
+            mob.strongpoint.clear(mob);
             if (merlin != null) merlin.cancel(mob);
             descent.cancel(mob);
             mob.setTarget(null);
@@ -357,7 +361,8 @@ final class RangerGoal extends Goal {
         boolean poised = mob.profile().shootsRushers() && !visible
                 && sight.unseen <= SightHistory.RUSH_MEMORY
                 && mob.exchanges.rushesMelee() && mob.getNavigation().isDone();
-        if (!visible && !poised && (falcon == null || !falcon.active()) && !(maneuver != null && maneuver.escaping())
+        if (!visible && !poised && !mob.strongpoint.active() && (falcon == null || !falcon.active())
+                && !(maneuver != null && maneuver.escaping())
                 && descent.redirect(level, mob, sight.lastSeen)) {
             edge = null;
             plan.reset();
@@ -387,6 +392,7 @@ final class RangerGoal extends Goal {
             nextAttempt = mob.tickCount + (peek || jumping ? 1 : 4);
             Vec3 lead = merlin == null ? sight.motion : merlin.aim(mob, sight);
             if (RangerBow.release(level, mob, target, lead, lockedAim)) {
+                if (mob.strongpoint.active()) mob.metrics().postShots++;
                 if (lead.distanceToSqr(sight.motion) > 0.0001) mob.metrics().learnedSwitches++;
                 if (merlin != null) merlin.released(mob, sight);
                 if (maneuver != null) maneuver.released(mob);
@@ -465,10 +471,20 @@ final class RangerGoal extends Goal {
         var action = mob.inventory().find(Items.IRON_SWORD) < 0 ? falcon.disengage(mob)
                 : falcon.choose(mob, target.getHealth(), nextSwing, nextDraw, noBow);
         boolean opening = action == FalconPlan.Action.OPENING;
+        boolean discretionary = !pursuing && !noBow && (opening || action == FalconPlan.Action.RANGED)
+                && !maneuver.committed(mob.tickCount);
+        if (mob.profile().has(RangerProfile.Trait.DEFEND_POST)) {
+            if (discretionary && (edge == null || !edge.active())
+                    && mob.strongpoint.combat(level, mob, sight, nextDraw)) {
+                merlin.cancel(mob);
+                mob.inventory().equip(Items.BOW);
+                edge = null;
+                return true;
+            }
+            mob.strongpoint.stop(mob);
+        }
         if (merlin != null) {
-            if (!pursuing && !noBow && (opening || action == FalconPlan.Action.RANGED)
-                    && !maneuver.committed(mob.tickCount)
-                    && (edge == null || !edge.active() || mob.exchanges.stalled())) {
+            if (discretionary && (edge == null || !edge.active() || mob.exchanges.stalled())) {
                 if (merlin.tick(level, mob, sight, opponent, plan, nextDraw, nextSwing, target.getHealth(), opening)) {
                     edge = null;
                     return true;
@@ -665,6 +681,7 @@ final class RangerGoal extends Goal {
 
     @Override
     public void stop() {
+        mob.strongpoint.clear(mob);
         descent.cancel(mob);
         tracked = null;
         maneuver = null;

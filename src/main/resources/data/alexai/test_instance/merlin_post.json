@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:merlin_post",
+  "environment": "alexai:merlin_post",
+  "structure": "alexai:field",
+  "max_ticks": 190
+}

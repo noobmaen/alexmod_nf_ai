@@ -36,6 +36,7 @@ public final class Ranger extends Monster implements Duelist {
     private final CombatInventory inventory = new CombatInventory(this);
     private final RangerFood food = new RangerFood();
     final CoverMemory terrain = new CoverMemory();
+    final StrongpointPlan strongpoint = new StrongpointPlan();
     Path concealedRoute;
     /** Coordination spots and the exchanges they produced. */
     final PositionMemory positions = new PositionMemory();
@@ -326,7 +327,10 @@ public final class Ranger extends Monster implements Duelist {
             @Override public void tick() {
                 if (profile.has(RangerProfile.Trait.OVERLOOK)) {
                     long start = bout == 0 ? 0 : System.nanoTime();
-                    boolean climbing = overlook.tick((ServerLevel) level(), Ranger.this, null);
+                    boolean climbing = profile.has(RangerProfile.Trait.SURVEY_POST)
+                            && strongpoint.survey((ServerLevel) level(), Ranger.this);
+                    if (climbing) overlook.cancel(Ranger.this);
+                    else climbing = overlook.tick((ServerLevel) level(), Ranger.this, null);
                     if (bout != 0) planNanos += System.nanoTime() - start;
                     if (climbing) return;
                     exchanges.action = "survey";
@@ -335,6 +339,7 @@ public final class Ranger extends Monster implements Duelist {
             }
 
             @Override public void stop() {
+                strongpoint.endSurvey(Ranger.this);
                 overlook.cancel(Ranger.this);
                 exchanges.action = "normal";
                 super.stop();

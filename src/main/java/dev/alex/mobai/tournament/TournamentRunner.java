@@ -144,21 +144,8 @@ final class TournamentRunner {
                 .map(id -> contender(id, true))
                 .distinct()
                 .toList();
-        List<Scenario> scenarioSpecs = new ArrayList<>();
         String scenarioList = System.getProperty("alexai.tournament.scenarios", "").trim();
-        if (scenarioList.equalsIgnoreCase("heights")) {
-            scenarioSpecs.addAll(Scenario.heights());
-        } else if (scenarioList.equalsIgnoreCase("raider")) {
-            scenarioSpecs.addAll(Scenario.all().stream().filter(s -> s.id().startsWith("raider_")).toList());
-        } else if (scenarioList.equalsIgnoreCase("all")) {
-            scenarioSpecs.addAll(Scenario.all());
-        } else if (!scenarioList.isEmpty()) {
-            for (String id : scenarioList.split(",")) {
-                String name = id.trim();
-                if (!name.isEmpty()) scenarioSpecs.add(name.startsWith("raider_trade") || name.equals("raider_contact")
-                        ? Scenario.diagnostic(name) : Scenario.byId(name));
-            }
-        }
+        List<Scenario> scenarioSpecs = Scenario.select(scenarioList, true);
 
         List<Pairing> pairings = new ArrayList<>();
         if (!scenarioSpecs.isEmpty()) {

@@ -259,7 +259,7 @@ public final class Tournament {
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> scenarioCommand() {
         var scenario = Commands.literal("scenario");
-        for (Scenario spec : java.util.stream.Stream.concat(Scenario.all().stream(), Scenario.heights().stream()).toList()) {
+        for (Scenario spec : java.util.stream.Stream.concat(Scenario.all().stream(), Scenario.elevated().stream()).toList()) {
             scenario.then(Commands.literal(spec.id()).executes(context -> scenario(context, spec.id())));
         }
         return scenario;

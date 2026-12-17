@@ -36,7 +36,7 @@ def trace_report(path, name, rows):
                 pos = sample[side]
                 if first_y is None:
                     first_y = pos[1]
-                if sample.get(action) in ("climb", "dodge"):
+                if sample.get(action) in ("climb", "dodge", "take_post", "guard_post"):
                     seen.add(sample[action])
                 if contact >= 0 and pos[1] >= first_y + 3:
                     seen.add("upByContact" if sample["t"] <= contact else "upAfter")
@@ -49,7 +49,7 @@ def trace_report(path, name, rows):
         stats["draws"] += row["winner"] == "draw"
     if not groups:
         raise SystemExit(f"No trace bouts for {name}")
-    keys = ("bouts", "noContact", "draws", "climb", "upByContact", "upAfter", "upShots", "dodge")
+    keys = ("bouts", "noContact", "draws", "climb", "upByContact", "upAfter", "upShots", "dodge", "take_post", "guard_post")
     print(f"{name}: bout counts except upShots (post-contact shots ≥3 blocks above start)")
     print(f"{'layout/scenario':22}" + "".join(f"{key:>13}" for key in keys))
     for group, stats in sorted(groups.items()):
@@ -80,7 +80,8 @@ def report(label, name, rows, outcomes):
             "overlookStarts", "overlookGains", "overlookArrivals", "overlookRouteNodes", "overlookGroundedGain",
             "overlookCommitTicks", "overlookPlannedY", "overlookContactStops", "overlookDangerStops",
             "overlookReplacedStops", "overlookDeadlineStops", "overlookArrivalStops", "flankPredictions", "learnedSwitches",
-            "shoulderShots", "slipWalks", "timingChanges", "planUs")
+            "shoulderShots", "slipWalks", "timingChanges", "postSearches", "postStarts", "postArrivals",
+            "postAborts", "postHoldTicks", "postShots", "bridgeEscapes", "overwatchShots", "daisShots", "slotShots", "planUs")
     available = {k for r in rows for side in ("Left", "Right") for k in r.get("metrics" + side, {})}
     keys = [k for k in keys if k in available or k in ("shots", "planUs")]
     print(f"{'profile':25}" + "".join(f"{key:>{max(8,len(key)+2)}}" for key in keys))

@@ -256,6 +256,15 @@ def main():
         for candidate, cell in overall.items():
             print(f"{candidate:{width}}" + "".join(f"{cell['metrics'].get(k, 0):{len(k) + 2}.2f}" for k in keys))
         print()
+    if any(cell["metrics"].get("postSearches") or cell["metrics"].get("slotShots")
+           or cell["metrics"].get("overwatchSamples") for cell in overall.values()):
+        print("## Strongpoints per bout (holds include pre-contact guard ticks)")
+        keys = ("postSearches", "postStarts", "postArrivals", "postAborts", "postHoldTicks", "postShots",
+                "bridgeEscapes", "overwatchSamples", "overwatchShots", "daisSamples", "daisShots", "slotShots")
+        print(f"{'candidate':{width}}" + "".join(f"{key:>{len(key) + 2}}" for key in keys))
+        for candidate, cell in overall.items():
+            print(f"{candidate:{width}}" + "".join(f"{cell['metrics'].get(k, 0):{len(k) + 2}.2f}" for k in keys))
+        print()
     if any(cell["metrics"].get("surveyAttempts") or cell["metrics"].get("combatAttempts")
            for cell in overall.values()):
         print("## Search cost per bout (survey and combat; nanos are per search attempt)")

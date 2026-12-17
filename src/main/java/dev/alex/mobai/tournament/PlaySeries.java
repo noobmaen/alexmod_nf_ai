@@ -95,19 +95,7 @@ final class PlaySeries {
         String scenarioList = System.getProperty("alexai.play.scenarios", "").trim();
         scenarioMode = !scenarioList.isEmpty();
         if (scenarioMode) {
-            List<Scenario> selected = new ArrayList<>();
-            if (scenarioList.equalsIgnoreCase("heights")) {
-                selected.addAll(Scenario.heights());
-            } else if (scenarioList.equalsIgnoreCase("all")) {
-                selected.addAll(Scenario.all());
-            } else if (scenarioList.equalsIgnoreCase("raider")) {
-                selected.addAll(Scenario.all().stream()
-                        .filter(scenario -> scenario.id().startsWith("raider_")).toList());
-            } else {
-                for (String id : scenarioList.split(",")) {
-                    if (!id.isBlank()) selected.add(Scenario.byId(id.trim()));
-                }
-            }
+            List<Scenario> selected = Scenario.select(scenarioList, false);
             int rounds = Math.max(1, Integer.getInteger("alexai.play.rounds", 5));
             for (Scenario scenario : selected) {
                 if (scenario.requiresHeights() && arenas.stream().noneMatch(scenario::accepts)) {

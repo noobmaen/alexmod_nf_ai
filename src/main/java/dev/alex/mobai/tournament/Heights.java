@@ -104,6 +104,11 @@ record Heights(int variant) {
             case "stair_ambush" -> new Vec3[]{at(arena, left, 21, h, 32), at(arena, left, 18 - h, 0, 31)};
             case "crossfire" -> new Vec3[]{at(arena, left, 22, h, 26), at(arena, !left, 22, h, 26)};
             case "recovery_pressure" -> new Vec3[]{at(arena, left, 20, h, 31), at(arena, left, 36, h, 27)};
+            case "watch_defence" -> new Vec3[]{at(arena, left, 22, h + 1, 20), at(arena, left, 12, 0, 11)};
+            case "watch_race" -> new Vec3[]{at(arena, left, 12, 0, 12), at(arena, left, 40, 0, 21)};
+            case "watch_flank" -> new Vec3[]{at(arena, left, 21, h + 1, 18), at(arena, left, 28, 0, 9)};
+            case "watch_breach" -> new Vec3[]{at(arena, left, 20, h + 1, 20), at(arena, left, 26, h + 1, 20)};
+            case "watch_assault" -> new Vec3[]{at(arena, left, 35, 0, 16), at(arena, left, 22, h + 1, 19)};
             default -> throw new IllegalArgumentException(scenario.id());
         };
     }
@@ -122,5 +127,16 @@ record Heights(int variant) {
     boolean bridge(BlockPos local) {
         return local.getY() == rise() && local.getX() >= 25 && local.getX() <= 40
                 && (local.getZ() >= 26 && local.getZ() <= 29 || local.getZ() >= 36 && local.getZ() <= 39);
+    }
+
+    boolean overwatch(BlockPos local) {
+        int x = local.getX(), z = local.getZ();
+        return local.getY() >= rise() + 1
+                && (x >= 19 && x <= 24 && z >= 16 && z <= 21 || x >= 41 && x <= 46 && z >= 44 && z <= 49);
+    }
+
+    boolean dais(BlockPos local) {
+        return local.getY() >= rise() + 1 && local.getX() >= 30 && local.getX() <= 35
+                && local.getZ() >= 30 && local.getZ() <= 35;
     }
 }

@@ -33,12 +33,15 @@ public final class ExchangeMemory {
         public int readyVisibleTicks, readyBlindTicks, protectedDraws, learnedSwitches;
         public int highSamples, aboveSamples, highShots, climbs, falls, bridgeSamples, bridgeCrossings;
         public int overlookStarts, overlookGains, overlookArrivals, flankPredictions;
+        public int postStarts, postArrivals, postHoldTicks, postShots, postAborts, postSearches;
+        public int bridgeEscapes;
+        public int overwatchSamples, overwatchShots, daisSamples, daisShots;
         public int overlookRouteNodes, overlookPlannedY, overlookGroundedGain, overlookCommitTicks;
         public int overlookContactStops, overlookDangerStops, overlookReplacedStops, overlookDeadlineStops, overlookArrivalStops;
         public int surveyAttempts, surveySearchCalls, surveyNodes, surveyRays, surveyRefusals, surveyPathStarts;
         public int combatAttempts, combatSearchCalls, combatNodes, combatRays, combatRefusals, combatPathStarts;
         public long surveyNanos, surveySearchNanos, combatNanos, combatSearchNanos;
-        public int shoulderShots, shoulderSightTicks;
+        public int shoulderShots, shoulderSightTicks, slotShots;
         public int timingChanges;
         public final Map<String, Outcome> outcomes = new LinkedHashMap<>();
     }

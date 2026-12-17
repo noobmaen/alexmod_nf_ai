@@ -72,6 +72,14 @@ final class MatchMetrics {
                 metrics.highShots += ranger.arrowsFired - shots;
             }
             if (ranger.getY() >= observer.getY() + 2) metrics.aboveSamples++;
+            if (arena.heights() != null && arena.heights().overwatch(local)) {
+                metrics.overwatchSamples++;
+                metrics.overwatchShots += ranger.arrowsFired - shots;
+            }
+            if (arena.heights() != null && arena.heights().dais(local)) {
+                metrics.daisSamples++;
+                metrics.daisShots += ranger.arrowsFired - shots;
+            }
             if (ranger.onGround()) {
                 if (ground != Integer.MIN_VALUE) {
                     if (height > ground) metrics.climbs++;

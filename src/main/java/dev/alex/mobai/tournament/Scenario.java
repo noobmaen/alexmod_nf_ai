@@ -1,6 +1,9 @@
 package dev.alex.mobai.tournament;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.stream.Stream;
 
 /**
  * A controlled starting condition for a tournament bout. Scenarios remove the
@@ -68,6 +71,38 @@ record Scenario(String id, float rangerHealth, float opponentHealth, int rangerF
 
     boolean requiresHeights() { return arenas.contains("heights"); }
 
+    static List<Scenario> strongpoints() {
+        List<String> maps = List.of("heights");
+        return List.of(
+                new Scenario("watch_defence", 1, 1, 20, 20, "melee:raider_adaptive", maps, 0),
+                new Scenario("watch_race", 1, 1, 20, 20, "melee:raider_adaptive", maps, 0),
+                new Scenario("watch_flank", 1, 1, 20, 20, "melee:raider_ghost", maps, 0),
+                new Scenario("watch_breach", 1, 1, 20, 20, "melee:raider_adaptive", maps, 0),
+                new Scenario("watch_assault", 1, 1, 20, 20, "merlin_duel", maps, 0));
+    }
+
+    static List<Scenario> elevated() {
+        return Stream.concat(heights().stream(), strongpoints().stream()).toList();
+    }
+
+    /** Play and tournament accept the same groups and individual IDs. */
+    static List<Scenario> select(String names, boolean diagnostics) {
+        var selected = new ArrayList<Scenario>();
+        for (String token : names.split(",")) {
+            String name = token.trim();
+            if (name.isEmpty()) continue;
+            switch (name.toLowerCase(Locale.ROOT)) {
+                case "heights" -> selected.addAll(heights());
+                case "strongpoints" -> selected.addAll(strongpoints());
+                case "all" -> selected.addAll(all());
+                case "raider" -> all().stream().filter(s -> s.id().startsWith("raider_")).forEach(selected::add);
+                default -> selected.add(diagnostics && (name.startsWith("raider_trade") || name.equals("raider_contact"))
+                        ? diagnostic(name) : byId(name));
+            }
+        }
+        return selected;
+    }
+
     /** In a play series the first role belongs to the player. Swap the
      * resources as well as the spawns when testing a ranger as candidate. */
     Scenario against(String ranger) {
@@ -106,7 +141,7 @@ record Scenario(String id, float rangerHealth, float opponentHealth, int rangerF
         for (Scenario scenario : legacy()) {
             if (scenario.id().equalsIgnoreCase(id)) return scenario;
         }
-        for (Scenario scenario : heights()) {
+        for (Scenario scenario : elevated()) {
             if (scenario.id().equalsIgnoreCase(id)) return scenario;
         }
         throw new IllegalArgumentException("Unknown scenario: " + id);
