@@ -78,6 +78,34 @@ def main():
             target.write_bytes(source.read_bytes())
         linked += 1
 
+    shots = []
+    for folder in shard_dirs:
+        source = folder / "shots.jsonl"
+        if not source.is_file():
+            continue
+        with source.open() as stream:
+            for line in stream:
+                if line.strip():
+                    row = json.loads(line)
+                    row.pop("_shard", None)
+                    shots.append(row)
+    if shots:
+        shots.sort(key=lambda r: (r.get("round", 0), r.get("side", ""), r.get("shot", 0)))
+        with (merged / "shots.jsonl").open("w") as stream:
+            for row in shots:
+                stream.write(json.dumps(row) + "\n")
+    plan = []
+    for folder in shard_dirs:
+        source = folder / "plan.jsonl"
+        if source.is_file():
+            with source.open() as stream:
+                plan.extend(json.loads(line) for line in stream if line.strip())
+    if plan:
+        plan.sort(key=lambda r: (r.get("round", 0), r.get("side", "")))
+        with (merged / "plan.jsonl").open("w") as stream:
+            for row in plan:
+                stream.write(json.dumps(row) + "\n")
+
     # ---- aggregated report -------------------------------------------------
     names = set()
     for row in rows:

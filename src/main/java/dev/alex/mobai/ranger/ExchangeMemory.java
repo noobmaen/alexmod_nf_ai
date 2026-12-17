@@ -33,6 +33,11 @@ public final class ExchangeMemory {
         public int readyVisibleTicks, readyBlindTicks, protectedDraws, learnedSwitches;
         public int highSamples, aboveSamples, highShots, climbs, falls, bridgeSamples, bridgeCrossings;
         public int overlookStarts, overlookGains, overlookArrivals, flankPredictions;
+        public int overlookRouteNodes, overlookPlannedY, overlookGroundedGain, overlookCommitTicks;
+        public int overlookContactStops, overlookDangerStops, overlookReplacedStops, overlookDeadlineStops, overlookArrivalStops;
+        public int surveyAttempts, surveySearchCalls, surveyNodes, surveyRays, surveyRefusals, surveyPathStarts;
+        public int combatAttempts, combatSearchCalls, combatNodes, combatRays, combatRefusals, combatPathStarts;
+        public long surveyNanos, surveySearchNanos, combatNanos, combatSearchNanos;
         public int shoulderShots, shoulderSightTicks;
         public int timingChanges;
         public final Map<String, Outcome> outcomes = new LinkedHashMap<>();
@@ -93,6 +98,10 @@ public final class ExchangeMemory {
     private int leadAge;
     private int dry;
     private int blocked;
+    private int missStreak;
+    private int attackTick = -1000;
+    private float attackHealth = -1;
+    private boolean attackPending;
     private int followupUntil = -1;
     private boolean initiative;
     private boolean weakPending;
@@ -122,6 +131,12 @@ public final class ExchangeMemory {
         }
         if (sight.partialTicks > 0) metrics.partialSightTicks++;
         float hp = target.getHealth();
+        if (theirHealth >= 0 && hp < theirHealth - 0.01) {
+            missStreak = 0;
+            attackPending = false;
+        } else if (attackPending && now - attackTick >= 40) {
+            resolveAttack(hp);
+        }
         opponent.observe(mob, hp / Math.max(1, target.getMaxHealth()), sight);
         mob.stance().update(mob.getHealth(), mob.getMaxHealth(), hp, target.getMaxHealth());
         action = "normal";
@@ -183,8 +198,21 @@ public final class ExchangeMemory {
         metrics.weakLethalShots++;
     }
 
+    private void resolveAttack(float hp) {
+        if (!attackPending) return;
+        if (hp < attackHealth - 0.01) missStreak = 0;
+        else missStreak++;
+        attackPending = false;
+    }
+
+    int missStreak() { return missStreak; }
+
     void shot(Ranger mob) {
         int tick = mob.tickCount;
+        if (attackPending) resolveAttack(theirHealth);
+        attackPending = true;
+        attackTick = tick;
+        attackHealth = theirHealth;
         if (outcome(tick) != null) {
             outcome.shots++;
             if (!fired) outcome.withShot++;

@@ -28,6 +28,7 @@ public final class TacticalPathfinder {
     /** Search outwards from the feet, favouring ascending branches. The caller
      * reserves one tactical search. Return the actual walk to the best view. */
     public static Path overlook(ServerLevel level, PathfinderMob mob, ToDoubleFunction<BlockPos> view) {
+        SearchMeter.calls++;
         try (TerrainGraph graph = new TerrainGraph(level, mob, 18)) {
             var open = new PriorityQueue<>(Comparator.comparingDouble(Step::priority));
             var visited = new IdentityHashMap<Node, Boolean>();
@@ -39,6 +40,7 @@ public final class TacticalPathfinder {
                 Step step = open.remove();
                 if (visited.put(step.node, true) != null) continue;
                 budget--;
+                SearchMeter.nodes++;
                 int rise = step.node.y - graph.start.y;
                 Node[] neighbors = graph.neighbors(step.node);
                 if (rise >= 3 && neighbors.length >= 2) {
@@ -57,7 +59,9 @@ public final class TacticalPathfinder {
                     open.add(new Step(next, step, cost, priority, 0));
                 }
             }
-            return best == null ? null : new Path(nodes(best), best.node.asBlockPos(), true);
+            if (best == null) return null;
+            SearchMeter.pathStarts++;
+            return new Path(nodes(best), best.node.asBlockPos(), true);
         }
     }
 
@@ -87,6 +91,7 @@ public final class TacticalPathfinder {
 
     public static Route find(ServerLevel level, PathfinderMob mob, BlockPos goal, Vec3 observer,
                              Policy policy, BlockPos avoid) {
+        SearchMeter.calls++;
         double gap = Math.sqrt(mob.blockPosition().distSqr(goal));
         int radius = Math.clamp((int) Math.ceil(Math.max(gap + 14, mob.position().distanceTo(observer) + 2)), 20, 64);
         // A distant destination is approached in legs. Don't cast rays through
@@ -96,7 +101,9 @@ public final class TacticalPathfinder {
             policy = new Policy(0, policy.proximity, policy.tolerance, policy.maxDrop, policy.attention);
         }
         try (TerrainGraph graph = new TerrainGraph(level, mob, radius)) {
-            return new TacticalPathfinder(graph, mob, goal, observer, policy, avoid).choose();
+            Route route = new TacticalPathfinder(graph, mob, goal, observer, policy, avoid).choose();
+            if (route != null) SearchMeter.pathStarts++;
+            return route;
         }
     }
 
@@ -151,6 +158,7 @@ public final class TacticalPathfinder {
             }
             budget--;
             expanded++;
+            SearchMeter.nodes++;
             for (Node next : graph.neighbors(step.node)) {
                 if (step.node.y - next.y > policy.maxDrop) continue;
                 double cost = step.cost + travel(step.node, next);

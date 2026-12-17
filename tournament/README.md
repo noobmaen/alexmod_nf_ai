@@ -303,6 +303,22 @@ ascents, `overlookGains` counts routes gaining at least three grounded
 blocks, and `overlookArrivals` counts reaching the chosen destination.
 Spotting an opponent mid-climb can end a survey before arrival.
 
+With traces enabled, `shots.jsonl` records observer-only projectile
+telemetry per bout: a side-local shot ID, projectile UUID, launch tick and
+position, chosen aim sample (`torso`, `head`, low body samples or shoulder
+samples), expected flight time, observed block/entity impact or expiration,
+damage, closest approach to the defender and the defender's position at
+launch and closest approach. Target positions after loss of sight appear
+only in this observer file. `plan.jsonl` records capped per-main-search
+timing samples for the opening survey and combat searches; `metricsLeft`
+and `metricsRight` carry the matching totals (`survey*` and `combat*` plus
+`overlook*` starts, route nodes, planned Y, grounded gain, committed ticks
+and stop reasons). `python3 tournament/analyze_shots.py RUN` and
+`python3 tournament/analyze_plan.py RUN` summarise those files;
+`python3 tournament/analyze_trace.py RUN --profile PROFILE` and
+`python3 tournament/analyze_close.py RUN` report trace movement and
+close-pressure diagnostics.
+
 `outcomes` groups choices by action. `withShot` counts decisions followed
 by at least one shot before another decision or 60 ticks, whichever comes
 first. `dealt` and `taken` use damage events within the same window, so an

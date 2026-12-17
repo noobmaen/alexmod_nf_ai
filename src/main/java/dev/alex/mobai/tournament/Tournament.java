@@ -33,6 +33,7 @@ import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
@@ -70,9 +71,15 @@ public final class Tournament {
         NeoForge.EVENT_BUS.addListener(Tournament::onPlayerJoin);
         NeoForge.EVENT_BUS.addListener(Tournament::onPlayerRespawn);
         NeoForge.EVENT_BUS.addListener(Tournament::onPlayerDamage);
+        NeoForge.EVENT_BUS.addListener(Tournament::onProjectileImpact);
+    }
+
+    private static void onProjectileImpact(ProjectileImpactEvent event) {
+        if (runner != null) runner.projectileImpact(event.getProjectile(), event.getRayTraceResult());
     }
 
     private static void onPlayerDamage(LivingDamageEvent.Post event) {
+        if (runner != null) runner.damage(event);
         if (play != null && event.getEntity() instanceof ServerPlayer player
                 && event.getSource().getEntity() instanceof Ranger ranger && ranger.getTarget() == player
                 && event.getHealthDamage() > 0) {

@@ -927,3 +927,128 @@ Heights layout. The final telemetry correction ignores floating-point
 noise between eye and body centers when counting `shoulderSightTicks`;
 earlier runs slightly overcount this field, even on controls. Release
 counts (`shoulderShots`) and combat behavior are unaffected.
+
+## 2026-12-17 19:25 — Merlin investigation: reproducible traces and isolated variants
+
+- Base revision: `af19a89` plus the uncommitted investigation telemetry,
+  `merlin_duel_draw`/`merlin_duel_height` diagnostic presets and the rejected
+  `merlin_patient`/`merlin_lane` controls in this working tree.
+- Equipment and harness: standard ranger kit (melee and bread enabled), 8 parallel
+  shards with 16 concurrent arenas per shard, 1,100 MB heap per shard, sprint on,
+  tick limit 1,600. Every run below used the same gear and side swaps; raw result
+  directories are local and gitignored under `tournament/results/`.
+- Changes recorded before the runs: trace-only `shots.jsonl` (projectile UUID,
+  side shot ID, launch tick/position, chosen aim sample, expected flight, observed
+  block/entity/expiration, damage, closest approach and observer target positions),
+  `plan.jsonl` survey/combat samples, `overlook*` stop/route metrics and
+  `survey*`/`combat*` search counters. The AI never reads either trace file.
+  `merlin_duel_draw` adds only `KEEP_DRAW` to Duel; `merlin_duel_height` adds only
+  `OVERLOOK` to Duel. `merlin_patient` delays retrying a failed survey until the
+  ranger moves; `merlin_lane` adds a covered relocation after five unanswered
+  arrows when the bow is empty and the opponent has just released.
+
+| Run | Profiles | Mapset / scenarios | Rounds/pairing | Traces | Result directory |
+|---|---|---|---:|---|---|
+| tactical baseline | `merlin,merlin_duel,merlin_v2` | `tactical` | 1,024 | false | `pilot-merlin-baseline-tactical-shards8/aggregated` |
+| tactical replay | `merlin,merlin_duel` | `tactical` | 128 | true | `pilot-merlin-tactical-trace-shards8/aggregated` |
+| heights replay | `merlin,merlin_duel` | `heights` / all 6 heights scenarios | 32 | true | `pilot-merlin-heights-trace-shards8/aggregated` |
+| standard long-range | `merlin,merlin_v2` | `standard` | 128 | true | `pilot-merlin-ranged-trace-20261217-shards8/aggregated` |
+| close confirmation | `merlin,merlin_duel,merlin_v2,edge_rotate_falcon_feint` | `player_pounce,raider_undercroft,raider_cutoff` | 512 | false | `pilot-merlin-close-512-shards8/aggregated` |
+| close trace | same four | same three | 32 | true | `pilot-merlin-close-trace-shards8/aggregated` |
+| close isolation | `merlin,merlin_duel,merlin_duel_draw,merlin_duel_height` | same three | 256 | false | `pilot-merlin-close-isolated-shards8/aggregated` |
+| heights isolation | `merlin,merlin_duel,merlin_duel_height,merlin_patient` | `heights` / all 6 | 128 | false | `pilot-merlin-heights-isolated-shards8/aggregated` |
+| lane screen | `merlin,merlin_lane` | `standard` / `all` 24 scenarios | 128 | false | `pilot-merlin-screen-lane-shards8/aggregated` |
+| lane direct | `merlin,merlin_lane,merlin_duel` | `standard` | 512 | false | `pilot-merlin-lane-direct-shards8/aggregated` |
+
+### Results
+
+- **Tactical reproduction.** In 1,024 fights, Merlin scored 47.56% against Duel
+  (paired 95% CI 45.0–50.1%, 21.1% draws); the left-side score in that pairing was
+  33.7% when Merlin was left and 38.6% when Duel was left, so the arena side effect
+  remained large. Per layout Merlin scored 48.6% (`castle`), 49.4% (`ramparts`),
+  44.0% (`spans`) and 51.8% (`towers`); the earlier 29.7% `towers` reading did not
+  reproduce at 256 fights/layout. Merlin beat v2 78.27% and Duel beat v2 77.39%.
+  Planning time on the baseline was 45.1–43.2 µs/tick for Merlin–Duel, 28.3–27.4
+  for Merlin–v2 and 24.0–22.6 for Duel–v2; timings are sensitive to contention.
+- **Tactical trace (128 fights).** Merlin scored 45.31% against Duel (CI
+  37.2–53.5%, 20.3% draws). Trace-observed 2-tick first health drops (median ticks,
+  Merlin/Duel): `castle` 297/298, `ramparts` 140/159.5, `spans` 478/706.5,
+  `towers` 438/398. Median ticks from the end of a dodge to the next own release
+  (Merlin/Duel): `castle` 57/32, `ramparts` 47/35, `spans` 21/21, `towers` 49/44.
+  Share of Merlin shots launched at least 2 blocks above the target and hit rate:
+  `castle` 13 shots/53.8%, `ramparts` 69/47.8%, `spans` 651/10.9%, `towers`
+  57/24.6%. The `spans` climbing trace had 649/684 Merlin shots from ≥5 blocks
+  above the defender (71 hits); most misses passed the defender and struck the
+  deck/parapet behind. Merlin made 0.03/0.72/1.59/0.38 climb runs per fight on
+  `castle`/`ramparts`/`spans`/`towers`; exposed share of the 40 ticks after a
+  climb was 0.55/0.71/0.56/0.35. Shot-outcome blocks were 44%/67%/88%/74% by
+  layout (Duel 44%/55%/77%/74%). `merlin` was slower to return fire after a dodge
+  on three layouts, but `spans` was the layout where both climbed and stalled.
+- **Heights replay (384 traced scenario fights).** Merlin 81.5% vs Duel 79.2%
+  (paired difference +2.34pp, CI −4.2 to +8.9; 15 draws). Scenario highlights:
+  `high_ground` 81.2% vs 93.8% (first contact 101 vs 24 ticks; 6.03 vs 0.00 high
+  shots/fight), `stair_ambush` 81.2% vs 59.4% (+21.9pp, CI +4.1 to +39.7),
+  `tower_assault` 53.1% vs 42.2% (CI −10.5 to +32.4). Overlook starts were 0.36
+  per fight overall, growing to 1.25 on `high_ground` (14.2 route nodes, 6.09
+  grounded blocks gained per fight, 98.2 committed ticks); stop reasons summed to
+  contact 0.20, danger 0.03, replaced 0.00, deadline 0.12 and arrival 0.01 per
+  fight. `high_ground` averaged 1.25 climb starts per fight and `stair_ambush`
+  0.50; the visible cost was delayed first contact and exposed post-climb ticks.
+- **Isolated height/draw changes.** On the 256-round close suite, Duel scored
+  70.8%; `merlin_duel_draw` 71.2% (+0.39pp, CI −3.7 to +4.5) and
+  `merlin_duel_height` 69.5% (−1.37pp, CI −5.2 to +2.5) were effectively neutral;
+  Merlin (both changes) was 68.4% (−2.47pp, CI −6.3 to +1.4), not evidence of a
+  simple draw-protection cause. On 128-round heights scenarios, `merlin_duel_height`
+  scored 79.9% vs Duel 80.9% (−1.04pp, CI −4.4 to +2.3): `high_ground` improved
+  +4.7pp while `tower_assault` fell 10.6pp (high shots 5.6 vs 0, first contact 101
+  vs 24). `merlin_patient` scored 79.9% vs Merlin 82.6% (−2.67pp, CI −5.9 to +0.6)
+  and did not improve climb gains or contact time; reject the longer retry.
+- **Standard long-range trace (128 fights, Merlin vs v2).** Merlin 81.25% (CI
+  74.3–88.2%, 14.1% draws). `hills` had 8/16 draws (50%), `maze` 10/16 (62.5%).
+  `hills-2` produced 8/8 timeouts: Merlin averaged 54.4 shots/fight, 424/435
+  (97.5%) ended as `block`, only 10 hit entities (79 damage over 8 fights) and
+  6/8 fights had zero Merlin damage. `maze-1/2` had 5/8 draws each, with 83% of
+  Merlin shots ending as blocks. Median launches within 2 blocks of the previous
+  launch were 51.6/fight on `hills-2` and 22.0/fight on each maze copy; only
+  8/520 hills and 5/413 maze blocked shots passed within 0.5 blocks of the
+  defender (`closestBox`), so most block outcomes were misses that struck terrain
+  behind the moving defender, not immediate rail clipping. There were 7/16
+  zero-damage fights on hills (both profiles) and 3/16 (Merlin) vs 10/16 (v2) on
+  maze; healing erased some damage in 7/16 and 6/16 fights respectively. Survey
+  searches were absent on hills/maze (`sAttempt` 0) but costly on other layouts
+  (p50 1.3–1.9 ms, p95 4–11 ms per call in traced fights); `planUs` was
+  contention-inflated and is not used for the decision.
+- **Close pressure confirmation (1,536 fights/candidate across three scenarios).**
+  `player_pounce`: Merlin 73.9% vs Duel 75.3% (−1.4pp, CI −5.7 to +3.0);
+  `raider_undercroft`: 57.8% vs 59.6% (−1.8pp, CI −7.2 to +3.6);
+  `raider_cutoff`: 75.0% vs 81.4% (−6.4pp, CI −11.0 to −1.9). Overall Merlin
+  68.9% vs Duel 72.1% (−3.19pp, CI −5.9 to −0.4); Feint 64.9% and v2 60.9%.
+  Traced 32-round diagnostics (Merlin/Duel medians or means): `player_pounce`
+  contact 1/1, first own hit 25/25, late cancels 0.44/0.56, charge lost 18.6/22.1,
+  sword switches 0.38/0.44, contact damage 1.9/2.0, escapes 0.38/0.50.
+  `raider_cutoff` contact 17/16, first hit 61/52.5, loss before first shot
+  2.58/1.97 HP, late cancels 0.22/0.44, charge lost 19.4/24.8, sword switches
+  3.16/2.94, contact damage 20.9/21.7, escapes 0.47/0.34. `raider_undercroft`
+  contact 79/86.5, first hit 114.5/139.5, loss before first shot 7.43/4.35 HP,
+  late cancels 0.38/0.31, charge lost 29.1/29.2, sword switches 3.81/3.97,
+  contact damage 24.9/24.4, escapes 0.22/0.25. The close deficit therefore remains
+  real, chiefly on `raider_cutoff`; draw protection alone did not create it.
+- **Lane-change screen.** Against the same 24 scenario opponents at 128 rounds,
+  `merlin_lane` scored 92.5% vs Merlin 93.0% (−0.41pp, CI −1.4 to +0.6) but
+  increased draws (32 vs 23) and timeouts (29 vs 21), and the forest/maze/mobile
+  subset was −1.64pp (CI −3.0 to −0.3). Direct 512-round standard games gave
+  `merlin_lane` 49.32% vs Merlin (CI 45.7–52.9%, 25.2% draws), with hills 51.6%
+  draws and maze 73.4% draws; it did not break the hills/maze stalemates. Player
+  proxy `player_pounce` rose to 81.6% vs 73.4% in the 128-round screen, but the
+  overall and hills/maze evidence rejects keeping the change.
+- **Decision.** Keep `merlin` as the tactical candidate and Feint as default.
+  Keep `merlin_duel_draw` and `merlin_duel_height` as diagnostic controls;
+  retain `merlin_patient` and `merlin_lane` only as rejected experimental
+  controls (no default/profile change). The strongest actionable signals are
+  the replicated `raider_cutoff` deficit, the zero-evasion long-range standoffs
+  on `hills-2`/maze (shots miss moving targets and hit terrain behind), and the
+  `high_ground` contact delay; immediate rail clipping is not the dominant
+  failure. The proposed player sessions and blinded blocks still require a
+  human player and were not run; no difference in fun or readability is claimed.
+- **Verification.** All 74 GameTests passed after the telemetry, diagnostic
+  presets and rejected controls were added.

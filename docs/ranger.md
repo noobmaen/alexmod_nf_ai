@@ -70,11 +70,16 @@ The following comparisons each add one change to `merlin_v2`:
 | `merlin_flank` | Rate flank endpoints against the opponent's likely exits after losing sight. |
 | `merlin_adaptive` | Learn how much of a strafe persists over an arrow flight, separately for drawing and free movement. Interrupted observations are discarded and the evidence halves every 180 ticks. |
 
-`merlin_duel` combines angle and evade. `merlin` keeps the draw timing and
-elevation search as well. `merlin_rhythm` adds an occasional 6–10 tick
-pause before drawing again after repeatedly missing an archer on a
-similar firing cadence. It did little to resolve long-range stalemates.
-Flank prediction and adaptive lead also remain separate experiments.
+`merlin_duel` combines angle and evade. `merlin_duel_draw` adds only the
+draw protection (`KEEP_DRAW`) to Duel, while `merlin_duel_height` adds only
+the elevation search (`OVERLOOK`) to Duel; they isolate the two changes that
+`merlin` also carries. `merlin_patient` waits longer after finding no climb
+until the ranger has moved several blocks. `merlin_lane` adds a covered
+relocation after five unanswered shots when its bow is empty and the opponent
+has just released. `merlin_rhythm` adds an occasional 6–10 tick pause
+before drawing again after repeatedly missing an archer on a similar firing
+cadence. It did little to resolve long-range stalemates. Flank prediction
+and adaptive lead also remain separate experiments.
 
 The elevation search visits at most 220
 walkable nodes and scores up to 24 views at least three blocks higher.

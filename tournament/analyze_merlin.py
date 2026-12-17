@@ -77,7 +77,9 @@ def report(label, name, rows, outcomes):
           f"draws={sum(r['winner']=='draw' for r in rows)/n:.1%}  left-side score={left_score:.1%}")
     opponent = next(p for p in (rows[0]["left"], rows[0]["right"]) if p != name)
     keys = ("shots", "arrowDamage", "lateCancels", "chargeLost", "protectedDraws", "readyBlindTicks", "highShots",
-            "overlookStarts", "overlookGains", "overlookArrivals", "flankPredictions", "learnedSwitches",
+            "overlookStarts", "overlookGains", "overlookArrivals", "overlookRouteNodes", "overlookGroundedGain",
+            "overlookCommitTicks", "overlookPlannedY", "overlookContactStops", "overlookDangerStops",
+            "overlookReplacedStops", "overlookDeadlineStops", "overlookArrivalStops", "flankPredictions", "learnedSwitches",
             "shoulderShots", "slipWalks", "timingChanges", "planUs")
     available = {k for r in rows for side in ("Left", "Right") for k in r.get("metrics" + side, {})}
     keys = [k for k in keys if k in available or k in ("shots", "planUs")]

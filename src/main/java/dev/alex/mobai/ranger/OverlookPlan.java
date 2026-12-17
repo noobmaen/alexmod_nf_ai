@@ -2,6 +2,7 @@ package dev.alex.mobai.ranger;
 
 import dev.alex.mobai.ai.PositionQuery;
 import dev.alex.mobai.ai.SpatialIndex;
+import dev.alex.mobai.ai.tactical.SearchMeter;
 import dev.alex.mobai.ai.tactical.TacticalPathfinder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -18,25 +19,39 @@ final class OverlookPlan {
     private int arrivedUntil;
     private int startY;
     private boolean gained;
+    private int plannedY;
+    private int maxGain;
+    private BlockPos noPathFrom;
 
     boolean tick(ServerLevel level, Ranger mob, SightHistory sight) {
         var navigation = mob.getNavigation();
         int now = mob.tickCount;
         if (route != null) {
             recordGain(mob);
+            mob.metrics().overlookCommitTicks++;
+            if (mob.onGround()) maxGain = Math.max(maxGain, mob.getBlockY() - startY);
             if (route.getTarget().distToCenterSqr(mob.position()) < 2.5
                     && mob.getBlockY() >= route.getTarget().getY()) {
                 mob.metrics().overlookArrivals++;
+                finishStop(mob, "arrival");
                 arrivedUntil = now + 14;
                 navigation.stop();
                 mob.setSprinting(false);
                 mob.exchanges.action = "survey";
                 route = null;
-            } else if (navigation.getPath() != route || route.isDone() || now >= deadline
-                    || sight != null && (mob.hurtTime > 7 || mob.exchanges.threatens(mob, sight)
-                    || sight.unseen == 0 && (mob.charge() >= 14 || mob.getEyePosition().distanceToSqr(sight.lastSeen) < 11 * 11)
+            } else if (navigation.getPath() != route) {
+                cancel(mob, "replaced");
+                return false;
+            } else if (route.isDone() || now >= deadline) {
+                cancel(mob, "deadline");
+                return false;
+            } else if (sight != null && (mob.hurtTime > 7 || mob.exchanges.threatens(mob, sight)
                     || RangerPlan.incomingHitTicks(level, mob) <= 8)) {
-                cancel(mob);
+                cancel(mob, "danger");
+                return false;
+            } else if (sight != null && sight.unseen == 0
+                    && (mob.charge() >= 14 || mob.getEyePosition().distanceToSqr(sight.lastSeen) < 11 * 11)) {
+                cancel(mob, "contact");
                 return false;
             } else return climb(mob);
         }
@@ -44,21 +59,44 @@ final class OverlookPlan {
             mob.setSprinting(false);
             return true;
         }
-        if (now < retry || !mob.onGround() || !mob.getFoodData().hasEnoughFood()) return false;
+        if (now < retry && (noPathFrom == null || mob.blockPosition().distSqr(noPathFrom) < 16)) return false;
+        if (!mob.onGround() || !mob.getFoodData().hasEnoughFood()) return false;
         if (sight != null && (!sight.last.bow() || sight.unseen > 100 || sight.unseen < 32 && !mob.exchanges.obstructedRepeatedly()
                 || sight.lastSeen.distanceToSqr(mob.getEyePosition()) < 12 * 12
                 || mob.charge() >= 12 && sight.unseen < 55 || mob.hurtTime > 0)) return false;
         if (sight != null && RangerPlan.incomingHitTicks(level, mob) <= 8) return false;
-        if (!SpatialIndex.of(level).requestTacticalSearch(false)) return false;
+        long[] before = SearchMeter.snapshot();
+        long searchStart = System.nanoTime();
+        boolean allowed = SpatialIndex.of(level).requestTacticalSearch(false);
+        if (!allowed) {
+            long elapsed = System.nanoTime() - searchStart;
+            if (sight == null) mob.recordSurveySearch(elapsed, SearchMeter.delta(before), true);
+            else mob.recordCombatSearch(elapsed, SearchMeter.delta(before), true);
+            return false;
+        }
         retry = now + (sight == null ? 36 : 65);
         Path path = TacticalPathfinder.overlook(level, mob, pos -> score(level, mob, sight, pos));
-        if (path == null || !navigation.moveTo(path, 1)) return false;
+        long searchNanos = System.nanoTime() - searchStart;
+        if (sight == null) mob.recordSurveySearch(searchNanos, SearchMeter.delta(before), false);
+        else mob.recordCombatSearch(searchNanos, SearchMeter.delta(before), false);
+        if (path == null || !navigation.moveTo(path, 1)) {
+            if (mob.profile().has(RangerProfile.Trait.PATIENT_SURVEY)) {
+                retry = now + (sight == null ? 140 : 160);
+                noPathFrom = mob.blockPosition();
+            }
+            return false;
+        }
         route = navigation.getPath();
+        noPathFrom = null;
         startY = mob.getBlockY();
+        plannedY = route.getTarget().getY();
         gained = false;
+        maxGain = 0;
         deadline = now + Math.min(110, 14 + path.getNodeCount() * 7);
         retry = deadline + 60;
         mob.metrics().overlookStarts++;
+        mob.metrics().overlookRouteNodes += route.getNodeCount();
+        mob.metrics().overlookPlannedY += plannedY;
         return climb(mob);
     }
 
@@ -94,9 +132,13 @@ final class OverlookPlan {
         }
     }
 
-    void cancel(Ranger mob) {
+    void cancel(Ranger mob) { cancel(mob, "contact"); }
+
+    void cancel(Ranger mob, String reason) {
         if (route != null) {
             recordGain(mob);
+            if (mob.onGround()) maxGain = Math.max(maxGain, mob.getBlockY() - startY);
+            finishStop(mob, reason);
             if (route == mob.getNavigation().getPath()) {
                 mob.getNavigation().stop();
                 mob.setSprinting(false);
@@ -105,5 +147,17 @@ final class OverlookPlan {
             route = null;
         }
         arrivedUntil = 0;
+    }
+
+    private void finishStop(Ranger mob, String reason) {
+        var metrics = mob.metrics();
+        metrics.overlookGroundedGain += Math.max(0, maxGain);
+        switch (reason) {
+            case "contact" -> metrics.overlookContactStops++;
+            case "danger" -> metrics.overlookDangerStops++;
+            case "replaced" -> metrics.overlookReplacedStops++;
+            case "arrival" -> metrics.overlookArrivalStops++;
+            default -> metrics.overlookDeadlineStops++;
+        }
     }
 }

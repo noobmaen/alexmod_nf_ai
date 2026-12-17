@@ -1,5 +1,6 @@
 package dev.alex.mobai.ai;
 
+import dev.alex.mobai.ai.tactical.SearchMeter;
 import java.util.Set;
 import java.util.function.ToDoubleFunction;
 import net.minecraft.core.BlockPos;
@@ -22,6 +23,7 @@ public final class PositionQuery {
 
     public static boolean visible(ServerLevel level, PathfinderMob mob, Vec3 eye, BlockPos target) {
         if (!level.isLoaded(target)) return false;
+        SearchMeter.rays++;
         BlockHitResult hit = level.clip(new ClipContext(eye, Vec3.atCenterOf(target),
                 ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mob));
         return hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(target);
@@ -29,7 +31,9 @@ public final class PositionQuery {
 
     /** Unlike a block interaction, even the last block can occlude a point in space. */
     public static boolean clearSight(ServerLevel level, PathfinderMob mob, Vec3 eye, Vec3 point) {
-        return level.isLoaded(BlockPos.containing(point)) && level.clip(new ClipContext(eye, point,
+        if (!level.isLoaded(BlockPos.containing(point))) return false;
+        SearchMeter.rays++;
+        return level.clip(new ClipContext(eye, point,
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mob)).getType() == HitResult.Type.MISS;
     }
 

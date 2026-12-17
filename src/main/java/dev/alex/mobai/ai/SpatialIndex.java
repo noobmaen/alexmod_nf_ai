@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import dev.alex.mobai.ai.tactical.SearchMeter;
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -82,7 +83,10 @@ public final class SpatialIndex {
     /** A two-pass route with ray casts is much costlier than a local walk.
      * Rangers already paid for their walk when choosing a destination. */
     public boolean requestTacticalSearch(boolean walkReserved) {
-        if (tacticalSearches == 0 || !walkReserved && !requestWalk()) return false;
+        if (tacticalSearches == 0 || !walkReserved && !requestWalk()) {
+            SearchMeter.refusals++;
+            return false;
+        }
         tacticalSearches--;
         return true;
     }

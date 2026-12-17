@@ -67,6 +67,40 @@ public final class Ranger extends Monster implements Duelist {
     public int recoverTicks;
     public boolean targetRecovered;
     public long planNanos;
+    /** Observer telemetry only; never read by the AI. */
+    public record ShotTelemetry(int sequence, java.util.UUID arrow, int tick, Vec3 position,
+                                Vec3 aimPoint, String sample, double expectedFlight, float power, int charge) {}
+    public int shotSequence;
+    public ShotTelemetry lastShot;
+    /** Observer search-timing samples, capped per bout for trace reports. */
+    public final long[] surveySearchSamples = new long[256];
+    public int surveySearchSampleCount;
+    public final long[] combatSearchSamples = new long[256];
+    public int combatSearchSampleCount;
+
+    public void recordSurveySearch(long nanos, long[] delta, boolean refused) {
+        var m = metrics();
+        m.surveyAttempts++;
+        if (!refused) m.surveySearchCalls += delta[0];
+        m.surveyNodes += delta[1];
+        m.surveyRays += delta[2];
+        m.surveyRefusals += delta[3];
+        m.surveyPathStarts += delta[4];
+        m.surveySearchNanos += nanos;
+        if (surveySearchSampleCount < surveySearchSamples.length) surveySearchSamples[surveySearchSampleCount++] = nanos;
+    }
+
+    public void recordCombatSearch(long nanos, long[] delta, boolean refused) {
+        var m = metrics();
+        m.combatAttempts++;
+        if (!refused) m.combatSearchCalls += delta[0];
+        m.combatNodes += delta[1];
+        m.combatRays += delta[2];
+        m.combatRefusals += delta[3];
+        m.combatPathStarts += delta[4];
+        m.combatSearchNanos += nanos;
+        if (combatSearchSampleCount < combatSearchSamples.length) combatSearchSamples[combatSearchSampleCount++] = nanos;
+    }
 
     public Ranger(EntityType<? extends Ranger> type, Level level) {
         super(type, level);

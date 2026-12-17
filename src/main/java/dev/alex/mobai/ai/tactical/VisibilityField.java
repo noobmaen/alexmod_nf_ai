@@ -45,6 +45,7 @@ final class VisibilityField {
     }
 
     private boolean clear(Vec3 point) {
+        SearchMeter.rays++;
         return terrain.clip(new ClipContext(eye, point, ClipContext.Block.COLLIDER,
                 ClipContext.Fluid.NONE, mob)).getType() == HitResult.Type.MISS;
     }

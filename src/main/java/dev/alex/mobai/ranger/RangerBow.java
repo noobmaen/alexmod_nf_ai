@@ -25,7 +25,9 @@ final class RangerBow {
     record Solution(Vec3 direction, double flightTicks, double impactSpeed) {}
 
     record Partial(int charge, float power, double speed, Vec3 direction, double flightTicks,
-                   double impactSpeed, double distance) {}
+                   double impactSpeed, double distance, String sample, Vec3 aimPoint) {}
+
+    record Pick(Solution solution, String sample, Vec3 aimPoint) {}
 
     /**
      * Pick the first visible point on the target, trying the torso and head
@@ -67,21 +69,27 @@ final class RangerBow {
         AbstractArrow preview = createArrow(level, mob, ammo, power == 1.0F);
         Vec3 start = preview.position();
         Vec3 sourceMove = sourceMove(mob);
-        Solution solution = firstClear(level, mob, start, aimPoints(target), motion, lockedAim,
-                speed, sourceMove, preview.getGravity());
-        boolean side = solution == null && mob.profile().has(RangerProfile.Trait.WIDE_AIM);
+        Pick pick = firstClear(level, mob, start, aimPoints(target), labels(target, false),
+                motion, lockedAim, speed, sourceMove, preview.getGravity());
+        boolean side = pick == null && mob.profile().has(RangerProfile.Trait.WIDE_AIM);
         if (side) {
-            solution = firstClear(level, mob, start, shoulders(target, start), motion, lockedAim,
-                    speed, sourceMove, preview.getGravity());
+            pick = firstClear(level, mob, start, shoulders(target, start), new String[]{"shoulder0", "shoulder1", "shoulder2", "shoulder3"},
+                    motion, lockedAim, speed, sourceMove, preview.getGravity());
         }
-        if (solution == null || !launch(level, mob, ammo, power, solution.direction, speed)) return false;
+        if (pick == null || !launch(level, mob, ammo, power, pick.solution().direction(), speed,
+                pick.sample(), pick.aimPoint(), pick.solution().flightTicks(), mob.getTicksUsingItem())) return false;
         if (side) mob.metrics().shoulderShots++;
         return true;
     }
 
-    private static Solution firstClear(ServerLevel level, Ranger mob, Vec3 start, Vec3[] points, Vec3 motion,
-                                       Vec3 lockedAim, double speed, Vec3 sourceMove, double gravity) {
-        for (Vec3 visible : points) {
+    private static String[] labels(LivingEntity target, boolean shoulders) {
+        return new String[]{"torso", "head", "low0", "low1", "low2", "low3"};
+    }
+
+    private static Pick firstClear(ServerLevel level, Ranger mob, Vec3 start, Vec3[] points, String[] labels,
+                                   Vec3 motion, Vec3 lockedAim, double speed, Vec3 sourceMove, double gravity) {
+        for (int i = 0; i < points.length; i++) {
+            Vec3 visible = points[i];
             if (!PositionQuery.clearSight(level, mob, start, visible)) continue;
             Vec3 point = visible;
             Vec3 aim = motion;
@@ -90,7 +98,7 @@ final class RangerBow {
                 aim = Vec3.ZERO;
             }
             Solution solution = solve(level, mob, start, point, aim, speed, sourceMove, gravity);
-            if (solution != null) return solution;
+            if (solution != null) return new Pick(solution, labels[i], visible);
         }
         return null;
     }
@@ -109,7 +117,10 @@ final class RangerBow {
         AbstractArrow preview = createArrow(level, mob, ammo, false);
         Vec3 start = preview.position();
         Vec3 sourceMove = sourceMove(mob);
-        for (Vec3 visible : aimPoints(target)) {
+        Vec3[] points = aimPoints(target);
+        String[] samples = labels(target, false);
+        for (int i = 0; i < points.length; i++) {
+            Vec3 visible = points[i];
             if (!PositionQuery.clearSight(level, mob, start, visible)) continue;
             Vec3 point = visible;
             Vec3 aim = motion;
@@ -120,7 +131,7 @@ final class RangerBow {
             Solution solution = solve(level, mob, start, point, aim, speed, sourceMove, preview.getGravity());
             if (solution == null) continue;
             return new Partial(charge, power, speed, solution.direction, solution.flightTicks,
-                    solution.impactSpeed, start.distanceTo(visible));
+                    solution.impactSpeed, start.distanceTo(visible), samples[i], visible);
         }
         return null;
     }
@@ -135,13 +146,15 @@ final class RangerBow {
         if (!bow.is(Items.BOW)) return false;
         ItemStack ammo = mob.getProjectile(bow);
         if (ammo.isEmpty()) return false;
-        return launch(level, mob, ammo, power, shot.direction, (float) shot.speed);
+        return launch(level, mob, ammo, power, shot.direction, (float) shot.speed,
+                shot.sample(), shot.aimPoint(), shot.flightTicks(), shot.charge());
     }
 
     /** Ordinary player launch: current charge speed, one degree spread, inherited movement,
      * full-charge critical flag, ammunition use and bow durability. */
     private static boolean launch(ServerLevel level, Ranger mob, ItemStack ammo, float power,
-                                  Vec3 direction, float speed) {
+                                  Vec3 direction, float speed, String sample, Vec3 aimPoint,
+                                  double flightTicks, int charge) {
         if (!mob.getMainHandItem().is(Items.BOW) || ammo.isEmpty()) return false;
         boolean crit = power == 1.0F;
         AbstractArrow arrow = createArrow(level, mob, ammo, crit);
@@ -153,6 +166,8 @@ final class RangerBow {
         });
         mob.getMainHandItem().hurtAndBreak(1, mob, InteractionHand.MAIN_HAND);
         mob.arrowsFired++;
+        mob.lastShot = new Ranger.ShotTelemetry(++mob.shotSequence, arrow.getUUID(), mob.tickCount,
+                arrow.position(), aimPoint, sample, flightTicks, power, charge);
         float pitch = 1.0F / (level.getRandom().nextFloat() * 0.4F + 1.2F) + power * 0.5F;
         level.playSound(null, mob.getX(), mob.getY(), mob.getZ(), SoundEvents.ARROW_SHOOT,
                 SoundSource.PLAYERS, 1.0F, pitch);

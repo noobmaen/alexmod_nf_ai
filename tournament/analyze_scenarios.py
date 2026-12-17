@@ -249,10 +249,30 @@ def main():
         print()
         print("## Draws and terrain per bout (samples every two ticks)")
         keys = ("lateCancels", "chargeLost", "readyBlindTicks", "highSamples", "aboveSamples",
-                "highShots", "climbs", "falls", "bridgeCrossings", "overlookStarts", "overlookGains", "overlookArrivals")
+                "highShots", "climbs", "falls", "bridgeCrossings", "overlookStarts", "overlookGains", "overlookArrivals",
+                "overlookRouteNodes", "overlookGroundedGain", "overlookCommitTicks", "overlookPlannedY",
+                "overlookContactStops", "overlookDangerStops", "overlookReplacedStops", "overlookDeadlineStops", "overlookArrivalStops")
         print(f"{'candidate':{width}}" + "".join(f"{key:>{len(key) + 2}}" for key in keys))
         for candidate, cell in overall.items():
             print(f"{candidate:{width}}" + "".join(f"{cell['metrics'].get(k, 0):{len(k) + 2}.2f}" for k in keys))
+        print()
+    if any(cell["metrics"].get("surveyAttempts") or cell["metrics"].get("combatAttempts")
+           for cell in overall.values()):
+        print("## Search cost per bout (survey and combat; nanos are per search attempt)")
+        keys = ("surveyAttempts", "surveySearchCalls", "surveyNodes", "surveyRays", "surveyRefusals",
+                "surveyPathStarts", "surveySearchNanos", "combatAttempts", "combatSearchCalls",
+                "combatNodes", "combatRays", "combatRefusals", "combatPathStarts", "combatSearchNanos")
+        print(f"{'candidate':{width}}" + "".join(f"{key:>{max(10, len(key) + 2)}}" for key in keys))
+        for candidate, cell in overall.items():
+            m = cell["metrics"]
+            values = []
+            for key in keys:
+                value = m.get(key, 0)
+                if key.endswith("SearchNanos"):
+                    attempts = m.get(key.replace("SearchNanos", "Attempts"), 0)
+                    value = value / max(1, attempts) / 1000
+                values.append(f"{value:>{max(10, len(key) + 2)}.1f}")
+            print(f"{candidate:{width}}" + "".join(values))
         print()
     if any(cell.get("outcomes") for cell in overall.values()):
         print("## Outcomes per decision (until next choice or 60 ticks)")

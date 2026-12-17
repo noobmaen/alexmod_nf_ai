@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -33,6 +34,7 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -41,8 +43,11 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.AABB;
-
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 
 /**
  * Automated round-robin over behaviour combinations, mirrored spawn corners,
@@ -79,6 +84,8 @@ final class TournamentRunner {
     private boolean done;
     private Path dir;
     private BufferedWriter boutsOut;
+    private BufferedWriter shotsOut;
+    private BufferedWriter planOut;
     private long wallStart;
 
     TournamentRunner(MinecraftServer server, ServerLevel level, Path root) {
@@ -95,6 +102,10 @@ final class TournamentRunner {
         try {
             Files.createDirectories(dir);
             boutsOut = Files.newBufferedWriter(dir.resolve("bouts.jsonl"), StandardCharsets.UTF_8);
+            if (traces) {
+                shotsOut = Files.newBufferedWriter(dir.resolve("shots.jsonl"), StandardCharsets.UTF_8);
+                planOut = Files.newBufferedWriter(dir.resolve("plan.jsonl"), StandardCharsets.UTF_8);
+            }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -433,6 +444,11 @@ final class TournamentRunner {
         private final MatchMetrics.Approach approachB = new MatchMetrics.Approach();
         private final MatchMetrics.Position positioningA = new MatchMetrics.Position();
         private final MatchMetrics.Position positioningB = new MatchMetrics.Position();
+        private final Map<UUID, ArrowTrace> arrows = new LinkedHashMap<>();
+        private final Map<UUID, PendingImpact> pendingImpacts = new HashMap<>();
+        private final Map<UUID, PendingDamage> pendingDamage = new HashMap<>();
+        private int seenSeqA;
+        private int seenSeqB;
         private boolean closed;
 
         private Bout(RoundSpec spec, long now) {
@@ -699,7 +715,127 @@ final class TournamentRunner {
             return spawn;
         }
 
+        private void syncShots(long now) {
+            if (a instanceof Ranger ranger && ranger.shotSequence > seenSeqA) {
+                seenSeqA = ranger.shotSequence;
+                if (ranger.lastShot != null) addArrow(ranger.lastShot, "left", now);
+            }
+            if (b instanceof Ranger ranger && ranger.shotSequence > seenSeqB) {
+                seenSeqB = ranger.shotSequence;
+                if (ranger.lastShot != null) addArrow(ranger.lastShot, "right", now);
+            }
+        }
+
+        private void addArrow(Ranger.ShotTelemetry info, String side, long now) {
+            ArrowTrace trace = new ArrowTrace(info, side, (int) (now - start));
+            LivingEntity defender = side.equals("left") ? b : a;
+            trace.targetLaunch = defender.position();
+            arrows.put(info.arrow(), trace);
+            PendingImpact impact = pendingImpacts.remove(info.arrow());
+            if (impact != null) applyImpact(trace, impact.ray(), impact.now());
+            PendingDamage damage = pendingDamage.remove(info.arrow());
+            if (damage != null) applyDamage(trace, damage.target(), damage.amount(), damage.now());
+        }
+
+        private void sampleArrows(long now) {
+            int tick = (int) (now - start);
+            for (ArrowTrace trace : arrows.values()) {
+                if (!trace.outcome.equals("active")) continue;
+                if (level.getEntity(trace.uuid) instanceof AbstractArrow arrow) {
+                    updateClosest(trace, arrow.position(), tick);
+                    trace.lastPos = arrow.position();
+                    trace.lastTick = tick;
+                } else {
+                    trace.outcome = "expired";
+                    trace.outcomeTick = tick;
+                    trace.lastTick = tick;
+                }
+            }
+        }
+
+        private void updateClosest(ArrowTrace trace, Vec3 pos, int tick) {
+            LivingEntity defender = trace.side.equals("left") ? b : a;
+            Vec3 center = defender.getBoundingBox().getCenter();
+            double distance = pos.distanceTo(center);
+            if (distance < trace.closest || trace.closestTick < 0) {
+                trace.closest = distance;
+                trace.closestBox = Math.sqrt(defender.getBoundingBox().distanceToSqr(pos));
+                trace.closestTick = tick;
+                trace.closestPos = pos;
+                trace.targetClosest = defender.position();
+            }
+        }
+
+        private void applyImpact(ArrowTrace trace, HitResult ray, long now) {
+            if (!trace.outcome.equals("active") || trace.impactTick >= 0) return;
+            trace.impactTick = (int) (now - start);
+            trace.outcomeTick = trace.impactTick;
+            trace.outcomePos = ray.getLocation();
+            trace.lastPos = ray.getLocation();
+            trace.lastTick = trace.impactTick;
+            updateClosest(trace, ray.getLocation(), trace.impactTick);
+            if (ray instanceof EntityHitResult entityHit) {
+                trace.outcome = "entity";
+                trace.entity = entityHit.getEntity().getUUID().toString();
+                trace.entityType = entityHit.getEntity().getType().getDescriptionId();
+            } else if (ray instanceof BlockHitResult blockHit) {
+                trace.outcome = "block";
+                trace.block = blockHit.getBlockPos().toShortString();
+            } else {
+                trace.outcome = "miss";
+            }
+        }
+
+        private void applyDamage(ArrowTrace trace, LivingEntity target, float amount, long now) {
+            trace.damage += amount;
+            trace.lastTick = (int) (now - start);
+            if (trace.entity == null || trace.entity.isEmpty()) trace.entity = target.getUUID().toString();
+            if (trace.entityType == null || trace.entityType.isEmpty()) trace.entityType = target.getType().getDescriptionId();
+            if (trace.outcome.equals("active")) {
+                trace.outcome = "entity";
+                trace.outcomeTick = (int) (now - start);
+                trace.outcomePos = trace.lastPos;
+            }
+        }
+
+        boolean projectileImpact(Projectile projectile, HitResult ray, long now) {
+            if (!traces || !(projectile instanceof AbstractArrow arrow)) return false;
+            UUID id = arrow.getUUID();
+            ArrowTrace trace = arrows.get(id);
+            if (trace == null) {
+                if (projectile.getOwner() != a && projectile.getOwner() != b) return false;
+                pendingImpacts.put(id, new PendingImpact(ray, now));
+                return true;
+            }
+            applyImpact(trace, ray, now);
+            return true;
+        }
+
+        boolean arrowDamage(UUID id, LivingEntity target, float amount, long now) {
+            if (!traces) return false;
+            ArrowTrace trace = arrows.get(id);
+            if (trace == null) {
+                if (!pendingImpacts.containsKey(id)) return false;
+                pendingDamage.put(id, new PendingDamage(target, amount, now));
+                return true;
+            }
+            applyDamage(trace, target, amount, now);
+            return true;
+        }
+
+        void finishArrow(ArrowTrace trace, long now) {
+            if (trace.outcome.equals("active")) {
+                trace.outcome = "bout_end";
+                trace.outcomeTick = (int) (now - start);
+                trace.outcomePos = trace.lastPos;
+            }
+        }
+
         private boolean tick(long now) {
+            if (traces) {
+                syncShots(now);
+                sampleArrows(now);
+            }
             if (contactWarmup && now - start >= 3) {
                 a.setNoAi(false);
                 b.setNoAi(false);
@@ -835,6 +971,8 @@ final class TournamentRunner {
                     a instanceof Melee ma ? ma.meleeDodges : 0, b instanceof Melee mb ? mb.meleeDodges : 0,
                     a instanceof Melee ma ? ma.meleeJinks : 0, b instanceof Melee mb ? mb.meleeJinks : 0);
             results.add(result);
+            writeShots(this, now);
+            writePlan(this);
             writeBout(result, approachA.report(a), approachB.report(b), rush);
             if (a != null) a.discard();
             if (b != null) b.discard();
@@ -842,6 +980,78 @@ final class TournamentRunner {
             var box = arena.bounds().inflate(4);
             for (AbstractArrow arrow : level.getEntitiesOfClass(AbstractArrow.class, box)) arrow.discard();
             for (ItemEntity item : level.getEntitiesOfClass(ItemEntity.class, box)) item.discard();
+        }
+
+        private record PendingImpact(HitResult ray, long now) {}
+        private record PendingDamage(LivingEntity target, float amount, long now) {}
+
+        final class ArrowTrace {
+            final UUID uuid;
+            final String side;
+            final String profile;
+            final int shot;
+            final int launchTick;
+            final Vec3 launch;
+            final String aimSample;
+            final Vec3 aimPoint;
+            final double expectedFlight;
+            final float power;
+            final int charge;
+            String outcome = "active";
+            int impactTick = -1;
+            int outcomeTick = -1;
+            Vec3 outcomePos;
+            String block = "";
+            String entity = "";
+            String entityType = "";
+            float damage;
+            double closest = Double.MAX_VALUE;
+            double closestBox = Double.MAX_VALUE;
+            int closestTick = -1;
+            Vec3 closestPos;
+            Vec3 targetLaunch;
+            Vec3 targetClosest;
+            int lastTick = -1;
+            Vec3 lastPos;
+
+            ArrowTrace(Ranger.ShotTelemetry info, String side, int launchTick) {
+                this.uuid = info.arrow();
+                this.side = side;
+                this.profile = side.equals("left") ? spec.left().id() : spec.right().id();
+                this.shot = info.sequence();
+                this.launchTick = launchTick;
+                this.launch = info.position();
+                this.aimSample = info.sample();
+                this.aimPoint = info.aimPoint();
+                this.expectedFlight = info.expectedFlight();
+                this.power = info.power();
+                this.charge = info.charge();
+                this.lastPos = info.position();
+                this.lastTick = launchTick;
+            }
+
+            String toJson(int round) {
+                return String.format(Locale.ROOT,
+                        "{\"round\":%d,\"side\":\"%s\",\"profile\":\"%s\",\"shot\":%d,"
+                                + "\"id\":\"%s:%d\",\"uuid\":\"%s\",\"t\":%d,\"launchTick\":%d,"
+                                + "\"launch\":%s,\"aimSample\":\"%s\",\"aimPoint\":%s,"
+                                + "\"expectedFlight\":%.2f,\"charge\":%d,\"power\":%.3f,"
+                                + "\"outcome\":\"%s\",\"impactTick\":%d,\"outcomeTick\":%d,\"impact\":%s,"
+                                + "\"block\":\"%s\",\"entity\":\"%s\",\"entityType\":\"%s\","
+                                + "\"damage\":%.2f,\"closest\":%.2f,\"closestBox\":%.2f,"
+                                + "\"closestTick\":%d,\"closestPos\":%s,\"targetLaunch\":%s,"
+                                + "\"targetClosest\":%s,\"lastTick\":%d,\"lastPos\":%s}",
+                        round, side, profile, shot, side, shot, uuid, launchTick, launchTick,
+                        arr(launch), aimSample, arr(aimPoint), expectedFlight, charge, power,
+                        outcome, impactTick, outcomeTick, arr(outcomePos), block, entity, entityType,
+                        damage, closest == Double.MAX_VALUE ? -1 : closest,
+                        closestBox == Double.MAX_VALUE ? -1 : closestBox, closestTick,
+                        arr(closestPos), arr(targetLaunch), arr(targetClosest), lastTick, arr(lastPos));
+            }
+
+            private static String arr(Vec3 v) {
+                return v == null ? "null" : String.format(Locale.ROOT, "[%.2f,%.2f,%.2f]", v.x, v.y, v.z);
+            }
         }
 
         private void close() {
@@ -855,6 +1065,67 @@ final class TournamentRunner {
             }
         }
 
+    }
+
+    /** Observer-only projectile events. Never read by the mob AI. */
+    void projectileImpact(Projectile projectile, HitResult ray) {
+        if (!traces || !(projectile instanceof AbstractArrow)) return;
+        long now = level.getGameTime();
+        for (Bout bout : active.values()) {
+            if (bout.projectileImpact(projectile, ray, now)) return;
+        }
+    }
+
+    void damage(LivingDamageEvent.Post event) {
+        if (!traces) return;
+        if (!(event.getSource().getDirectEntity() instanceof AbstractArrow arrow)) return;
+        long now = level.getGameTime();
+        for (Bout bout : active.values()) {
+            if (bout.arrowDamage(arrow.getUUID(), event.getEntity(), event.getHealthDamage(), now)) return;
+        }
+    }
+
+    private void writePlan(Bout bout) {
+        if (planOut == null) return;
+        try {
+            writePlanSide(bout, "left", bout.a);
+            writePlanSide(bout, "right", bout.b);
+            planOut.flush();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private void writePlanSide(Bout bout, String side, Mob mob) throws IOException {
+        if (!(mob instanceof Ranger ranger)) return;
+        planOut.write(String.format(Locale.ROOT,
+                "{\"round\":%d,\"side\":\"%s\",\"profile\":\"%s\",\"surveySamplesNanos\":%s,\"combatSamplesNanos\":%s}\n",
+                bout.spec.round(), side, ranger.profile().id(),
+                longArray(ranger.surveySearchSamples, ranger.surveySearchSampleCount),
+                longArray(ranger.combatSearchSamples, ranger.combatSearchSampleCount)));
+    }
+
+    private static String longArray(long[] values, int count) {
+        StringBuilder out = new StringBuilder("[");
+        for (int i = 0; i < count; i++) {
+            if (i > 0) out.append(',');
+            out.append(values[i]);
+        }
+        return out.append(']').toString();
+    }
+
+    private void writeShots(Bout bout, long now) {
+        if (shotsOut == null) return;
+        try {
+            for (Bout.ArrowTrace shot : bout.arrows.values()) {
+                bout.finishArrow(shot, now);
+                shotsOut.write(shot.toJson(bout.spec.round()));
+                shotsOut.write('\n');
+            }
+            shotsOut.flush();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private void updateBoard(long now) {
@@ -1075,6 +1346,8 @@ final class TournamentRunner {
         if (boutsOut != null) {
             try {
                 boutsOut.close();
+                if (shotsOut != null) shotsOut.close();
+                if (planOut != null) planOut.close();
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }

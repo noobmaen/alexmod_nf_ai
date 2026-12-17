@@ -1,6 +1,7 @@
 package dev.alex.mobai.ranger;
 
 import dev.alex.mobai.ai.SpatialIndex;
+import dev.alex.mobai.ai.tactical.SearchMeter;
 import dev.alex.mobai.ai.tactical.OpponentBelief.Forecast;
 import dev.alex.mobai.ranger.ExchangeSearch.Action;
 import java.util.List;
@@ -99,7 +100,8 @@ final class MerlinPlan {
         int charge = mob.getUseItem().is(Items.BOW) ? mob.getTicksUsingItem() : 0;
         boolean blocked = mob.exchanges.obstructedRepeatedly();
         if (visible && (enemy.inReach() || gap < 4.5 || enemy.blocking() && gap < 12 || charge >= 18 && !blocked)
-                || !mob.getFoodData().hasEnoughFood() || mob.hurtTime > 7) {
+                || !mob.getFoodData().hasEnoughFood() || mob.hurtTime > 7
+                || mob.isUsingItem() && !mob.getUseItem().is(Items.BOW)) {
             cancel(mob);
             return false;
         }
@@ -126,7 +128,10 @@ final class MerlinPlan {
         // progress a chance. Reconsider the position if contact repeats.
         boolean pinned = visible && gap < 8 && charge < 8 && mob.exchanges.hurtInContact()
                 && mob.exchanges.threatens(mob, sight);
-        boolean canMove = now >= nextMove && (pinned || (blind || visible && stale)
+        boolean leaveLane = mob.profile().has(RangerProfile.Trait.LEAVE_LANE)
+                && visible && mob.exchanges.missStreak() >= 5 && charge < 8
+                && enemy.draw() <= 0 && !enemy.using() && model.recovery(now) > 0;
+        boolean canMove = now >= nextMove && (pinned || leaveLane || (blind || visible && stale)
                 && now - lastRelease >= 55 && (charge < 10 || blocked || sight.unseen > 55)
                 && (mob.getNavigation().isDone() || sight.unseen >= 75 || blocked));
         if ((!canMove && !opening) || gap > 48 || !mob.onGround() || !search && opening) {
@@ -137,8 +142,12 @@ final class MerlinPlan {
         if (now < reconsider) return false;
         vetoOpening = false;
         reconsider = now + (opening || pinned ? 7 : 14);
-        if (RangerPlan.incomingHitTicks(level, mob) < 9
-                || !SpatialIndex.of(level).requestTacticalSearch(false)) return false;
+        if (RangerPlan.incomingHitTicks(level, mob) < 9) return false;
+        long[] searchBefore = SearchMeter.snapshot();
+        long searchStart = System.nanoTime();
+        boolean refused = !SpatialIndex.of(level).requestTacticalSearch(false);
+        try {
+        if (refused) return false;
 
         double reversal = habits == null ? 0.5 : habits.reversal(now);
         List<Forecast> forecast = sight.belief.forecast(level, mob, now, reversal);
@@ -202,6 +211,9 @@ final class MerlinPlan {
         mob.exchanges.decided(new ExchangeMemory.Decision(now, situation,
                 selection, decision.draw(), decision.intercept(), decision.relocate(), confidence, rush, forecast.size()));
         return route != null && follow(mob);
+        } finally {
+            mob.recordCombatSearch(System.nanoTime() - searchStart, SearchMeter.delta(searchBefore), refused);
+        }
     }
 
     private boolean follow(Ranger mob) {
