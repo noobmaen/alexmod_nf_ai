@@ -12,6 +12,8 @@ record Arena(String name, BlockPos min, int size, SpawnPlatform platformA, Spawn
 
     /** Spawn platforms stay low enough for pathfinding and viewers to leave. */
     static final int SPAWN_RISE = 5;
+    /** Tactical layouts build multi-storey keeps and towers above the old ceiling. */
+    static final int TOP_ABOVE_FLOOR = 28;
 
     Vec3 spawnA() {
         return platformA.spawn();
@@ -31,7 +33,7 @@ record Arena(String name, BlockPos min, int size, SpawnPlatform platformA, Spawn
 
     AABB bounds() {
         return new AABB(min.getX(), min.getY() - 7, min.getZ(),
-                min.getX() + size, min.getY() + 16, min.getZ() + size);
+                min.getX() + size, min.getY() + TOP_ABOVE_FLOOR, min.getZ() + size);
     }
 
     boolean contains(Vec3 pos) {

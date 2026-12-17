@@ -5,6 +5,7 @@ import dev.alex.mobai.melee.MeleeTests;
 import dev.alex.mobai.ranger.Ranger;
 import dev.alex.mobai.ranger.RangerTests;
 import dev.alex.mobai.tournament.Tournament;
+import dev.alex.mobai.tournament.TournamentTests;
 import dev.alex.mobai.worker.SurveySensor;
 import dev.alex.mobai.worker.Worker;
 import dev.alex.mobai.worker.WorkerTests;
@@ -59,6 +60,7 @@ public final class AlexAI {
         WorkerTests.register(bus);
         RangerTests.register(bus);
         MeleeTests.register(bus);
+        TournamentTests.register(bus);
         Tournament.register();
         bus.addListener((EntityAttributeCreationEvent event) -> {
             event.put(WORKER.get(), Worker.attributes().build());

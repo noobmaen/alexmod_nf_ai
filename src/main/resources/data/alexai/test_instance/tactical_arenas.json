@@ -1,0 +1,8 @@
+{
+  "type": "minecraft:function",
+  "function": "alexai:tactical_arenas",
+  "environment": "alexai:tactical_arenas",
+  "structure": "alexai:field",
+  "max_ticks": 1200,
+  "sky_access": true
+}

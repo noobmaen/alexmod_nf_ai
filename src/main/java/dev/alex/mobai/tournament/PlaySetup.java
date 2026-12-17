@@ -45,7 +45,8 @@ final class PlaySetup {
     PlaySetup(MinecraftServer server, ServerLevel level) {
         this.server = server;
         this.level = level;
-        var maps = ArenaBuilder.build(level, Integer.getInteger("alexai.play.arenas", 16));
+        var maps = ArenaBuilder.build(level, Integer.getInteger("alexai.play.arenas", 16),
+                System.getProperty("alexai.play.mapset", "standard"));
         String map = System.getProperty("alexai.play.map", "").trim();
         String prefix = map.toLowerCase(java.util.Locale.ROOT);
         this.arenas = maps.stream().filter(a -> prefix.isEmpty()
@@ -251,7 +252,7 @@ final class PlaySetup {
     }
 
     /** Ranger ids are used as-is; melee opponents use the {@code melee[:profile]} form. */
-    private static String normalize(String spec) {
+    static String normalize(String spec) {
         String id = spec.trim().toLowerCase(java.util.Locale.ROOT);
         if (id.equals("melee")) return "melee:" + MeleeProfile.DEFAULT.id();
         for (MeleeProfile profile : MeleeProfile.values()) {
@@ -266,7 +267,7 @@ final class PlaySetup {
     static List<String> specs() {
         List<String> ids = new ArrayList<>();
         for (RangerProfile profile : RangerProfile.values()) {
-            if (!profile.referenceOnly()) ids.add(profile.id());
+            ids.add(profile.id());
         }
         ids.add("melee");
         for (MeleeProfile profile : MeleeProfile.values()) ids.add("melee:" + profile.id());

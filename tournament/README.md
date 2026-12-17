@@ -16,10 +16,11 @@ in-game commands and the post-session report.
 |---|---|---|
 | `-Pprofiles` | [PlaySeries pool](../src/main/java/dev/alex/mobai/tournament/PlaySeries.java) | Comma-separated [ranger and melee IDs](../docs/ranger.md), e.g. `edge_rotate_pathfinder,melee:raider_adaptive`. |
 | `-Pscenarios` | empty | Run a human scenario series instead: scenario IDs, `raider`, or `all`. `-Prounds` is rounds per scenario. |
-| `-Prounds` | `5` | Rounds each for the default ranger, `planner_tempo`, `planner` and `utility` if selected. |
+| `-Prounds` | `5` | Rounds each for Feint, Kestrel and Merlin if selected. |
 | `-PotherRounds` | `2` | Rounds each for all other selected opponents. |
 | `-Pblind` | `false` | Hide the profile on the nametag, sidebar and round messages. |
 | `-PplayMap` | All | Exact arena name or prefix, e.g. `canopy` or `canopy-2`. |
+| `-Pmapset` | `standard` | Arena set: `standard`, `tactical` (castle, ramparts, spans, towers) or `all`. |
 | `-PplayTicks` | `2400` | Round time limit in ticks (20 ticks per second). |
 
 The server resets health, hunger and the selected kit each round. The
@@ -137,6 +138,10 @@ Omit `-Pscenarios` to play all distinct pairs of selected rangers:
   -Pprofiles=legacy,planner,edge_rotate_tenacious,edge_rotate_cascade,edge_rotate_kestrel
 ```
 
+`-Pmapset=tactical` runs the positioning arena set with the same schedule and
+controls; combine it with scenarios or round-robins to compare positioning
+behaviour against a `-Pmapset=standard` baseline.
+
 `-Pmode=melee` runs ranger vs duelist and duelist vs duelist.
 `-Pmode=both` adds ranger vs ranger. Select duelists with
 `-Pmelee=raider,raider_adaptive,raider_global` (no `melee:` prefix here).
@@ -150,6 +155,13 @@ Default is `rush,cover,edge,raider_adaptive,raider_ghost`.
 - **Limit:** `-Pticks=1600` allows 80 seconds of game time. Leaving the
   arena is a loss. `-Parenas=16` and `-Pconcurrent=16` allow one active
   bout per arena. The server stops after the run.
+- **Map set:** `-Pmapset=standard` (default) is the original 16-arena mix.
+  `-Pmapset=tactical` replaces the pool with 16 positioning-focused arenas:
+  four copies each of `castle`, `ramparts`, `spans` and `towers`, with
+  multi-floor keeps, wall-walks, thin bridges, sparse vertical exits and compact
+  spawn platforms. `-Pmapset=all` interleaves both families; use
+  `-Parenas=32` to build the complete combined pool. Earlier standard runs stay
+  comparable because the default pool is unchanged.
 - **Speed:** tick sprint is on by default. Use `-Psprint=false` for
   real-time pacing. Join `localhost:25566` to spectate; `/alexai duel watch`
   returns you to the overview.
@@ -179,18 +191,36 @@ If a spectator server is using 25566, set `ORG_GRADLE_PROJECT_tournamentPort=256
 for `parallel.sh` to use ports 25666–25673 instead (`-PtournamentPort=25666`
 for a direct Gradle invocation).
 
-### 24-profile comparison
+### Merlin comparison
 
-This schedules 276 pairs × 64 fights = 17,664 bouts, twice per side on
-every arena. Keep the continued profile list free of spaces.
+The default comparison pool is Kestrel, Feint and Merlin. To measure
+the incremental changes to Feint, run:
 
 ```sh
 ROUNDS=64 TRACES=false HEAP=1100M \
-PROFILES=legacy,legacy_aim,guard,guard_mutual,kiter,kiter_search,evasive,orbit,\
-kiter_jink,kiter_finish,utility,planner,planner_tempo,planner_global,hybrid,\
-edge_peek,edge_rotate_sweep,edge_rotate_bound,edge_rotate_strike,edge_rotate_tenacious,\
-edge_rotate_flow,edge_rotate_vault,edge_rotate_cascade,edge_rotate_kestrel \
+PROFILES=edge_rotate_falcon_feint,merlin_sight,merlin_space,merlin_plan,merlin \
 ./tournament/parallel.sh
+```
+
+For individual decisions, enable traces. `decisionA` and `decisionB` (play:
+`decision`) contain the latest scored choice or null. Deduplicate consecutive
+samples by the decision's entity `tick`. `situation` records the trigger;
+`maneuverA` and `maneuverB` (play: `maneuver`) describe movement at the time
+of the sample. Scores are relative utilities;
+missing alternatives were unavailable. `confidence` is the largest normalized
+forecast weight, not a measured hit probability. `ROUTE_REJECTED` indicates
+fallback to the usual controller. Summary-only runs still record counts under
+`metricsLeft` and `metricsRight`, including decisions, relocations, rejected
+routes, partial sight ticks and learned reactions. The totals include decisions
+between trace samples. `alternatives` counts forecast locations across searches.
+
+To reproduce the focused common-opponent comparison:
+
+```sh
+./gradlew runTournament -Prounds=96 -Ptraces=false \
+  -Pprofiles=edge_rotate_falcon_feint,merlin \
+  -Pscenarios=raider_undercroft,raider_open,known_peek,player_pounce,equal_forest,blind_corner
+python3 tournament/analyze_scenarios.py RUN --paired --reference edge_rotate_falcon_feint
 ```
 
 ## Reading results
@@ -260,11 +290,36 @@ approach turns from the per-round traces).
 
 ## Arenas
 
-The play and headless servers build 16 arenas of 66×66 blocks. Layouts are
-`canopy`, `hills`, `maze`, `peaks`, `pillars`, `plains`, `procedural`,
-`ruins`, `town` and `village`. Some appear twice with different seeds.
-Starting sight isn't guaranteed. Before contact, mobs survey waypoints near
-the centre and then try a widening spiral without knowing the other spawn.
+The play and headless servers build 16 arenas of 66×66 blocks. The default
+`standard` set uses layouts `canopy`, `hills`, `maze`, `peaks`, `pillars`,
+`plains`, `procedural`, `ruins`, `town` and `village`; some appear twice with
+different seeds. Starting sight isn't guaranteed. Before contact, mobs survey
+waypoints near the centre and then try a widening spiral without knowing the
+other spawn.
+
+The `tactical` set adds four positioning-focused layouts, four copies each
+with varied compact spawn platforms and some geometry shifts:
+
+- `castle`: a three-storey keep with two stairwells per floor transition,
+  partitioned rooms with 1-wide doorways, a crenellated curtain wall with four
+  wall-walk stairs, courtyard barricades and four 1-wide bridges with cover
+  bays from the wall-walks to the keep's first floor.
+- `ramparts`: two walled compounds with two wall-walk stairs each, courtyard
+  clutter, a central two-level tower with a raised perch, two ground stairs,
+  and three bridge routes with covered mid-span bays.
+- `spans`: a sunken basin with four elevated platforms in a 1-wide bridge
+  cycle, two upper perches, three rim access stairs, three basin exits, low
+  basin cover walls, and cover-bayed bridge piers.
+- `towers`: four towers with upper turrets of different heights linked by a
+  square of 1-wide bridges with covered mid-bays, four ground access stairs,
+  and a cluttered central courtyard.
+
+Tactical layouts keep a few tree planters on their open ground, use 1-wide
+interior/bridge openings deliberately, place low cover and clutter to break
+sightlines into fighting lanes, and leave several ways back up from low areas
+or bridge falls. A GameTest (`tactical_arenas`) builds the tactical set and
+checks that both spawns are mutually reachable and that no reachable cell is a
+one-way sink; this check does not run during normal arena generation.
 
 Platform labels encode shape, size, rise, rail, overhang, position and stair
 direction. For example, `sq9x9-r5-crenel-oh0@13,13E` means a square 9×9 deck

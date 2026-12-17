@@ -101,7 +101,8 @@ final class TournamentRunner {
         roundsPerPairing = Integer.getInteger("alexai.tournament.rounds", 20);
         maxTicks = Integer.getInteger("alexai.tournament.ticks", 1600);
         int arenaCount = Integer.getInteger("alexai.tournament.arenas", 16);
-        arenas.addAll(ArenaBuilder.build(level, arenaCount));
+        String mapset = System.getProperty("alexai.tournament.mapset", "standard");
+        arenas.addAll(ArenaBuilder.build(level, arenaCount, mapset));
         int stale = purgeStaleDuelists();
         // Nothing outside the arenas should run: no natural spawns, no block
         // random ticks, no weather or daylight drift during a measurement.
@@ -119,7 +120,7 @@ final class TournamentRunner {
 
         String mode = System.getProperty("alexai.tournament.mode", "ranger");
         List<Contender> rangers = java.util.Arrays.stream(
-                        System.getProperty("alexai.tournament.profiles", "kiter_finish,kiter_duel,utility,planner,planner_tempo,planner_global,hybrid,edge_peek,edge_rotate,edge_rotate_sweep,edge_rotate_bound").split(","))
+                        System.getProperty("alexai.tournament.profiles", RangerProfile.COMPARISON).split(","))
                 .map(String::trim)
                 .filter(value -> !value.isEmpty())
                 .map(id -> contender(id, false))
@@ -245,7 +246,7 @@ final class TournamentRunner {
         plannedBouts = bouts;
         String speed = accelerate();
         updateBoard(level.getGameTime());
-        System.out.println("[alexai-tournament] mode=" + mode + " arenas=" + arenas.size()
+        System.out.println("[alexai-tournament] mode=" + mode + " mapset=" + mapset + " arenas=" + arenas.size()
                 + " rangers=" + rangers.stream().map(Contender::id).toList()
                 + " melee=" + melees.stream().map(Contender::id).toList()
                 + " scenarios=" + scenarioSpecs.stream().map(Scenario::id).toList()
@@ -739,14 +740,20 @@ final class TournamentRunner {
                 if (!movedB) blindIdleB++;
             }
             distanceSum += a.distanceTo(b);
+            double exposureA = MatchMetrics.exposure(level, a, b, lastA);
+            double exposureB = MatchMetrics.exposure(level, b, a, lastB);
             lastA = positionA;
             lastB = positionB;
             if (out == null) return;
             try {
                 out.write(String.format(Locale.ROOT,
-                        "{\"t\":%d,\"a\":[%.2f,%.2f,%.2f,%.1f,%b,%d],\"b\":[%.2f,%.2f,%.2f,%.1f,%b,%d]}\n",
+                        "{\"t\":%d,\"a\":[%.2f,%.2f,%.2f,%.1f,%b,%d],\"b\":[%.2f,%.2f,%.2f,%.1f,%b,%d],"
+                                + "\"exposureA\":%.4f,\"exposureB\":%.4f,\"maneuverA\":\"%s\",\"maneuverB\":\"%s\","
+                                + "\"decisionA\":%s,\"decisionB\":%s}\n",
                         now - start, positionA.x, positionA.y, positionA.z, a.getHealth(), a.getUseItem().is(Items.BOW), shots(a),
-                        positionB.x, positionB.y, positionB.z, b.getHealth(), b.getUseItem().is(Items.BOW), shots(b)));
+                        positionB.x, positionB.y, positionB.z, b.getHealth(), b.getUseItem().is(Items.BOW), shots(b),
+                        exposureA, exposureB, MatchMetrics.maneuver(a), MatchMetrics.maneuver(b),
+                        MatchMetrics.decision(a), MatchMetrics.decision(b)));
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
