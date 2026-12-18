@@ -84,6 +84,8 @@ public final class RangerTests {
         tests.register("falcon_draw", () -> RangerTests::falconDraw);
         tests.register("falcon_corner", () -> RangerTests::falconCorner);
         tests.register("falcon_guard", () -> RangerTests::falconGuard);
+        tests.register("falcon_shield", () -> RangerTests::falconShield);
+        tests.register("falcon_shield_arc", () -> RangerTests::falconShieldArc);
         tests.register("falcon_feint", () -> RangerTests::falconFeint);
         tests.register("merlin_memory", () -> RangerTests::merlinMemory);
         tests.register("merlin_search", () -> RangerTests::merlinSearch);
@@ -561,6 +563,74 @@ public final class RangerTests {
             if (tick == 32) test.assertTrue(ranger.arrowsFired == 1 && player.getHealth() < 80,
                     "Missed the opening after the shield dropped");
         });
+    }
+
+    /** An armed shield facing the ranger blocks the swing without spending its cooldown. */
+    private static void falconShield(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_FALCON_FEINT);
+        FakePlayer player = opponent(test, new Vec3(10.5, 1, 12.5));
+        player.setHealth(18);
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIAMOND_SWORD));
+        player.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+        player.startUsingItem(InteractionHand.OFF_HAND);
+        for (int i = 0; i < 6; i++) advanceUse(player);
+        simulate(test, ranger, player, 36, tick -> {
+            if (tick < 31) {
+                faceShield(player, ranger);
+                advanceUse(player);
+            }
+            if (tick == 30) {
+                test.assertTrue(player.isBlocking() && ranger.isWithinMeleeAttackRange(player)
+                                && ranger.getMainHandItem().is(Items.IRON_SWORD) && ranger.meleeHits == 0
+                                && player.getHealth() == 18,
+                        "Attacked into the armed shield: hits=" + ranger.meleeHits + " hp=" + player.getHealth());
+                player.stopUsingItem();
+            }
+            if (tick == 35) {
+                test.assertTrue(ranger.meleeHits == 1 && player.getHealth() < 18,
+                        "Did not swing once the shield dropped");
+            }
+        });
+    }
+
+    /** A shield held away from the ranger does not protect that side. */
+    private static void falconShieldArc(GameTestHelper test) {
+        Ranger ranger = test.spawn(AlexAI.RANGER.get(), 8, 1, 12);
+        ranger.setProfile(RangerProfile.EDGE_ROTATE_FALCON_FEINT);
+        FakePlayer player = opponent(test, new Vec3(10.5, 1, 12.5));
+        player.setHealth(18);
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIAMOND_SWORD));
+        player.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+        player.startUsingItem(InteractionHand.OFF_HAND);
+        for (int i = 0; i < 6; i++) advanceUse(player);
+        int[] hitTick = {-1};
+        simulate(test, ranger, player, 36, tick -> {
+            advanceUse(player);
+            double dx = ranger.getX() - player.getX();
+            double dz = ranger.getZ() - player.getZ();
+            float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz)) + 180.0F;
+            player.setYRot(yaw);
+            player.setYHeadRot(yaw);
+            player.setYBodyRot(yaw);
+            if (hitTick[0] < 0 && ranger.meleeHits > 0) {
+                hitTick[0] = tick;
+                test.assertTrue(player.isBlocking(), "Hit landed after the shield lowered");
+            }
+            if (tick == 35) {
+                test.assertTrue(hitTick[0] > 0 && player.getHealth() < 18,
+                        "Shield facing away still blocked the swing");
+            }
+        });
+    }
+
+    private static void faceShield(FakePlayer player, LivingEntity target) {
+        double dx = target.getX() - player.getX();
+        double dz = target.getZ() - player.getZ();
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        player.setYRot(yaw);
+        player.setYHeadRot(yaw);
+        player.setYBodyRot(yaw);
     }
 
     /** A retreat at sprint speed should end the first attempt without a slot

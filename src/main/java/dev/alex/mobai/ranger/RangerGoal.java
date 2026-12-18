@@ -1,5 +1,6 @@
 package dev.alex.mobai.ranger;
 
+import dev.alex.mobai.ai.CombatRange;
 import dev.alex.mobai.ai.CoverEdge;
 import dev.alex.mobai.ai.Duelist;
 import dev.alex.mobai.ai.PositionQuery;
@@ -663,6 +664,7 @@ final class RangerGoal extends Goal {
     }
 
     private boolean swing(ServerLevel level, LivingEntity target) {
+        if (CombatRange.blockedByShield(mob, target)) return false;
         mob.swingForAttack(InteractionHand.MAIN_HAND);
         boolean hit = mob.doHurtTarget(level, target);
         if (hit) mob.meleeHits++;
