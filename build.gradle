@@ -140,6 +140,7 @@ neoForge {
             systemProperty 'alexai.play.scenarios', (project.findProperty('scenarios') ?: '').toString()
             systemProperty 'alexai.play.scenarioRanger', (project.findProperty('scenarioRanger') ?: '').toString()
             systemProperty 'alexai.play.blind', (project.findProperty('blind') ?: 'false').toString()
+            systemProperty 'alexai.play.kit', (project.findProperty('kit') ?: 'standard').toString()
             if (project.hasProperty('profiles')) systemProperty 'alexai.play.profiles', project.property('profiles').toString()
         }
 

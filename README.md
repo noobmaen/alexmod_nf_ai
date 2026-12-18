@@ -57,7 +57,7 @@ on each launch.
 
 | In-game command | Action |
 |---|---|
-| `/alexai kit` | Equip the standard kit. Use `/alexai kit brawler`, for example, to switch. |
+| `/alexai kit` | Equip the standard kit. Use `/alexai kit brawler`, for example, to switch; `/alexai kit diamond` gives full diamond armour. |
 | `/alexai next` | Skip the current round. |
 | `/alexai stop` | End the series and write the summary. |
 | `/alexai fight` | Leave the series and spawn a single default ranger. |

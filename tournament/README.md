@@ -23,10 +23,13 @@ in-game commands and the post-session report.
 | `-PplayMap` | All | Exact arena name or prefix, e.g. `canopy` or `canopy-2`. |
 | `-Pmapset` | `standard` | Arena set: `standard`, `tactical`, `all` (standard + tactical) or `heights` (paired decks). |
 | `-PplayTicks` | `2400` | Round time limit in ticks (20 ticks per second). |
+| `-Pkit` | `standard` | Starting kit: `standard`, `diamond` (full diamond armour), `archer`, `brawler`, `potions` or `builder`. |
 
 The server resets health, hunger and the selected kit each round. The
 `standard` kit includes a bow, diamond sword, full iron armour, a shield, 128 arrows,
-32 bread and a lava bucket. Switch with `/alexai kit <name>`: `archer` adds
+32 bread and a lava bucket. `diamond` is the same with full diamond armour
+and steak instead of bread.
+Switch with `/alexai kit <name>`: `archer` adds
 arrows and speed potions, `brawler` has a shield and golden apples, `potions`
 includes splash healing, and `builder` supplies blocks, ladders and water.
 

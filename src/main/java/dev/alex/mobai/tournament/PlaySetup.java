@@ -33,18 +33,20 @@ import net.minecraft.world.phys.Vec3;
  */
 final class PlaySetup {
     static final String DEFAULT_KIT = "standard";
-    private static final String[] KITS = {"standard", "archer", "brawler", "potions", "builder"};
+    private static final String[] KITS = {"standard", "diamond", "archer", "brawler", "potions", "builder"};
     private final MinecraftServer server;
     private final ServerLevel level;
     private final List<Arena> arenas;
     private final List<Mob> active = new ArrayList<>();
     private PlaySeries series;
     private ServerPlayer player;
-    private String selectedKit = DEFAULT_KIT;
+    private String selectedKit;
 
     PlaySetup(MinecraftServer server, ServerLevel level) {
         this.server = server;
         this.level = level;
+        selectedKit = System.getProperty("alexai.play.kit", DEFAULT_KIT).trim().toLowerCase(java.util.Locale.ROOT);
+        if (!List.of(KITS).contains(selectedKit)) throw new IllegalArgumentException("Unknown play kit: " + selectedKit);
         var maps = ArenaBuilder.build(level, Integer.getInteger("alexai.play.arenas", 16),
                 System.getProperty("alexai.play.mapset", "standard"));
         String map = System.getProperty("alexai.play.map", "").trim();
@@ -64,7 +66,7 @@ final class PlaySetup {
         this.player = player;
         if (!server.getPlayerList().isOp(player.nameAndId())) server.getPlayerList().op(player.nameAndId());
         if (player.getInventory().isEmpty() && player.getItemBySlot(EquipmentSlot.CHEST).isEmpty()) {
-            applyKit(player, DEFAULT_KIT);
+            applyKit(player, selectedKit);
         }
         player.sendSystemMessage(Component.literal("/alexai fight <profile>").withStyle(ChatFormatting.AQUA)
                 .append(Component.literal(" for a single opponent; /alexai clear to remove one.")
@@ -145,6 +147,15 @@ final class PlaySetup {
             if (slot.isArmor() || slot == EquipmentSlot.OFFHAND) player.setItemSlot(slot, ItemStack.EMPTY);
         }
         switch (name) {
+            case "diamond" -> {
+                bow(player);
+                give(player, Items.DIAMOND_SWORD);
+                giveMain(player, Items.ARROW, 128);
+                give(player, Items.COOKED_BEEF, 32);
+                armor(player, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE,
+                        Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS);
+                player.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+            }
             case "archer" -> {
                 bow(player);
                 give(player, Items.DIAMOND_SWORD);
