@@ -115,3 +115,9 @@ After a Gradle clean or version change, regenerate, refresh and rebuild.
 - [Tournaments](tournament/README.md) — play options, automated scenarios, round-robins and analysis.
 - [Experiment log](EXPERIMENTS.md) — dated results and decisions, oldest first. Add new findings there.
 - [Woodland Worker](docs/worker.md) — gathering, crafting and farming.
+
+## License
+
+The project code is licensed under the MIT License — see [LICENSE](LICENSE).
+The NeoForged MDK template files remain under their original license; see
+[TEMPLATE_LICENSE.txt](TEMPLATE_LICENSE.txt).
